@@ -16,9 +16,9 @@ A modular, local-first Windows desktop application for system management, person
 
 ## Planned workspaces
 
-Dashboard; System Control; Personalization; Startup Manager; Performance; Disk Analyzer; PC Cleaner; Automation Studio; Network; Applications; **AUREON Vault**; AUREON Assistant; Extensions & Settings; File Manager; Security Center; Power Manager; Organizer / Profiles; Diagnostics; Notifications & Event Center; Backup & Recovery; Developer Tools; Data Recovery.
+Dashboard; System Control; Personalization; Startup Manager; Performance; Disk Analyzer; PC Cleaner; Automation Studio; Network; Applications; **AUREON Vault**; **Hotkeys Manager**; AUREON Assistant; Extensions & Settings; File Manager; Security Center; Power Manager; Organizer / Profiles; Diagnostics; Notifications & Event Center; Backup & Recovery; Developer Tools; Data Recovery.
 
-See [architecture](docs/ARCHITECTURE.md), [AUREON Vault specification](docs/AUREON_VAULT.md), [roadmap](docs/ROADMAP.md) and [security policy](SECURITY.md).
+See [architecture](docs/ARCHITECTURE.md), [AUREON Vault specification](docs/AUREON_VAULT.md), [Hotkeys specification](docs/HOTKEYS.md), [roadmap](docs/ROADMAP.md) and [security policy](SECURITY.md).
 
 ## Technology
 
