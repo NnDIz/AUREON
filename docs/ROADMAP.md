@@ -97,6 +97,19 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** supported conversions run locally with visible progress, cancellation and clear failure messages; source files are preserved by default; no format is advertised as supported until its adapter and required dependencies are present and tested.
 
+## Phase 8 — Activity Control
+- [ ] Opt-in Win32 foreground application collector
+- [ ] Active, idle, locked, sleep and paused state tracking
+- [ ] SQLite activity segments with monotonic duration accounting
+- [ ] Overview, timeline and application usage views
+- [ ] User-defined application categories and rules
+- [ ] Hourly/daily/weekly/monthly analytics and activity heatmap
+- [ ] Optional goals, CSV reports and history retention controls
+- [ ] Pause/resume, collection-off, inspect/export/delete privacy controls
+- [ ] Tests for PID reuse, idle transitions, sleep/resume, overlapping segments and interrupted sessions
+
+**Exit criteria:** activity collection is opt-in, visible, local and lightweight; users can pause and delete it; no keystrokes, clipboard, screenshots or document contents are captured; all statistics derive from real recorded events.
+
 ## Phase 8 — Automation Studio
 - Workflow data model
 - Trigger, condition and action catalogue
