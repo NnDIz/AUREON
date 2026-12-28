@@ -243,3 +243,31 @@ Image    Audio    Video   Documents / Data / Archives
 - Structured data conversion must validate schemas/encodings and report lossy type coercions.
 - Unit conversion is a separate precision-aware tool: show source and target units, rounding and the conversion formula where useful.
 - See [Converter specification](CONVERTER.md).
+
+
+## Weather architecture
+
+Weather is a network-backed module and an explicit exception to AUREON's local-first default. It remains isolated behind a provider adapter.
+
+~~~text
+Weather workspace UI
+        |
+ Typed WeatherService interface
+        |
+ Geocoding + Forecast provider adapter
+        |
+ Validated HTTPS responses
+        |
+ Local cache + favorites/settings
+        |
+ Current / hourly / daily presentation
+~~~
+
+- Search city names through a global geocoding endpoint and disambiguate by country and administrative region before requesting a forecast.
+- Resolve and display the selected location's timezone. Hourly labels, sunrise and sunset must use that timezone.
+- Validate response schemas, units, timestamps and array lengths. Missing values remain unavailable; never substitute zero.
+- Separate precipitation probability from amount, and sustained wind from gusts.
+- Cache provider responses with retrieval time and expiry. Mark stale cached data clearly and provide a manual refresh.
+- Keep provider-specific code out of UI components. Review attribution, terms, rate limits and commercial-use permissions before release.
+- Do not request precise device location by default. City search is the default; automatic location requires explicit opt-in.
+- See [Weather specification](WEATHER.md).
