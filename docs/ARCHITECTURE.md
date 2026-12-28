@@ -1,78 +1,63 @@
 # AUREON Architecture
 
-## High-level shape
+## Application model
 
-AUREON is a Windows desktop application with a Qt Quick presentation layer and a C++ core. UI pages must not call privileged Windows APIs directly. All system access goes through typed services and platform adapters.
+AUREON is a native Windows desktop application. Its interface is built with HTML, CSS and JavaScript and rendered inside Microsoft Edge WebView2. A native C++ host owns the application window and exposes a narrow, typed bridge to Windows capabilities.
 
 ~~~text
-Qt Quick UI
-   |
-Application facade / view models
-   |
-Use-case services
-   |
-Permission checks + audit log
-   |
-Module interfaces
-   |
-Windows platform adapters / local storage
+HTML / CSS / JavaScript UI
+          |
+    WebView2 runtime
+          |
+   Restricted JS bridge
+          |
+ C++ application services
+          |
+ Permission checks + audit log
+          |
+ Windows API adapters / SQLite
 ~~~
 
-Long-running or failure-prone workloads (AI inference, speech processing, deep scans) should run outside the UI process and communicate through a versioned local IPC contract.
+The browser layer is presentation only. It must not receive arbitrary filesystem, process, registry or shell access. JavaScript requests typed actions; C++ validates inputs, checks permissions, performs the operation and returns a structured result.
 
-## Proposed source layout
+## Technology
+
+- C++20 and Win32 for the native application host and Windows integrations.
+- Microsoft Edge WebView2 for rendering the local web interface.
+- HTML5, CSS and modern JavaScript for all UI screens and interactions.
+- CMake for reproducible native builds.
+- SQLite for durable local state.
+- JSON for portable settings and automation definitions.
+- Separate processes for AI inference, speech processing and other failure-prone workloads.
+
+Electron is not the default because its bundled Chromium/Node runtime adds memory overhead. WebView2 uses the Windows-installed Edge runtime.
+
+## Source layout
 
 ~~~text
 src/
-  main.cpp
-  app/                 Application lifecycle and composition
-  core/
-    permissions/       Capability checks and confirmation policies
-    events/            Typed event bus
-    logging/           Structured audit and diagnostic logs
-    storage/           SQLite repositories and migrations
-    ipc/               Local process communication
-  platform/
-    windows/           Windows API adapters
-  modules/
-    system/            Processes, services and OS controls
-    personalization/   Wallpaper and appearance
-    startup/           Startup entries and scheduled tasks
-    performance/       Hardware and process telemetry
-    disk/              Read-only disk inventory and analysis
-    cleaner/           Safe cleanup plans and execution
-    network/           Adapters, diagnostics and traffic
-    applications/      Installed application inventory
-    automation/        Workflow model and runtime
-    recovery/          Backup and deleted-data recovery
-    diagnostics/       Health checks and reports
-  assistant/
-    actions/           Allow-listed action catalogue
-    inference/         Local model process integration
-    speech/            Speech-to-text and text-to-speech
-  plugins/
-  ui/
-    Main.qml
-    pages/
-    components/
+  main.cpp              Native Win32 + WebView2 host
+  core/                 Permissions, events, logging, storage and IPC
+  platform/windows/     Windows API adapters
+  modules/              Independently testable feature modules
+  assistant/            Local AI, speech and action catalogue
+ui/
+  index.html
+  css/
+  js/
 tests/
 docs/
 ~~~
 
-The repository will grow into this structure incrementally. Do not create empty placeholder directories just to make the tree look complete.
+## JavaScript bridge security
 
-## Module contract
-
-Each module should expose:
-- stable module identifier and semantic version;
-- declared capabilities;
-- initialization and shutdown lifecycle;
-- health/status reporting;
-- typed operations with explicit input and output models;
-- cancellation for long-running work where practical;
-- structured diagnostics.
-
-Modules must not reach into one another's implementation. Cross-module workflows use public application services or the event bus.
+- Expose explicit operations, never a generic command-execution endpoint.
+- Validate message schema, types, lengths and paths in C++.
+- Apply per-operation capability checks.
+- Require confirmation for system-changing and destructive actions.
+- Log every operation and its result.
+- Treat UI content and model-generated plans as untrusted input.
+- Keep local web assets packaged with the application; do not load remote scripts into privileged UI contexts.
 
 ## Execution model
 
@@ -82,24 +67,14 @@ Modules must not reach into one another's implementation. Cross-module workflows
 - Background automation is hosted by a dedicated service, not by the visible window.
 - Do not introduce a permanent Windows service until its lifecycle, installer, permissions and uninstall behavior are defined.
 
-## Storage
-
-SQLite is the durable store for user settings, profiles, automation definitions and run history, module state, notifications and audit events, and recovery scan metadata (not recovered file contents).
-
-JSON is used for portable exports and human-readable workflow definitions. Database schema changes must use explicit migrations.
-
-## Windows integration
-
-All OS-specific behavior belongs behind interfaces. Prefer documented Windows APIs and least-privilege access. Any operation requiring elevation must use the normal Windows UAC consent flow; no UAC bypass or silent elevation.
-
-## Data Recovery boundary
+## Data recovery boundary
 
 Recovery scans should be read-only against the source volume wherever possible. For unstable media, image the device before repeated scans. Recovered files must be written to a different physical device or volume. SSD TRIM, encryption, overwritten clusters and controller behavior can make recovery impossible; the UI must communicate uncertainty and never guarantee recovery.
 
-## Testing strategy
+## Testing
 
-- Unit tests for policy, parsers, workflow validation and storage.
-- Integration tests for each platform adapter.
+- Unit tests for permission policy, parsers, workflow validation and storage.
+- Integration tests for each Windows adapter.
 - UI smoke tests for navigation and startup.
-- Safety tests proving destructive actions cannot run without required authorization.
+- Security tests proving the bridge rejects unknown operations and malformed payloads.
 - Hardware-dependent tests must report unsupported/unavailable rather than fabricate telemetry.
