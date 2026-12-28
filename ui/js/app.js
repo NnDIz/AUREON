@@ -170,6 +170,120 @@
     content.querySelectorAll("[data-open]").forEach(button => button.addEventListener("click", () => selectWorkspace(button.dataset.open)));
   }
 
+
+  const weatherState = { place: null, forecast: null, busy: false, favorites: [] };
+  const weatherCode = code => {
+    const map = {0:"Ясно",1:"Преимущественно ясно",2:"Переменная облачность",3:"Пасмурно",45:"Туман",48:"Изморозь",51:"Слабая морось",53:"Морось",55:"Сильная морось",56:"Ледяная морось",57:"Сильная ледяная морось",61:"Небольшой дождь",63:"Дождь",65:"Сильный дождь",66:"Ледяной дождь",67:"Сильный ледяной дождь",71:"Небольшой снег",73:"Снег",75:"Сильный снег",77:"Снежная крупа",80:"Ливень",81:"Сильный ливень",82:"Очень сильный ливень",85:"Снегопад",86:"Сильный снегопад",95:"Гроза",96:"Гроза с градом",99:"Сильная гроза с градом"};
+    return map[code] || "Нет описания";
+  };
+  const weatherIcon = code => code === 0 ? "☀" : [1,2].includes(code) ? "◐" : code === 3 ? "☁" : [45,48].includes(code) ? "≋" : [71,73,75,77,85,86].includes(code) ? "❄" : [95,96,99].includes(code) ? "ϟ" : "☂";
+  const weatherNum = (value, digits=0) => Number.isFinite(value) ? Number(value).toFixed(digits).replace(".",",") : "—";
+  const weatherTime = value => value ? new Date(value).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:weatherState.place?.timezone}) : "—";
+  const weatherDay = value => value ? new Date(value+"T12:00:00").toLocaleDateString("ru-RU",{weekday:"short",day:"numeric",month:"short"}) : "—";
+  function weatherSaved() {
+    try { weatherState.favorites = JSON.parse(localStorage.getItem("aureon-weather-favorites") || "[]"); } catch { weatherState.favorites = []; }
+  }
+  function weatherStore() {
+    try { localStorage.setItem("aureon-weather-favorites", JSON.stringify(weatherState.favorites)); } catch {}
+  }
+  function renderWeather() {
+    weatherSaved();
+    content.innerHTML = `
+      <section class="weather-hero">
+        <div><div class="eyebrow">AUREON / WEATHER INTELLIGENCE</div><h2>Погода в любой точке мира</h2><p>Подробный прогноз, осадки, ветер и солнечный цикл — в одном пространстве.</p></div>
+        <div class="weather-search-wrap"><form id="weather-search-form" class="weather-search"><span>⌕</span><input id="weather-city-input" type="search" autocomplete="off" placeholder="Введите город, страну или регион" aria-label="Поиск города"><button type="submit">Найти</button></form><div id="weather-search-results" class="weather-search-results" hidden></div></div>
+      </section>
+      <section class="weather-favorites" id="weather-favorites"></section>
+      <div id="weather-output"><section class="weather-empty"><div class="weather-empty-icon">☼</div><h3>Выберите город</h3><p>Начните с поиска. AUREON загрузит актуальные данные и прогноз из погодного сервиса.</p></section></div>
+      <div class="weather-attribution">Источник прогноза: Open-Meteo · Геокодирование: Open-Meteo Geocoding API · Прогноз является оценкой и может меняться.</div>`;
+    document.getElementById("weather-search-form").addEventListener("submit", event => { event.preventDefault(); searchWeather(document.getElementById("weather-city-input").value); });
+    document.getElementById("weather-favorites").addEventListener("click", event => {
+      const button = event.target.closest("[data-weather-favorite]");
+      if (!button) return;
+      const item = weatherState.favorites[Number(button.dataset.weatherFavorite)];
+      if (item) loadWeather(item);
+    });
+    renderWeatherFavorites();
+  }
+  function renderWeatherFavorites() {
+    const host = document.getElementById("weather-favorites");
+    if (!host) return;
+    host.innerHTML = weatherState.favorites.length ? '<span class="weather-fav-label">ИЗБРАННЫЕ МЕСТА</span>' + weatherState.favorites.map((p,i)=>'<button type="button" class="weather-fav" data-weather-favorite="'+i+'">'+esc(p.name)+', '+esc(p.country||"")+'</button>').join("") : "";
+  }
+  async function searchWeather(query) {
+    const input = document.getElementById("weather-city-input");
+    const results = document.getElementById("weather-search-results");
+    const term = String(query||"").trim();
+    if (term.length < 2) { toast("Введите не менее двух символов"); return; }
+    results.hidden = false; results.innerHTML = '<div class="weather-search-state">Ищем населённые пункты…</div>';
+    try {
+      const url = "https://geocoding-api.open-meteo.com/v1/search?name="+encodeURIComponent(term)+"&count=8&language=ru&format=json";
+      const response = await fetch(url,{headers:{Accept:"application/json"}});
+      if (!response.ok) throw new Error("Сервис поиска ответил: "+response.status);
+      const data = await response.json();
+      const places = (data.results||[]).filter(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude));
+      if (!places.length) { results.innerHTML='<div class="weather-search-state">Ничего не найдено. Попробуйте добавить страну или регион.</div>'; return; }
+      results.innerHTML = places.map((p,i)=>'<button type="button" class="weather-result" data-weather-result="'+i+'"><strong>'+esc(p.name)+'</strong><span>'+esc([p.admin1,p.country].filter(Boolean).join(", "))+'</span><small>'+esc(p.timezone||"Часовой пояс не указан")+'</small></button>').join("");
+      results.querySelectorAll("[data-weather-result]").forEach(button=>button.addEventListener("click",()=>{const p=places[Number(button.dataset.weatherResult)];results.hidden=true;loadWeather({name:p.name,country:p.country||"",admin1:p.admin1||"",latitude:p.latitude,longitude:p.longitude,timezone:p.timezone||"auto",id:p.id});}));
+    } catch(error) {
+      results.innerHTML='<div class="weather-search-state error">Не удалось выполнить поиск: '+esc(error.message)+'. Проверьте подключение к интернету.</div>';
+    }
+  }
+  async function loadWeather(place) {
+    weatherState.place=place; weatherState.busy=true;
+    const output=document.getElementById("weather-output");
+    if (!output) return;
+    output.innerHTML='<div class="weather-loading"><span class="weather-spinner"></span><strong>Загружаем прогноз для '+esc(place.name)+'…</strong><small>Получаем текущие условия и прогноз по местному времени.</small></div>';
+    try {
+      const params=new URLSearchParams({
+        latitude:String(place.latitude),longitude:String(place.longitude),timezone:"auto",forecast_days:"7",
+        current:"temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+        hourly:"temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+        daily:"weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,rain_sum,showers_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset,daylight_duration",
+        wind_speed_unit:"kmh"
+      });
+      const response=await fetch("https://api.open-meteo.com/v1/forecast?"+params.toString(),{headers:{Accept:"application/json"}});
+      if(!response.ok) throw new Error("Погодный сервис ответил: "+response.status);
+      const data=await response.json();
+      if(!data.current||!data.daily||!data.hourly) throw new Error("Сервис вернул неполные данные прогноза");
+      weatherState.forecast=data;
+      const favIndex=weatherState.favorites.findIndex(p=>p.latitude===place.latitude&&p.longitude===place.longitude);
+      const current=data.current, daily=data.daily, hourly=data.hourly;
+      const nowIndex=Math.max(0,hourly.time.findIndex(t=>t>=current.time));
+      const hours=hourly.time.slice(nowIndex,nowIndex+24).map((time,j)=>({time,index:nowIndex+j}));
+      const maxTemp=Math.max(...hours.map(x=>hourly.temperature_2m[x.index]??-100));
+      const minTemp=Math.min(...hours.map(x=>hourly.temperature_2m[x.index]??100));
+      const tempRange=Math.max(1,maxTemp-minTemp);
+      const hourCards=hours.filter((x,j)=>j%2===0).map(x=>{
+        const i=x.index, temp=hourly.temperature_2m[i], rain=hourly.precipitation_probability[i], wind=hourly.wind_speed_10m[i], gust=hourly.wind_gusts_10m[i];
+        return '<article class="weather-hour"><time>'+weatherTime(x.time)+'</time><span class="weather-hour-icon">'+weatherIcon(hourly.weather_code[i])+'</span><strong>'+weatherNum(temp)+'°</strong><small>'+esc(weatherCode(hourly.weather_code[i]))+'</small><div class="weather-hour-rain">☂ '+weatherNum(rain)+'%</div><div class="weather-hour-wind">Ветер '+weatherNum(wind)+' · порывы '+weatherNum(gust)+'</div></article>';
+      }).join("");
+      const dayCards=daily.time.map((day,i)=>'<article class="weather-day"><div class="weather-day-name">'+esc(weatherDay(day))+'</div><div class="weather-day-icon">'+weatherIcon(daily.weather_code[i])+'</div><div class="weather-day-condition">'+esc(weatherCode(daily.weather_code[i]))+'</div><div class="weather-day-temps"><strong>'+weatherNum(daily.temperature_2m_max[i])+'°</strong><span>'+weatherNum(daily.temperature_2m_min[i])+'°</span></div><div class="weather-day-rain">Осадки: '+weatherNum(daily.precipitation_sum[i],1)+' мм · '+weatherNum(daily.precipitation_probability_max[i])+'%</div><div class="weather-day-wind">Ветер до '+weatherNum(daily.wind_speed_10m_max[i])+' км/ч<br>Порывы до '+weatherNum(daily.wind_gusts_10m_max[i])+' км/ч</div><div class="weather-sun">↑ '+weatherTime(daily.sunrise[i])+' <span>↓ '+weatherTime(daily.sunset[i])+'</span></div></article>').join("");
+      const currentLabel=weatherCode(current.weather_code);
+      output.innerHTML=`
+        <section class="weather-current">
+          <div class="weather-current-main"><div class="weather-location-line"><div><div class="eyebrow">ВЫБРАННАЯ ЛОКАЦИЯ</div><h2>${esc(place.name)}</h2><p>${esc([place.admin1,place.country].filter(Boolean).join(", "))} · ${esc(data.timezone||place.timezone||"Местное время")}</p></div><button id="weather-save-place" class="weather-save ${favIndex>=0?"saved":""}" type="button">${favIndex>=0?"★ В избранном":"☆ В избранное"}</button></div><div class="weather-now"><span class="weather-now-icon">${weatherIcon(current.weather_code)}</span><div><div class="weather-temperature">${weatherNum(current.temperature_2m)}°</div><div class="weather-condition">${esc(currentLabel)}</div><div class="weather-feels">Ощущается как ${weatherNum(current.apparent_temperature)}°</div></div></div><div class="weather-updated">Обновлено: ${weatherTime(current.time)} · данные Open-Meteo</div></div>
+          <div class="weather-current-stats">
+            <div><span>Влажность</span><strong>${weatherNum(current.relative_humidity_2m)}%</strong></div><div><span>Давление</span><strong>${weatherNum(current.pressure_msl)} гПа</strong></div><div><span>Облачность</span><strong>${weatherNum(current.cloud_cover)}%</strong></div><div><span>Осадки сейчас</span><strong>${weatherNum(current.precipitation,1)} мм</strong></div><div><span>Ветер</span><strong>${weatherNum(current.wind_speed_10m)} км/ч</strong></div><div><span>Порывы ветра</span><strong>${weatherNum(current.wind_gusts_10m)} км/ч</strong></div><div><span>Направление</span><strong>${weatherNum(current.wind_direction_10m)}°</strong></div><div><span>Видимость</span><strong>—</strong></div>
+          </div>
+        </section>
+        <section class="section-block weather-section"><div class="section-heading"><div><div class="eyebrow">БЛИЖАЙШИЕ 24 ЧАСА</div><h2>Почасовой прогноз</h2></div><span class="section-hint">Вероятность осадков и ветер</span></div><div class="weather-hour-list">${hourCards}</div></section>
+        <section class="section-block weather-section"><div class="section-heading"><div><div class="eyebrow">СЛЕДУЮЩИЕ 7 ДНЕЙ</div><h2>Прогноз по дням</h2></div><span class="section-hint">Температура, осадки, ветер и солнце</span></div><div class="weather-day-list">${dayCards}</div></section>
+        <section class="section-block weather-section"><div class="section-heading"><div><div class="eyebrow">АТМОСФЕРНЫЕ УСЛОВИЯ</div><h2>Осадки и ветер</h2></div></div><div class="weather-detail-grid"><article class="weather-detail-card"><span>Ожидаемые осадки сегодня</span><strong>${weatherNum(daily.precipitation_sum[0],1)} мм</strong><small>Вероятность осадков: ${weatherNum(daily.precipitation_probability_max[0])}%</small><small>Дождь: ${weatherNum(daily.rain_sum?.[0],1)} мм · снег: ${weatherNum(daily.snowfall_sum?.[0],1)} см</small></article><article class="weather-detail-card"><span>Ветер сегодня</span><strong>${weatherNum(daily.wind_speed_10m_max[0])} км/ч</strong><small>Максимальные порывы: ${weatherNum(daily.wind_gusts_10m_max[0])} км/ч</small><small>Текущий ветер: ${weatherNum(current.wind_speed_10m)} км/ч</small></article><article class="weather-detail-card"><span>Солнечный цикл</span><strong>↑ ${weatherTime(daily.sunrise[0])}</strong><small>Закат: ${weatherTime(daily.sunset[0])}</small><small>Световой день: ${Number.isFinite(daily.daylight_duration[0])?Math.floor(daily.daylight_duration[0]/3600)+" ч "+Math.round(daily.daylight_duration[0]%3600/60)+" мин":"—"}</small></article></div></section>
+        <div class="weather-actions"><button type="button" id="weather-refresh">↻ Обновить прогноз</button><span>Часовой пояс: ${esc(data.timezone||"—")} · Все часы указаны по местному времени</span></div>`;
+      document.getElementById("weather-save-place").addEventListener("click",()=>{
+        const idx=weatherState.favorites.findIndex(p=>p.latitude===place.latitude&&p.longitude===place.longitude);
+        if(idx>=0) weatherState.favorites.splice(idx,1); else weatherState.favorites.unshift(place);
+        weatherState.favorites=weatherState.favorites.slice(0,12); weatherStore(); renderWeatherFavorites();
+        const b=document.getElementById("weather-save-place"); if(b){const saved=weatherState.favorites.some(p=>p.latitude===place.latitude&&p.longitude===place.longitude);b.textContent=saved?"★ В избранном":"☆ В избранное";b.classList.toggle("saved",saved);}
+      });
+      document.getElementById("weather-refresh").addEventListener("click",()=>loadWeather(place));
+    } catch(error) {
+      output.innerHTML='<div class="weather-error"><strong>Не удалось загрузить прогноз</strong><p>'+esc(error.message)+'</p><button id="weather-retry" type="button">Повторить</button></div>';
+      document.getElementById("weather-retry")?.addEventListener("click",()=>loadWeather(place));
+    } finally { weatherState.busy=false; }
+  }
+
   function renderWorkspace(name) {
     const meta = descriptions[name] || ["Рабочее пространство AUREON", "Раздел будет развиваться как независимый модуль единого центра управления.", ["Обзор","Инструменты","Настройки","История"]];
     const status = statusByWorkspace[name] || "Планируется";
@@ -203,6 +317,7 @@
     breadcrumb.textContent = name === "Главная" ? "ОБЗОР" : name.toLocaleUpperCase("ru");
     buildNavigation(search.value);
     if (name === "Главная") renderDashboard();
+    else if (name === "Погода") renderWeather();
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
