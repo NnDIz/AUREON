@@ -122,9 +122,14 @@ std::string BuildSystemInfoJson()
     }
     drives << "]";
 
+    std::wstring osName = ReadWindowsName();
+    if (version.dwBuildNumber >= 22000 && osName.rfind(L"Windows 10", 0) == 0) {
+        osName.replace(0, 10, L"Windows 11");
+    }
+
     std::ostringstream json;
     json << "{"
-         << "\"osName\":\"" << JsonEscape(ToUtf8(ReadWindowsName())) << "\","
+         << "\"osName\":\"" << JsonEscape(ToUtf8(osName)) << "\","
          << "\"osVersion\":\"" << version.dwMajorVersion << "." << version.dwMinorVersion << "\","
          << "\"build\":" << version.dwBuildNumber << ","
          << "\"cpu\":\"" << JsonEscape(ToUtf8(ReadCpuName())) << "\","
