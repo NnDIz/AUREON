@@ -2,78 +2,60 @@
 
 **AUREON — Universal Windows Control Center**
 
-A modular, local-first desktop application for managing Windows: system controls, personalization, startup, performance, storage analysis, maintenance, automation, diagnostics, data recovery and a local AI assistant.
+A modular, local-first Windows desktop application for system management, personalization, maintenance, automation, diagnostics, data recovery and a local AI assistant.
 
-> **Project status:** early foundation / pre-alpha. The repository currently contains the initial application shell and technical direction. Most Windows integrations are planned, not implemented yet.
+> **Status: pre-alpha foundation.** The repository contains a native WebView2 host and the first HTML/CSS/JavaScript interface prototype. Most Windows integrations are planned, not implemented yet.
 
-## Product principles
+## Principles
 
-- **Local-first:** core functionality runs on the user's PC. Network access is reserved for explicitly requested updates, downloads and optional model acquisition.
-- **Modular:** features are separated into independently testable modules.
-- **Safe by design:** read-only inspection is separated from operations that modify the system. Destructive actions require clear user confirmation.
-- **Transparent:** actions, errors and automation runs are logged.
-- **No false promises:** hardware telemetry, recovery success and system capabilities are reported only when actually available.
+- Local-first: core functionality runs on the PC.
+- Modular: features are separated into independently testable modules.
+- Safe by design: read-only inspection is separated from operations that modify Windows.
+- Transparent: operations and automation runs are logged.
+- Honest: no fabricated telemetry and no guarantees of deleted-data recovery.
 
 ## Planned workspaces
 
-1. Dashboard
-2. System Control
-3. Personalization
-4. Startup Manager
-5. Performance
-6. Disk Analyzer
-7. PC Cleaner
-8. Automation Studio
-9. Network
-10. Applications
-11. AUREON Assistant
-12. Extensions & Settings
-13. File Manager
-14. Security Center
-15. Power Manager
-16. Organizer / Profiles
-17. Diagnostics
-18. Notifications & Event Center
-19. Backup & Recovery
-20. Developer Tools
-21. Data Recovery
+Dashboard; System Control; Personalization; Startup Manager; Performance; Disk Analyzer; PC Cleaner; Automation Studio; Network; Applications; AUREON Assistant; Extensions & Settings; File Manager; Security Center; Power Manager; Organizer / Profiles; Diagnostics; Notifications & Event Center; Backup & Recovery; Developer Tools; Data Recovery.
 
-See [the roadmap](docs/ROADMAP.md) and [architecture overview](docs/ARCHITECTURE.md).
+See [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and [security policy](SECURITY.md).
 
-## Initial technology direction
+## Technology
 
-- C++20 and Qt 6 / Qt Quick (QML)
-- CMake
-- Windows APIs behind isolated platform adapters
-- SQLite for durable local state
-- JSON for portable configuration and automation definitions
-- Separate processes for expensive or failure-prone AI and background workloads
+- C++20 / Win32 for the native host and Windows integrations.
+- Microsoft Edge WebView2 for rendering.
+- HTML, CSS and JavaScript for the complete UI.
+- CMake for builds.
+- SQLite for local persistent state (integration pending).
 
-Exact minimum Windows and Qt versions will be fixed after the first build and compatibility pass.
+Electron is not used in the initial architecture to avoid bundling a second browser runtime.
 
-## Build
+## Build on Windows
 
 Requirements:
-- Windows 10/11 x64 (target platform)
+- Windows 10/11 x64
+- Visual Studio 2022 C++ build tools
 - CMake 3.24+
-- A C++20 compiler supported by Qt 6
-- Qt 6 with Qt Quick and Qt Quick Controls
+- Microsoft Edge WebView2 Runtime
+- Microsoft.Web.WebView2 SDK NuGet package
+
+Download/extract the SDK package, then configure with its package directory:
 
 ~~~powershell
-cmake -S . -B build -DCMAKE_PREFIX_PATH="C:/Qt/6.x.x/msvc2022_64"
+cmake -S . -B build -DWEBVIEW2_SDK_DIR="C:/path/to/Microsoft.Web.WebView2"
 cmake --build build --config Release
 ~~~
 
-The Qt path is an example; use the path for the Qt kit installed on your machine.
+The build copies the local ui folder beside the executable. Run AUREON with that folder present.
 
-## Safety notes
+## Safety
 
-- Do not write recovered files back to the source drive or partition.
-- For failing drives, image the device before repeated scans where possible.
-- SSD TRIM may make deleted data unrecoverable.
-- AUREON must not bypass UAC, silently elevate privileges, or execute arbitrary AI-generated shell commands.
-- System-changing operations must be previewed, permission-checked and logged.
+- The JavaScript bridge must expose only typed, allow-listed operations.
+- No arbitrary shell execution from the AI assistant.
+- No UAC bypass or silent elevation.
+- Recovered files must be written to a different volume from the source.
+- SSD TRIM and overwritten data may make recovery impossible.
 
 ## License
 
-No license has been selected yet. Until one is added, public visibility does not grant permission to reuse, distribute or modify this code.
+No license has been selected yet. Public visibility alone does not grant permission to reuse, distribute or modify this code.
