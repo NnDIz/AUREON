@@ -29,6 +29,9 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -A x64 -DWEBVIEW2_SDK_DIR="$env:WEBVIEW2_SDK_DIR"
 
+      - name: Validate UI JavaScript
+        run: node --check ui/js/app.js
+
       - name: Build
         run: cmake --build build --config Release --parallel
 
