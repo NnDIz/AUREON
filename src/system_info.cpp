@@ -135,3 +135,5 @@ std::string BuildSystemInfoJson()
          << "}";
     return json.str();
 }
+
+} // namespace aureon
