@@ -31,3 +31,13 @@ button,input{font:inherit}.app-shell{min-height:100vh;display:grid;grid-template
 .system-value{font-size:clamp(14px,1.35vw,22px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .availability.connected{color:#8acba7}
 .availability.connected i{background:var(--green)}
+
+/* Local event journal */
+.event-feed{display:grid;gap:0;border:1px solid var(--border,rgba(255,255,255,.08));border-radius:16px;background:rgba(255,255,255,.018);overflow:hidden}
+.event-row{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border,rgba(255,255,255,.07))}
+.event-row:last-child{border-bottom:0}
+.event-dot{width:7px;height:7px;flex:0 0 7px;margin-top:6px;border-radius:50%;background:#7c83a5;box-shadow:0 0 10px currentColor}
+.event-dot.warning{background:#d6a45e}.event-dot.error{background:#d76b75}
+.event-copy{min-width:0;display:grid;gap:4px}.event-copy strong{font-size:13px;font-weight:550;overflow-wrap:anywhere}
+.event-copy small,.event-empty{font-size:11px;color:var(--muted,#9293a5)}
+.event-empty{padding:18px}
