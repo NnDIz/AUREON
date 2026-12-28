@@ -39,7 +39,7 @@ endif()
 
 add_library(sqlite3 STATIC "\${sqlite3_SOURCE_DIR}/sqlite3.c")
 target_include_directories(sqlite3 PUBLIC "\${sqlite3_SOURCE_DIR}")
-target_compile_definitions(sqlite3 PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_MEMSTATUS=0)
+target_compile_definitions(sqlite3 PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_OMIT_LOAD_EXTENSION=1 SQLITE_DQS=0)
 
 add_executable(aureon WIN32
     src/main.cpp
