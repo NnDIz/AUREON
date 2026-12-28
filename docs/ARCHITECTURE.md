@@ -44,6 +44,7 @@ src/
   hotkeys/              Shortcut catalogue, registration and action routing
   modules/app_control/  Hung-window monitoring and resource-lock diagnostics
   modules/converter/    File conversion orchestration and format adapters
+    quality/             Codec-aware quality controls and optional enhancement adapters
   vault/                Vault domain services and credential models
   assistant/            Local AI, speech and action catalogue
 ui/
@@ -199,6 +200,10 @@ Image    Audio    Video   Documents / Data / Archives
 - Keep conversion work off the UI thread; support cancellation, progress and bounded parallelism.
 - Never overwrite the source by default. Validate output paths and detect collisions before execution.
 - Each adapter declares supported input/output formats, dependencies, limits, metadata behavior and quality controls.
+- Implement quality/compression as adapter capabilities, not generic UI promises. Each adapter declares supported quality knobs, their valid ranges, defaults, estimated-size support and whether an operation is lossy.
+- Keep optional enhancement backends (including AI super-resolution/restoration) isolated from ordinary conversion adapters, opt-in, resource-bounded and clearly labelled as reconstruction rather than recovery of true detail.
+- Return a structured processing report containing requested settings, settings actually applied, output properties, warnings, skipped controls and whether the operation was lossy. Never silently ignore unsupported controls.
+- Preserve source media and offer before/after preview only through a non-destructive preview path.
 - Use established libraries or maintained command-line backends only when their licenses, redistribution terms and security posture are reviewed. Do not bundle FFmpeg, LibreOffice or archive utilities without checking licensing and packaging obligations.
 - Parse untrusted files defensively, enforce size/time limits, and avoid shell-string construction. External tools must be invoked with structured argument arrays and restricted working directories.
 - Keep conversion local by default. No upload to a remote service.
