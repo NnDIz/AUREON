@@ -110,7 +110,18 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** activity collection is opt-in, visible, local and lightweight; users can pause and delete it; no keystrokes, clipboard, screenshots or document contents are captured; all statistics derive from real recorded events.
 
-## Cross-cutting module — Weather\n- [ ] Global city search with country/region disambiguation and local timezone\n- [ ] Real provider-backed current conditions and hourly/daily forecasts\n- [ ] Precipitation probability and amounts, rain/snow, sustained wind and gusts\n- [ ] Sunrise, sunset and daylight duration for the selected location\n- [ ] Humidity, pressure, cloud cover, visibility and UV where available\n- [ ] Saved cities, unit preferences, cache and offline/stale-data states\n- [ ] Provider attribution, terms/rate-limit review, schema validation and tests\n\n**Exit criteria:** all displayed values come from validated provider responses; missing data is never replaced with zero; local timezone, units, stale cache and provider limitations are explicit. See [Weather specification](WEATHER.md).\n\n## Phase 9 — Automation Studio
+## Cross-cutting module — Weather
+- [ ] Global city search with country/region disambiguation and local timezone
+- [ ] Real provider-backed current conditions and hourly/daily forecasts
+- [ ] Precipitation probability and amounts, rain/snow, sustained wind and gusts
+- [ ] Sunrise, sunset and daylight duration for the selected location
+- [ ] Humidity, pressure, cloud cover, visibility and UV where available
+- [ ] Saved cities, unit preferences, cache and offline/stale-data states
+- [ ] Provider attribution, terms/rate-limit review, schema validation and tests
+
+**Exit criteria:** all displayed values come from validated provider responses; missing data is never replaced with zero; local timezone, units, stale cache and provider limitations are explicit. See [Weather specification](WEATHER.md).
+
+## Phase 9 — Automation Studio
 - Workflow data model
 - Trigger, condition and action catalogue
 - Visual editor
