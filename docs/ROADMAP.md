@@ -7,12 +7,14 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [x] HTML/CSS/JavaScript application shell prototype
 - [x] CMake project entry point
 - [x] Initial architecture, security and roadmap documents
-- [ ] Verify a clean Windows build with WebView2
-- [ ] Add automated build workflow
+- [ ] Verify a clean Windows build with WebView2 (CI workflow added; first run pending)
+- [x] Add automated Windows x64 build workflow
 
 **Exit criteria:** a clean checkout configures, builds and launches on a supported Windows development environment.
 
 ## Phase 1 — Core foundation
+- [x] Read-only Windows inventory service (OS/build, CPU, RAM and logical volumes)
+- [x] Typed WebView2 request/response path for system information
 - Application lifecycle and module registry
 - Settings service and SQLite migrations
 - Structured logging and event model
