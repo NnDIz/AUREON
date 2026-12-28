@@ -59,6 +59,47 @@ The Converter is a standalone AUREON workspace for local file conversion, struct
 - Use explicit unit systems and correct conversion formulas. Temperature requires affine conversion, not a simple multiplier.
 - Show precision and rounding. Distinguish decimal SI units (kB, MB, GB) from binary IEC units (KiB, MiB, GiB).
 
+## Quality enhancement and compression
+
+Quality controls are a first-class part of conversion jobs, not a promise that every source can be improved. The UI must distinguish **preserving quality**, **reducing quality/size**, and **attempting enhancement**.
+
+### Shared controls and presets
+- Offer three clear presets where the selected adapter supports them: **Maximum quality**, **Balanced**, and **Smallest size**. Show the actual output settings each preset selects; do not imply one universal setting works for every format.
+- Provide an advanced mode with the relevant codec-specific controls: quality factor, target bitrate, resolution, frame rate, sample rate, channels, chroma/subsampling options and compression level.
+- A manual quality/size control may be shown only when the adapter can map it to a meaningful setting. Explain that the relationship between slider position, output size and perceived quality is format/codec dependent.
+- Where possible, show source properties, selected output properties and an estimated size range. Label estimates as estimates and never invent a quality score.
+- Preserve the original by default. Allow side-by-side preview or before/after comparison when a safe preview pipeline exists.
+
+### Image enhancement and compression
+- Support ordinary resizing/upscaling and downscaling with selectable interpolation/resampling methods where available.
+- Offer compression/quality settings for lossy output formats and lossless optimization for formats such as PNG where the backend supports it.
+- Optional enhancement filters may include denoise, deblur, sharpening and contrast/color correction. Each must be independently toggleable and previewable where practical.
+- AI-assisted super-resolution or restoration may be offered as an optional adapter, clearly labelled as **AI-estimated reconstruction**. It can invent plausible texture/details and cannot recover the true original detail from a small or blurred source.
+- Never silently apply sharpening, denoising, face restoration or AI enhancement. Show whether processing is conventional or AI-based and disclose any model/runtime dependency.
+
+### Video quality and compression
+- Offer target resolution, frame rate, video/audio codec, bitrate or quality-based encoding, audio track selection and container options when supported.
+- Include a size-oriented mode and a quality-oriented mode. Explain that lower bitrate, resolution or frame rate can reduce size while also reducing detail or motion smoothness.
+- Optional filters: denoise, sharpen and color adjustment, with conservative defaults and preview where feasible.
+- Do not claim that upscaling low-resolution video restores genuine captured detail. AI video enhancement, if later supported, must be a separate opt-in adapter with explicit hardware/runtime requirements.
+
+### Audio quality and compression
+- Expose codec-appropriate bitrate/quality, sample rate, bit depth and channel settings.
+- Offer normalization and optional noise reduction only when supported by the selected backend.
+- Clearly identify lossy encoders. Re-encoding a lossy source at a higher bitrate or converting it to WAV/FLAC does not restore information already discarded.
+
+### PDF and document optimization
+- Offer PDF optimization such as image downsampling/recompression, font handling and metadata removal only when the selected adapter supports each operation.
+- Show a preview or report of expected trade-offs. Warn that aggressive image downsampling can reduce readability and that flattening can remove searchable text, forms, layers, links or accessibility structure.
+- Never describe a document conversion as lossless unless the adapter can substantiate that claim.
+
+### Honest capability rules
+- Do not label a result “improved” solely because its pixel dimensions, bitrate or file size increased.
+- Upscaling changes dimensions; it does not recreate verifiable source detail. AI enhancement generates an estimate, not recovered truth.
+- Increasing an MP3/AAC bitrate or converting it to a lossless container cannot reverse prior lossy compression.
+- Compression and enhancement are separate operations. A smaller file is not necessarily lower quality, and a larger file is not necessarily higher quality.
+- The adapter must report the settings actually applied, any skipped operations, warnings and output properties. If a control is unsupported, disable it with an explanation instead of silently ignoring it.
+
 ## Processing architecture
 
 - A job manager owns queue state, cancellation tokens, progress events and concurrency limits.
