@@ -85,6 +85,14 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [ ] Structured data adapters: JSON, XML, CSV, YAML
 - [ ] Precision-aware unit and data-size conversion tools
 - [ ] Batch conversion, presets, output collision handling and safe defaults
+- [ ] Codec-aware quality presets: Maximum quality, Balanced and Smallest size
+- [ ] Manual quality/bitrate/resolution/frame-rate/sample-rate controls where supported
+- [ ] Image resizing, compression and optional denoise/deblur/sharpen filters
+- [ ] Video compression and optional enhancement filters with explicit trade-offs
+- [ ] Audio bitrate/sample-rate controls, normalization and optional noise reduction
+- [ ] PDF optimization with warnings for readability, forms, searchability and accessibility trade-offs
+- [ ] Optional AI image super-resolution/restoration adapter, opt-in and labelled as estimated reconstruction
+- [ ] Structured processing reports showing applied settings, output properties, skipped controls and lossy operations
 - [ ] Format/dependency capability detection and tests
 
 **Exit criteria:** supported conversions run locally with visible progress, cancellation and clear failure messages; source files are preserved by default; no format is advertised as supported until its adapter and required dependencies are present and tested.
