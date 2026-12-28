@@ -95,7 +95,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, info: null, requestId: null, eventsRequestId: null, recentEvents: [] };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, recentEvents: [] };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -117,8 +117,9 @@
     if (activeWorkspace === "Главная") renderDashboard();
   }
 
-  function updateBridgeStatus(connected) {
+  function updateBridgeStatus(connected, databaseReady = bridgeState.databaseReady) {
     bridgeState.connected = Boolean(connected);
+    bridgeState.databaseReady = Boolean(databaseReady);
     const chip = document.getElementById("system-bridge-label");
     const indicator = document.querySelector(".system-chip .state-indicator");
     if (chip) chip.textContent = bridgeState.connected ? "СИСТЕМНЫЙ МОСТ ПОДКЛЮЧЁН" : "СИСТЕМНЫЙ МОСТ НЕ ПОДКЛЮЧЁН";
@@ -130,6 +131,8 @@
     }
     const foundation = document.getElementById("bridge-foundation-state");
     if (foundation) foundation.textContent = bridgeState.connected ? "ПОДКЛЮЧЁН" : "ОЖИДАЕТ";
+    const databaseState = document.getElementById("database-foundation-state");
+    if (databaseState) databaseState.textContent = bridgeState.databaseReady ? "ПОДКЛЮЧЁН" : (bridgeState.connected ? "НЕДОСТУПЕН" : "ОЖИДАЕТ");
   }
 
   function renderSystemInfo() {
@@ -221,6 +224,10 @@
   function renderRecentEvents() {
     const host = document.getElementById("recent-events-list");
     if (!host) return;
+    if (!bridgeState.databaseReady) {
+      host.innerHTML = '<div class="event-empty">Локальная база данных недоступна. Журнал не может быть загружен.</div>';
+      return;
+    }
     if (!bridgeState.recentEvents.length) {
       host.innerHTML = '<div class="event-empty">Пока нет записей. События появятся по мере работы AUREON.</div>';
       return;
@@ -262,7 +269,7 @@
     renderSystemInfo();
     renderRecentEvents();
     const databaseState = document.getElementById("database-foundation-state");
-    if (databaseState) databaseState.textContent = bridgeState.connected ? "ПОДКЛЮЧЁН" : "ОЖИДАЕТ";
+    if (databaseState) databaseState.textContent = bridgeState.databaseReady ? "ПОДКЛЮЧЁН" : (bridgeState.connected ? "НЕДОСТУПЕН" : "ОЖИДАЕТ");
   }
 
 
@@ -451,7 +458,7 @@
     window.chrome.webview.addEventListener("message", event => {
       const message = event.data || {};
       if (message.type === "bridge-status") {
-        updateBridgeStatus(Boolean(message.connected));
+        updateBridgeStatus(Boolean(message.connected), Boolean(message.databaseReady));
         requestSystemInfo();
         requestRecentEvents();
       } else if (message.type === "recent-events-result" && message.requestId === bridgeState.eventsRequestId) {
