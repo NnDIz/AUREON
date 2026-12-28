@@ -4,6 +4,7 @@
 #include "database.h"
 
 #include <windows.h>
+#include <shlobj.h>
 #include <sqlite3.h>
 #include <filesystem>
 #include <mutex>
@@ -77,8 +78,7 @@ bool InitializeDatabase()
     if (g_database) return true;
     const auto path = DatabasePath();
     if (path.empty()) return false;
-    const int openResult = sqlite3_open_v2(path.string().c_str(), &g_database,
-        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
+    const int openResult = sqlite3_open16(path.c_str(), &g_database);
     if (openResult != SQLITE_OK) {
         if (g_database) sqlite3_close(g_database);
         g_database = nullptr;
