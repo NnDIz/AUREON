@@ -65,7 +65,17 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** users can browse documented shortcuts and manage custom bindings; registrations report real OS outcomes, reserved sequences remain protected, and no arbitrary command execution or keystroke logging is used.
 
-## Phase 6 — Automation Studio
+## Phase 6 — Additional Features: Application Control
+- [ ] Non-blocking detection of persistently unresponsive application windows
+- [ ] Graceful close followed by confirmed force termination
+- [ ] File-in-use diagnosis through Windows Restart Manager
+- [ ] Display blocker process, PID, executable path and service details where available
+- [ ] Safe close/stop suggestions and explicit retry of the pending file operation
+- [ ] Critical-process protection, audit events and Windows integration tests
+
+**Exit criteria:** hung applications are detected without UI stalls; force termination and service stopping are never automatic; file-lock diagnostics show real Windows results and clearly disclose incomplete attribution.
+
+## Phase 7 — Automation Studio
 - Workflow data model
 - Trigger, condition and action catalogue
 - Visual editor
@@ -75,7 +85,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** workflows execute through allow-listed module actions and survive the UI closing.
 
-## Phase 7 — Data Recovery and backup
+## Phase 8 — Data Recovery and backup
 - Read-only scan engine integration
 - Supported file-system and media capability matrix
 - Image-first workflow for unstable drives
@@ -86,7 +96,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** no source-volume writes during scanning, no restore to the source volume, and honest handling of SSD TRIM and unrecoverable data.
 
-## Phase 8 — Local AI assistant
+## Phase 9 — Local AI assistant
 - Local inference process and model management
 - Speech-to-text and text-to-speech adapters
 - Intent and plan representation
@@ -96,7 +106,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** the model cannot directly execute arbitrary shell commands or bypass permission checks.
 
-## Phase 9 — Release hardening
+## Phase 10 — Release hardening
 - Installer and clean uninstall
 - Signed release artifacts where feasible
 - Update channel and rollback strategy
