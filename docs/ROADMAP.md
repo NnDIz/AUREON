@@ -4,10 +4,10 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 ## Phase 0 — Repository and build foundation
 - [x] Public repository and initial README
-- [x] Qt Quick application shell prototype
+- [x] HTML/CSS/JavaScript application shell prototype
 - [x] CMake project entry point
 - [x] Initial architecture, security and roadmap documents
-- [ ] Verify a clean Windows build with Qt 6
+- [ ] Verify a clean Windows build with WebView2
 - [ ] Add automated build workflow
 
 **Exit criteria:** a clean checkout configures, builds and launches on a supported Windows development environment.
