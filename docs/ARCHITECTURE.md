@@ -42,6 +42,7 @@ src/
   modules/              Independently testable feature modules
   security/             Credential protection and policy enforcement
   hotkeys/              Shortcut catalogue, registration and action routing
+  modules/app_control/  Hung-window monitoring and resource-lock diagnostics
   vault/                Vault domain services and credential models
   assistant/            Local AI, speech and action catalogue
 ui/
@@ -170,3 +171,8 @@ HTML/CSS/JS Hotkeys workspace
 - Custom shortcuts invoke stable, allow-listed action IDs, never arbitrary shell text or scripts.
 - Keep a safe mode and a global disable switch; unregister bindings on disable and orderly shutdown.
 - Store user-defined shortcuts in SQLite/settings, including registration status and last error. Keep curated Windows reference data separate from active bindings.
+
+
+## Application Control architecture
+
+Application Control lives under «Доп. функции». It uses non-blocking Win32 window responsiveness checks to identify persistently hung windows, tries graceful WM_CLOSE before any confirmed force termination, and uses the Windows Restart Manager API to identify applications/services using a file before deletion or replacement. Discovery is read-only by default; process termination, service stopping and retrying destructive operations require separate user confirmation and permission checks. Restart Manager is not a universal handle inventory, so incomplete attribution must be reported honestly. See [Application Control specification](APP_CONTROL.md).
