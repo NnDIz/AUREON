@@ -45,6 +45,8 @@ src/
   modules/app_control/  Hung-window monitoring and resource-lock diagnostics
   modules/converter/    File conversion orchestration and format adapters
     quality/             Codec-aware quality controls and optional enhancement adapters
+    background_removal/ Local subject segmentation and alpha-mask refinement
+  modules/activity_control/ Foreground app collector, state tracking and analytics
   vault/                Vault domain services and credential models
   assistant/            Local AI, speech and action catalogue
 ui/
@@ -176,6 +178,35 @@ HTML/CSS/JS Hotkeys workspace
 ## Application Control architecture
 
 Application Control lives under «Доп. функции». It uses non-blocking Win32 window responsiveness checks to identify persistently hung windows, tries graceful WM_CLOSE before any confirmed force termination, and uses the Windows Restart Manager API to identify applications/services using a file before deletion or replacement. Discovery is read-only by default; process termination, service stopping and retrying destructive operations require separate user confirmation and permission checks. Restart Manager is not a universal handle inventory, so incomplete attribution must be reported honestly. See [Application Control specification](APP_CONTROL.md).
+
+
+## Activity Control architecture
+
+Activity Control uses an opt-in, local collector. It records foreground application transitions and user-presence state changes, then stores normalized segments in SQLite for reporting.
+
+~~~text
+Win32 foreground/session/power events
+               |
+       Activity collector (C++)
+               |
+      Idle/state classifier
+               |
+       Typed event pipeline
+               |
+        SQLite segments
+               |
+   Aggregates / reports / heatmap
+               |
+       Activity Control UI
+~~~
+
+- Prefer event-driven Win32 notifications and bounded foreground-window polling; avoid high-frequency polling loops.
+- Track process instance identity, not PID alone, to avoid PID-reuse attribution errors.
+- Use monotonic time for durations and wall-clock time for display. Reconcile interrupted sessions conservatively.
+- Window-title collection is optional, off by default, and subject to exclusions and explicit user consent.
+- Never capture keystrokes, clipboard data, screenshots or document contents. Website-level tracking is outside the initial scope.
+- Provide visible collection state, pause/resume, retention controls, export and deletion.
+- See [Activity Control specification](ACTIVITY_CONTROL.md).
 
 ## Converter architecture
 
