@@ -8,6 +8,7 @@
 #include <string>
 #include <cwctype>
 #include "system_info.h"
+#include "database.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -98,10 +99,11 @@ namespace {
 
         const auto type = ReadJsonString(message, L"type");
         if (type == L"ui-ready") {
+            aureon::LogEvent("info", "application", "ui.ready", "User interface connected to native host");
             sender->PostWebMessageAsJson(L"{\"type\":\"bridge-status\",\"connected\":true}");
             return S_OK;
         }
-        if (type != L"get-system-info") return S_OK;
+        if (type != L"get-system-info" && type != L"get-recent-events") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -109,14 +111,23 @@ namespace {
             return S_OK;
         }
 
-        const std::wstring data = Utf8ToWide(aureon::BuildSystemInfoJson());
-        if (data.empty()) {
-            SendError(requestId, L"Could not collect system information");
-            return S_OK;
+        if (type == L"get-system-info") {
+            aureon::LogEvent("info", "system", "system.info.requested", "System inventory requested");
+            const std::wstring data = Utf8ToWide(aureon::BuildSystemInfoJson());
+            if (data.empty()) {
+                SendError(requestId, L"Could not collect system information");
+                aureon::LogEvent("error", "system", "system.info.failed", "System inventory collection failed");
+                return S_OK;
+            }
+            const std::wstring response = L"{\"type\":\"system-info-result\",\"requestId\":\"" +
+                requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
+        } else {
+            const std::wstring data = Utf8ToWide(aureon::ReadRecentEventsJson(20));
+            const std::wstring response = L"{\"type\":\"recent-events-result\",\"requestId\":\"" +
+                requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
         }
-        const std::wstring response = L"{\"type\":\"system-info-result\",\"requestId\":\"" +
-            requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
-        sender->PostWebMessageAsJson(response.c_str());
         return S_OK;
     }
 
@@ -135,8 +146,10 @@ namespace {
             ResizeWebView(hwnd);
             return 0;
         case WM_DESTROY:
+            aureon::LogEvent("info", "application", "application.closed", "AUREON window closed");
             g_webView.Reset();
             g_controller.Reset();
+            aureon::CloseDatabase();
             PostQuitMessage(0);
             return 0;
         default:
@@ -200,6 +213,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     if (!RegisterClassExW(&wc)) {
         CoUninitialize();
         return 1;
+    }
+
+    if (!aureon::InitializeDatabase()) {
+        MessageBoxW(nullptr, L"Не удалось открыть локальную базу данных AUREON. Журнал событий будет недоступен.",
+            L"AUREON — предупреждение", MB_ICONWARNING | MB_OK);
+    } else {
+        aureon::LogEvent("info", "application", "application.started", "AUREON native host started");
     }
 
     HWND hwnd = CreateWindowExW(
