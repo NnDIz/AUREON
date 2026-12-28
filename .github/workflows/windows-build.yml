@@ -1,0 +1,50 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Download WebView2 SDK
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "Microsoft.Web.WebView2.nupkg"
+          $sdk = Join-Path $env:RUNNER_TEMP "Microsoft.Web.WebView2"
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" -OutFile $package
+          Expand-Archive -Path $package -DestinationPath $sdk -Force
+          "WEBVIEW2_SDK_DIR=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DWEBVIEW2_SDK_DIR="$env:WEBVIEW2_SDK_DIR"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package portable build
+        shell: pwsh
+        run: |
+          $packageDir = Join-Path $env:RUNNER_TEMP "AUREON-portable"
+          New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+          Copy-Item "build/Release/aureon.exe" $packageDir
+          Copy-Item "build/Release/ui" $packageDir -Recurse
+          Compress-Archive -Path "$packageDir/*" -DestinationPath "AUREON-windows-x64.zip" -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AUREON-windows-x64
+          path: AUREON-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
