@@ -17,6 +17,7 @@ namespace {
     ComPtr<ICoreWebView2Controller> g_controller;
     ComPtr<ICoreWebView2> g_webView;
     std::wstring g_uiPageUrl;
+    bool g_databaseReady = false;
 
     std::wstring ToFileUrl(const std::filesystem::path& path)
     {
@@ -100,7 +101,9 @@ namespace {
         const auto type = ReadJsonString(message, L"type");
         if (type == L"ui-ready") {
             aureon::LogEvent("info", "application", "ui.ready", "User interface connected to native host");
-            sender->PostWebMessageAsJson(L"{\"type\":\"bridge-status\",\"connected\":true}");
+            sender->PostWebMessageAsJson(g_databaseReady
+                ? L"{\"type\":\"bridge-status\",\"connected\":true,\"databaseReady\":true}"
+                : L"{\"type\":\"bridge-status\",\"connected\":true,\"databaseReady\":false}");
             return S_OK;
         }
         if (type != L"get-system-info" && type != L"get-recent-events") return S_OK;
@@ -215,7 +218,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         return 1;
     }
 
-    if (!aureon::InitializeDatabase()) {
+    g_databaseReady = aureon::InitializeDatabase();
+    if (!g_databaseReady) {
         MessageBoxW(nullptr, L"Не удалось открыть локальную базу данных AUREON. Журнал событий будет недоступен.",
             L"AUREON — предупреждение", MB_ICONWARNING | MB_OK);
     } else {
@@ -227,6 +231,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1440, 900,
         nullptr, nullptr, instance, nullptr);
     if (!hwnd) {
+        aureon::CloseDatabase();
         CoUninitialize();
         return 1;
     }
