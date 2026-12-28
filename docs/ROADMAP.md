@@ -75,7 +75,21 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** hung applications are detected without UI stalls; force termination and service stopping are never automatic; file-lock diagnostics show real Windows results and clearly disclose incomplete attribution.
 
-## Phase 7 — Automation Studio
+## Phase 7 — Converter
+- [ ] Local conversion job manager, queue, progress, cancellation and history
+- [ ] Image adapters: PNG, JPEG, WEBP, BMP, ICO
+- [ ] Audio adapters: MP3, WAV, FLAC, OGG (subject to codec and licensing review)
+- [ ] Video adapters: MP4, MKV, MOV, WEBM (subject to codec and licensing review)
+- [ ] Document adapters: PDF, TXT, DOCX, HTML, Markdown
+- [ ] Archive adapters: ZIP, 7Z, TAR, GZIP
+- [ ] Structured data adapters: JSON, XML, CSV, YAML
+- [ ] Precision-aware unit and data-size conversion tools
+- [ ] Batch conversion, presets, output collision handling and safe defaults
+- [ ] Format/dependency capability detection and tests
+
+**Exit criteria:** supported conversions run locally with visible progress, cancellation and clear failure messages; source files are preserved by default; no format is advertised as supported until its adapter and required dependencies are present and tested.
+
+## Phase 8 — Automation Studio
 - Workflow data model
 - Trigger, condition and action catalogue
 - Visual editor
@@ -85,7 +99,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** workflows execute through allow-listed module actions and survive the UI closing.
 
-## Phase 8 — Data Recovery and backup
+## Phase 9 — Data Recovery and backup
 - Read-only scan engine integration
 - Supported file-system and media capability matrix
 - Image-first workflow for unstable drives
@@ -96,7 +110,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** no source-volume writes during scanning, no restore to the source volume, and honest handling of SSD TRIM and unrecoverable data.
 
-## Phase 9 — Local AI assistant
+## Phase 10 — Local AI assistant
 - Local inference process and model management
 - Speech-to-text and text-to-speech adapters
 - Intent and plan representation
@@ -106,7 +120,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** the model cannot directly execute arbitrary shell commands or bypass permission checks.
 
-## Phase 10 — Release hardening
+## Phase 11 — Release hardening
 - Installer and clean uninstall
 - Signed release artifacts where feasible
 - Update channel and rollback strategy
