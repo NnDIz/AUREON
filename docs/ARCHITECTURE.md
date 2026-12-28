@@ -40,11 +40,14 @@ src/
   core/                 Permissions, events, logging, storage and IPC
   platform/windows/     Windows API adapters
   modules/              Independently testable feature modules
+  security/             Credential protection and policy enforcement
+  vault/                Vault domain services and credential models
   assistant/            Local AI, speech and action catalogue
 ui/
   index.html
   css/
   js/
+  extensions/           Browser extension source (planned)
 tests/
 docs/
 ~~~
@@ -58,6 +61,65 @@ docs/
 - Log every operation and its result.
 - Treat UI content and model-generated plans as untrusted input.
 - Keep local web assets packaged with the application; do not load remote scripts into privileged UI contexts.
+
+## AUREON Vault architecture
+
+Vault is a separate security boundary, not just another UI screen. It stores website credentials locally and brokers access to browser extensions.
+
+~~~text
+Browser extension (content script + popup)
+          |
+  Native Messaging (strict JSON protocol)
+          |
+AUREON native host / Vault broker (C++)
+          |
+ Origin policy + user-presence gate + audit
+          |
+ Credential encryption service
+          |
+ Encrypted SQLite vault + Windows key protection
+~~~
+
+### Login flow: biometric verification plus explicit button
+
+1. A content script detects a likely login form and reads only the page origin and form metadata. It does not read or transmit typed passwords.
+2. The extension asks the native host whether an exact-origin credential entry exists.
+3. AUREON presents the matching account in its extension popup. The user chooses the account and presses **«Войти»**.
+4. The native broker requests fresh Windows Hello user verification. Prefer Windows Hello face when the device supports it; otherwise Windows Hello may offer PIN or another configured method.
+5. Only after successful verification does the broker decrypt and return the selected credential to the extension over the authenticated local Native Messaging channel.
+6. The extension fills the matching username/password fields and submits only if the user explicitly chose the submit action. The default «Войти» action may fill and submit as one clearly labelled user gesture; no background auto-submit is allowed.
+7. The result is recorded in a local audit event without recording the password.
+
+A biometric success alone never triggers a login. The explicit user action is mandatory. A failed, cancelled or timed-out verification returns no credential.
+
+### Vault storage and key protection
+
+- Use an encrypted SQLite database; never store plaintext passwords in SQLite, logs, crash reports, analytics or settings.
+- Generate a random vault data-encryption key (DEK). Encrypt credential records with an authenticated encryption scheme such as AES-256-GCM using a unique nonce per record and versioned metadata.
+- Protect the DEK with Windows user/device key protection. Evaluate a Windows Hello-backed key using the Microsoft Passport Key Storage Provider / supported Windows cryptographic APIs. DPAPI may be a fallback for protecting key material, but DPAPI alone is not equivalent to biometric verification.
+- Require Windows Hello user verification before releasing/unwrapping the DEK for a vault session. Do not treat face detection by an ordinary webcam or a JavaScript camera prompt as authentication.
+- Keep decrypted secrets in memory only for the shortest practical period; clear buffers where feasible and lock the vault after inactivity, Windows lock, user switch or explicit lock.
+- Recovery/export must be explicit, separately authenticated and protected by a user-controlled recovery method. Do not silently sync secrets to cloud storage.
+
+### Browser integration and origin policy
+
+- Use a browser extension plus a registered Native Messaging host; do not inject privileged browser APIs into arbitrary pages.
+- Support browsers that implement the required extension and Native Messaging APIs. Verify compatibility separately for Edge, Chrome, Firefox and Zen Browser before claiming support.
+- Match credentials against the exact normalized HTTPS origin (scheme, hostname and effective port), not a substring, page title or visually similar domain.
+- Reject lookalike domains, unexpected redirects and insecure HTTP origins by default. Allow an explicit per-entry exception only after a clear warning.
+- Do not autofill into cross-origin iframes by default. Treat password-reset, payment and identity-provider flows as separate origins.
+- Never expose a general-purpose bridge method that returns all passwords. The extension may request one selected credential for the active tab only.
+- Browser extension permissions must be narrow and disclosed. The extension must not collect browsing history or page contents unrelated to login detection.
+
+### Vault threat model and safeguards
+
+- Threats include malicious websites, lookalike domains, compromised extensions, local malware running as the logged-in user, database theft and unattended unlocked sessions.
+- Windows Hello verifies user presence; it does not make a compromised Windows session or malware harmless. The design must not claim protection against a fully compromised OS.
+- Use strict Native Messaging origin/application allow-lists, message size limits, schema validation, request nonces and timeouts.
+- Never log credential values, DEKs, authentication tokens or full form contents.
+- Keep a visible vault lock state and provide a global emergency lock action.
+- Password generation, password health checks and optional TOTP can be separate features. TOTP autofill is not part of the first Vault milestone.
+- Import/export must warn about plaintext files and securely remove temporary exports where possible.
 
 ## Execution model
 
@@ -77,4 +139,6 @@ Recovery scans should be read-only against the source volume wherever possible. 
 - Integration tests for each Windows adapter.
 - UI smoke tests for navigation and startup.
 - Security tests proving the bridge rejects unknown operations and malformed payloads.
+- Vault tests for encryption/decryption, key lifecycle, lock timeout, origin matching, malformed Native Messaging input, replay attempts and failed/cancelled Windows Hello prompts.
+- Browser tests proving credentials are never sent to a non-matching origin and no autofill occurs without the explicit user action.
 - Hardware-dependent tests must report unsupported/unavailable rather than fabricate telemetry.
