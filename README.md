@@ -26,7 +26,7 @@ See [architecture](docs/ARCHITECTURE.md), [AUREON Vault specification](docs/AURE
 - Microsoft Edge WebView2 for rendering.
 - HTML, CSS and JavaScript for the complete UI.
 - CMake for builds.
-- SQLite for local persistent state (integration pending).
+- SQLite amalgamation embedded into the native host for local persistent state and event history.
 
 ## Native bridge milestone
 
@@ -42,11 +42,14 @@ Requirements:
 - CMake 3.24+
 - Microsoft Edge WebView2 Runtime
 - Microsoft.Web.WebView2 SDK NuGet package
+- Internet access during the first CMake configure to download the pinned SQLite amalgamation (or provide `SQLITE3_AMALGAMATION_DIR` explicitly)
 
 Download/extract the SDK package, then configure with its package directory:
 
 ~~~powershell
 cmake -S . -B build -DWEBVIEW2_SDK_DIR="C:/path/to/Microsoft.Web.WebView2"
+# Optional: point to an already extracted SQLite amalgamation
+# -DSQLITE3_AMALGAMATION_DIR="C:/path/to/sqlite-amalgamation-3500400"
 cmake --build build --config Release
 ~~~
 
