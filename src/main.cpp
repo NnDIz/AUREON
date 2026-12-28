@@ -20,7 +20,7 @@ namespace {
     std::wstring ToFileUrl(const std::filesystem::path& path)
     {
         std::wstring value = std::filesystem::absolute(path).wstring();
-        for (auto& ch : value) if (ch == L'\\\\') ch = L'/';
+        for (auto& ch : value) if (ch == L'\\') ch = L'/';
         std::wstring url = L"file:///" + value;
         std::wstring escaped;
         escaped.reserve(url.size());
@@ -31,22 +31,34 @@ namespace {
         return escaped;
     }
 
+    std::wstring Utf8ToWide(const std::string& value)
+    {
+        if (value.empty()) return {};
+        const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+            value.data(), static_cast<int>(value.size()), nullptr, 0);
+        if (size <= 0) return {};
+        std::wstring result(static_cast<size_t>(size), L'\0');
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+            value.data(), static_cast<int>(value.size()), result.data(), size);
+        return result;
+    }
+
     std::wstring ReadJsonString(const std::wstring& json, const std::wstring& key)
     {
-        const std::wstring token = L"\\\"" + key + L"\\\"";
+        const std::wstring token = L"\"" + key + L"\"";
         const auto keyPos = json.find(token);
         if (keyPos == std::wstring::npos) return {};
         auto pos = json.find(L':', keyPos + token.size());
         if (pos == std::wstring::npos) return {};
         ++pos;
         while (pos < json.size() && iswspace(json[pos])) ++pos;
-        if (pos >= json.size() || json[pos] != L'\\\"') return {};
+        if (pos >= json.size() || json[pos] != L'"') return {};
         ++pos;
         std::wstring value;
         while (pos < json.size()) {
             const wchar_t ch = json[pos++];
-            if (ch == L'\\\"') return value;
-            if (ch == L'\\\\' || ch < 0x20) return {};
+            if (ch == L'"') return value;
+            if (ch == L'\\' || ch < 0x20) return {};
             value += ch;
         }
         return {};
@@ -62,13 +74,11 @@ namespace {
         return true;
     }
 
-    void SendError(const std::wstring& requestId, const char* message)
+    void SendError(const std::wstring& requestId, const wchar_t* message)
     {
         if (!g_webView || !ValidRequestId(requestId)) return;
-        std::wstring wideMessage;
-        for (const unsigned char ch : std::string(message)) wideMessage += static_cast<wchar_t>(ch);
-        std::wstring json = L"{\\\"type\\\":\\\"system-info-result\\\",\\\"requestId\\\":\\\"" +
-            requestId + L"\\\",\\\"ok\\\":false,\\\"error\\\":\\\"" + wideMessage + L"\\\"}";
+        const std::wstring json = L"{\"type\":\"system-info-result\",\"requestId\":\"" +
+            requestId + L"\",\"ok\":false,\"error\":\"" + message + L"\"}";
         g_webView->PostWebMessageAsJson(json.c_str());
     }
 
@@ -87,22 +97,24 @@ namespace {
 
         const auto type = ReadJsonString(message, L"type");
         if (type == L"ui-ready") {
-            sender->PostWebMessageAsJson(L"{\\\"type\\\":\\\"bridge-status\\\",\\\"connected\\\":true}");
+            sender->PostWebMessageAsJson(L"{\"type\":\"bridge-status\",\"connected\":true}");
             return S_OK;
         }
         if (type != L"get-system-info") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
-            SendError(requestId, "Invalid request identifier");
+            SendError(requestId, L"Invalid request identifier");
             return S_OK;
         }
 
-        const std::string data = aureon::BuildSystemInfoJson();
-        std::wstring response = L"{\\\"type\\\":\\\"system-info-result\\\",\\\"requestId\\\":\\\"" +
-            requestId + L"\\\",\\\"ok\\\":true,\\\"data\\\":";
-        for (const unsigned char ch : data) response += static_cast<wchar_t>(ch);
-        response += L"}";
+        const std::wstring data = Utf8ToWide(aureon::BuildSystemInfoJson());
+        if (data.empty()) {
+            SendError(requestId, L"Could not collect system information");
+            return S_OK;
+        }
+        const std::wstring response = L"{\"type\":\"system-info-result\",\"requestId\":\"" +
+            requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
         sender->PostWebMessageAsJson(response.c_str());
         return S_OK;
     }
