@@ -17,14 +17,14 @@ if(NOT WEBVIEW2_SDK_DIR)
     message(FATAL_ERROR "Set WEBVIEW2_SDK_DIR to the Microsoft.Web.WebView2 package directory.")
 endif()
 
-set(WEBVIEW2_INCLUDE_DIR "\${WEBVIEW2_SDK_DIR}/build/native/include")
-set(WEBVIEW2_LOADER_LIB "\${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2LoaderStatic.lib")
+set(WEBVIEW2_INCLUDE_DIR "${WEBVIEW2_SDK_DIR}/build/native/include")
+set(WEBVIEW2_LOADER_LIB "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2LoaderStatic.lib")
 
-if(NOT EXISTS "\${WEBVIEW2_INCLUDE_DIR}/WebView2.h")
-    message(FATAL_ERROR "WebView2.h not found under \${WEBVIEW2_INCLUDE_DIR}")
+if(NOT EXISTS "${WEBVIEW2_INCLUDE_DIR}/WebView2.h")
+    message(FATAL_ERROR "WebView2.h not found under ${WEBVIEW2_INCLUDE_DIR}")
 endif()
-if(NOT EXISTS "\${WEBVIEW2_LOADER_LIB}")
-    message(FATAL_ERROR "WebView2LoaderStatic.lib not found under \${WEBVIEW2_LOADER_LIB}")
+if(NOT EXISTS "${WEBVIEW2_LOADER_LIB}")
+    message(FATAL_ERROR "WebView2LoaderStatic.lib not found under ${WEBVIEW2_LOADER_LIB}")
 endif()
 
 include(FetchContent)
@@ -37,8 +37,16 @@ if(NOT sqlite3_POPULATED)
     FetchContent_Populate(sqlite3)
 endif()
 
-add_library(sqlite3 STATIC "\${sqlite3_SOURCE_DIR}/sqlite3.c")
-target_include_directories(sqlite3 PUBLIC "\${sqlite3_SOURCE_DIR}")
+if(EXISTS "${sqlite3_SOURCE_DIR}/sqlite3.c")
+    set(SQLITE3_AMALGAMATION_DIR "${sqlite3_SOURCE_DIR}")
+elseif(EXISTS "${sqlite3_SOURCE_DIR}/sqlite-amalgamation-3500400/sqlite3.c")
+    set(SQLITE3_AMALGAMATION_DIR "${sqlite3_SOURCE_DIR}/sqlite-amalgamation-3500400")
+else()
+    message(FATAL_ERROR "Could not locate sqlite3.c in the downloaded SQLite amalgamation.")
+endif()
+
+add_library(sqlite3 STATIC "${SQLITE3_AMALGAMATION_DIR}/sqlite3.c")
+target_include_directories(sqlite3 PUBLIC "${SQLITE3_AMALGAMATION_DIR}")
 target_compile_definitions(sqlite3 PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_OMIT_LOAD_EXTENSION=1 SQLITE_DQS=0)
 
 add_executable(aureon WIN32
@@ -46,9 +54,9 @@ add_executable(aureon WIN32
     src/system_info.cpp
     src/database.cpp
 )
-target_include_directories(aureon PRIVATE "\${WEBVIEW2_INCLUDE_DIR}" "\${CMAKE_SOURCE_DIR}/src")
+target_include_directories(aureon PRIVATE "${WEBVIEW2_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(aureon PRIVATE
-    "\${WEBVIEW2_LOADER_LIB}"
+    "${WEBVIEW2_LOADER_LIB}"
     sqlite3
     ole32
     user32
@@ -57,8 +65,8 @@ target_link_libraries(aureon PRIVATE
 )
 
 add_custom_command(TARGET aureon POST_BUILD
-    COMMAND \${CMAKE_COMMAND} -E copy_directory
-        "\${CMAKE_SOURCE_DIR}/ui"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/ui"
         "$<TARGET_FILE_DIR:aureon>/ui"
     COMMENT "Copying AUREON web interface"
 )
