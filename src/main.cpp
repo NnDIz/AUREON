@@ -94,6 +94,7 @@ namespace {
         if (FAILED(args->get_WebMessageAsJson(&raw)) || !raw) return S_OK;
         const std::wstring message(raw);
         CoTaskMemFree(raw);
+        if (message.empty() || message.size() > 1024) return S_OK;
 
         const auto type = ReadJsonString(message, L"type");
         if (type == L"ui-ready") {
