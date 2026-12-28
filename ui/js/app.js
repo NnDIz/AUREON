@@ -95,7 +95,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, info: null, requestId: null };
+  const bridgeState = { connected: false, info: null, requestId: null, eventsRequestId: null, recentEvents: [] };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -209,6 +209,32 @@
     return `<article class="feature-card"><div class="feature-card-top"><span class="feature-mark">✦</span><span class="feature-status">${esc(status)}</span></div><h3>${esc(title)}</h3><p>${esc(description)}</p></article>`;
   }
 
+  function requestRecentEvents() {
+    if (!window.chrome || !window.chrome.webview) return;
+    const requestId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : "events-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+    bridgeState.eventsRequestId = requestId;
+    window.chrome.webview.postMessage({ type: "get-recent-events", requestId });
+  }
+
+  function renderRecentEvents() {
+    const host = document.getElementById("recent-events-list");
+    if (!host) return;
+    if (!bridgeState.recentEvents.length) {
+      host.innerHTML = '<div class="event-empty">Пока нет записей. События появятся по мере работы AUREON.</div>';
+      return;
+    }
+    host.innerHTML = bridgeState.recentEvents.map(item => {
+      const date = item.occurredAt ? new Date(item.occurredAt) : null;
+      const time = date && !Number.isNaN(date.getTime())
+        ? date.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+        : "Время неизвестно";
+      const severity = item.severity === "error" ? "error" : item.severity === "warning" ? "warning" : "info";
+      return '<article class="event-row"><span class="event-dot ' + severity + '"></span><div class="event-copy"><strong>' + esc(item.message || item.eventKey || "Событие") + '</strong><small>' + esc(item.category || "Система") + ' · ' + esc(time) + '</small></div></article>';
+    }).join("");
+  }
+
   function renderDashboard() {
     const quick = ["Погода","Контроль активности","Производительность","Очистка ПК","Конвертер","Контроль приложений","Персонализация"];
     content.innerHTML = `
@@ -227,12 +253,16 @@
       <section class="section-block"><div class="section-heading"><div><div class="eyebrow">БЫСТРЫЙ ДОСТУП</div><h2>Рабочие пространства</h2></div><span class="section-hint">Выберите нужный инструмент</span></div>
         <div class="quick-grid">${quick.map(name => { const meta = descriptions[name]; return `<button class="quick-card" type="button" data-open="${esc(name)}"><span class="quick-arrow">↗</span><span class="quick-kicker">AUREON MODULE</span><strong>${esc(name)}</strong><span>${esc(meta ? meta[0] : "Открыть рабочее пространство")}</span></button>`; }).join("")}</div>
       </section>
-      <section class="section-block foundation-block"><div class="section-heading"><div><div class="eyebrow">ПРОЕКТ</div><h2>Текущий статус основы</h2></div><span class="phase-label">PRE-ALPHA · 0.2.0</span></div>
+      <section class="section-block"><div class="section-heading"><div><div class="eyebrow">ЖУРНАЛ</div><h2>Недавние события</h2></div><span class="section-hint">Локальная история AUREON</span></div><div class="event-feed" id="recent-events-list"><div class="event-empty">Ожидаем данные журнала…</div></div></section>
+      <section class="section-block foundation-block"><div class="section-heading"><div><div class="eyebrow">ПРОЕКТ</div><h2>Текущий статус основы</h2></div><span class="phase-label">PRE-ALPHA · 0.4.0</span></div>
         <div class="foundation-grid"><div class="foundation-item"><span class="foundation-check">✓</span><div><strong>WebView2 интерфейс</strong><small>Нативное окно и локальные UI-ресурсы</small></div><span class="foundation-state">ЕСТЬ</span></div><div class="foundation-item"><span class="foundation-check">✓</span><div><strong>Навигация рабочих пространств</strong><small>Группы разделов, поиск и отдельные экраны</small></div><span class="foundation-state">ЕСТЬ</span></div><div class="foundation-item"><span class="foundation-pending">○</span><div><strong>Системный C++ bridge</strong><small>Типизированный запрос сведений Windows</small></div><span class="foundation-state pending-text" id="bridge-foundation-state">ОЖИДАЕТ</span></div><div class="foundation-item"><span class="foundation-pending">○</span><div><strong>SQLite и журнал операций</strong><small>Локальные данные, разрешения и аудит</small></div><span class="foundation-state pending-text">В ПЛАНЕ</span></div></div>
       </section>`;
     content.querySelectorAll("[data-open]").forEach(button => button.addEventListener("click", () => selectWorkspace(button.dataset.open)));
     updateBridgeStatus(bridgeState.connected);
     renderSystemInfo();
+    renderRecentEvents();
+    const databaseState = document.getElementById("database-foundation-state");
+    if (databaseState) databaseState.textContent = bridgeState.connected ? "ПОДКЛЮЧЁН" : "ОЖИДАЕТ";
   }
 
 
@@ -423,6 +453,12 @@
       if (message.type === "bridge-status") {
         updateBridgeStatus(Boolean(message.connected));
         requestSystemInfo();
+        requestRecentEvents();
+      } else if (message.type === "recent-events-result" && message.requestId === bridgeState.eventsRequestId) {
+        if (message.ok && Array.isArray(message.data)) {
+          bridgeState.recentEvents = message.data;
+          renderRecentEvents();
+        }
       } else if (message.type === "system-info-result" && message.requestId === bridgeState.requestId) {
         if (message.ok && message.data) applySystemInfo(message.data);
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
