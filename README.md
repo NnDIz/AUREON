@@ -4,7 +4,7 @@
 
 A modular, local-first Windows desktop application for system management, personalization, maintenance, automation, diagnostics, data recovery and a local AI assistant.
 
-> **Status: pre-alpha foundation.** The repository contains a native WebView2 host and a responsive HTML/CSS/JavaScript interface with grouped workspace navigation, search, a system overview and dedicated module screens. Most Windows integrations are planned, not implemented yet.
+> **Status: pre-alpha, native foundation in progress.** The repository now includes a read-only WebView2 message bridge and a Windows system inventory service for OS/build, CPU, physical memory and logical-volume capacity. The dashboard renders these values only when the native host responds. Most management modules remain planned or are UI/specification prototypes; this is not yet a tested end-user release. A Windows x64 CI workflow builds and packages the portable application.
 
 ## Principles
 
@@ -27,6 +27,10 @@ See [architecture](docs/ARCHITECTURE.md), [AUREON Vault specification](docs/AURE
 - HTML, CSS and JavaScript for the complete UI.
 - CMake for builds.
 - SQLite for local persistent state (integration pending).
+
+## Native bridge milestone
+
+The current bridge exposes only `ui-ready` and `get-system-info`. It accepts messages from the packaged UI page and returns read-only Windows inventory. It does not expose shell execution, arbitrary PowerShell, process termination, registry writes or file modification. The Windows build workflow downloads a pinned WebView2 SDK, compiles x64 and uploads a portable ZIP artifact.
 
 Electron is not used in the initial architecture to avoid bundling a second browser runtime.
 
