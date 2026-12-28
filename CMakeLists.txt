@@ -27,22 +27,29 @@ if(NOT EXISTS "${WEBVIEW2_LOADER_LIB}")
     message(FATAL_ERROR "WebView2LoaderStatic.lib not found under ${WEBVIEW2_LOADER_LIB}")
 endif()
 
-include(FetchContent)
-FetchContent_Declare(sqlite3
-    URL https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-)
-FetchContent_GetProperties(sqlite3)
-if(NOT sqlite3_POPULATED)
-    FetchContent_Populate(sqlite3)
+set(SQLITE3_AMALGAMATION_DIR "" CACHE PATH "Path to the extracted SQLite amalgamation directory")
+if(NOT SQLITE3_AMALGAMATION_DIR)
+    include(FetchContent)
+    FetchContent_Declare(sqlite3
+        URL https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_GetProperties(sqlite3)
+    if(NOT sqlite3_POPULATED)
+        FetchContent_Populate(sqlite3)
+    endif()
+
+    if(EXISTS "${sqlite3_SOURCE_DIR}/sqlite3.c")
+        set(SQLITE3_AMALGAMATION_DIR "${sqlite3_SOURCE_DIR}")
+    elseif(EXISTS "${sqlite3_SOURCE_DIR}/sqlite-amalgamation-3500400/sqlite3.c")
+        set(SQLITE3_AMALGAMATION_DIR "${sqlite3_SOURCE_DIR}/sqlite-amalgamation-3500400")
+    else()
+        message(FATAL_ERROR "Could not locate sqlite3.c in the downloaded SQLite amalgamation.")
+    endif()
 endif()
 
-if(EXISTS "${sqlite3_SOURCE_DIR}/sqlite3.c")
-    set(SQLITE3_AMALGAMATION_DIR "${sqlite3_SOURCE_DIR}")
-elseif(EXISTS "${sqlite3_SOURCE_DIR}/sqlite-amalgamation-3500400/sqlite3.c")
-    set(SQLITE3_AMALGAMATION_DIR "${sqlite3_SOURCE_DIR}/sqlite-amalgamation-3500400")
-else()
-    message(FATAL_ERROR "Could not locate sqlite3.c in the downloaded SQLite amalgamation.")
+if(NOT EXISTS "${SQLITE3_AMALGAMATION_DIR}/sqlite3.c")
+    message(FATAL_ERROR "SQLITE3_AMALGAMATION_DIR must contain sqlite3.c and sqlite3.h.")
 endif()
 
 add_library(sqlite3 STATIC "${SQLITE3_AMALGAMATION_DIR}/sqlite3.c")
