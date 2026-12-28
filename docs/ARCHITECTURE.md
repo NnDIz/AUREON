@@ -9,7 +9,9 @@ HTML / CSS / JavaScript UI
           |
     WebView2 runtime
           |
-   Restricted JS bridge
+   Allow-listed WebView2 messages
+          |
+ Typed C++ system-info service
           |
  C++ application services
           |
@@ -59,6 +61,8 @@ docs/
 ~~~
 
 ## JavaScript bridge security
+
+The first native bridge milestone supports only two message types: `ui-ready` and `get-system-info`. The latter returns Windows product/version/build, CPU model and logical processor count, physical memory totals/availability, and accessible logical-volume capacity/free space. The native host accepts messages only from the exact packaged `ui/index.html` URL and validates the request identifier. Unknown message types are ignored. This is a read-only capability; no process, shell, registry-write, filesystem-write, or system-setting operation is exposed.
 
 - Expose explicit operations, never a generic command-execution endpoint.
 - Validate message schema, types, lengths and paths in C++.
@@ -145,6 +149,7 @@ Recovery scans should be read-only against the source volume wherever possible. 
 - Integration tests for each Windows adapter.
 - UI smoke tests for navigation and startup.
 - Security tests proving the bridge rejects unknown operations and malformed payloads.
+- Windows CI configures and compiles the x64 native host against a pinned WebView2 SDK package; the build artifact is a portable folder archive.
 - Vault tests for encryption/decryption, key lifecycle, lock timeout, origin matching, malformed Native Messaging input, replay attempts and failed/cancelled Windows Hello prompts.
 - Browser tests proving credentials are never sent to a non-matching origin and no autofill occurs without the explicit user action.
 - Hardware-dependent tests must report unsupported/unavailable rather than fabricate telemetry.
