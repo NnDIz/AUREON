@@ -4,7 +4,7 @@
 
 A modular, local-first Windows desktop application for system management, personalization, maintenance, automation, diagnostics, data recovery and a local AI assistant.
 
-> **Status: pre-alpha foundation.** The repository contains a native WebView2 host and the first HTML/CSS/JavaScript interface prototype. Most Windows integrations are planned, not implemented yet.
+> **Status: pre-alpha foundation.** The repository contains a native WebView2 host and a responsive HTML/CSS/JavaScript interface with grouped workspace navigation, search, a system overview and dedicated module screens. Most Windows integrations are planned, not implemented yet.
 
 ## Principles
 
