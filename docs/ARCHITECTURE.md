@@ -43,6 +43,7 @@ src/
   security/             Credential protection and policy enforcement
   hotkeys/              Shortcut catalogue, registration and action routing
   modules/app_control/  Hung-window monitoring and resource-lock diagnostics
+  modules/converter/    File conversion orchestration and format adapters
   vault/                Vault domain services and credential models
   assistant/            Local AI, speech and action catalogue
 ui/
@@ -145,7 +146,6 @@ Recovery scans should be read-only against the source volume wherever possible. 
 - Browser tests proving credentials are never sent to a non-matching origin and no autofill occurs without the explicit user action.
 - Hardware-dependent tests must report unsupported/unavailable rather than fabricate telemetry.
 
-
 ## Hotkeys architecture
 
 The Hotkeys workspace combines a curated reference catalogue with an actual shortcut manager. These are distinct data sources: a Windows reference entry is not proof that a shortcut is registered or currently available.
@@ -172,7 +172,38 @@ HTML/CSS/JS Hotkeys workspace
 - Keep a safe mode and a global disable switch; unregister bindings on disable and orderly shutdown.
 - Store user-defined shortcuts in SQLite/settings, including registration status and last error. Keep curated Windows reference data separate from active bindings.
 
-
 ## Application Control architecture
 
 Application Control lives under «Доп. функции». It uses non-blocking Win32 window responsiveness checks to identify persistently hung windows, tries graceful WM_CLOSE before any confirmed force termination, and uses the Windows Restart Manager API to identify applications/services using a file before deletion or replacement. Discovery is read-only by default; process termination, service stopping and retrying destructive operations require separate user confirmation and permission checks. Restart Manager is not a universal handle inventory, so incomplete attribution must be reported honestly. See [Application Control specification](APP_CONTROL.md).
+
+## Converter architecture
+
+The Converter is a local-first workspace for transforming user-selected files and structured data. It is an orchestrator over isolated format adapters, not one monolithic conversion routine.
+
+~~~text
+Converter UI (queue, presets, preview)
+             |
+      Typed C++ bridge
+             |
+   Job manager / validation
+             |
+   Format adapter registry
+   /       |       |       \
+Image    Audio    Video   Documents / Data / Archives
+   \       |       |       /
+       Local output writer
+             |
+       Job history / logs
+~~~
+
+- Keep conversion work off the UI thread; support cancellation, progress and bounded parallelism.
+- Never overwrite the source by default. Validate output paths and detect collisions before execution.
+- Each adapter declares supported input/output formats, dependencies, limits, metadata behavior and quality controls.
+- Use established libraries or maintained command-line backends only when their licenses, redistribution terms and security posture are reviewed. Do not bundle FFmpeg, LibreOffice or archive utilities without checking licensing and packaging obligations.
+- Parse untrusted files defensively, enforce size/time limits, and avoid shell-string construction. External tools must be invoked with structured argument arrays and restricted working directories.
+- Keep conversion local by default. No upload to a remote service.
+- Preserve metadata only when the user requests it and the target format supports it; warn when conversion is lossy or metadata will be discarded.
+- Provide format capability detection so unavailable codecs or adapters are clearly marked instead of appearing functional.
+- Structured data conversion must validate schemas/encodings and report lossy type coercions.
+- Unit conversion is a separate precision-aware tool: show source and target units, rounding and the conversion formula where useful.
+- See [Converter specification](CONVERTER.md).
