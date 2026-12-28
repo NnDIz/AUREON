@@ -6,6 +6,8 @@
 #include <WebView2.h>
 #include <filesystem>
 #include <string>
+#include <cwctype>
+#include "system_info.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -13,11 +15,12 @@ using Microsoft::WRL::ComPtr;
 namespace {
     ComPtr<ICoreWebView2Controller> g_controller;
     ComPtr<ICoreWebView2> g_webView;
+    std::wstring g_uiPageUrl;
 
     std::wstring ToFileUrl(const std::filesystem::path& path)
     {
         std::wstring value = std::filesystem::absolute(path).wstring();
-        for (auto& ch : value) if (ch == L'\\') ch = L'/';
+        for (auto& ch : value) if (ch == L'\\\\') ch = L'/';
         std::wstring url = L"file:///" + value;
         std::wstring escaped;
         escaped.reserve(url.size());
@@ -26,6 +29,82 @@ namespace {
             else escaped += ch;
         }
         return escaped;
+    }
+
+    std::wstring ReadJsonString(const std::wstring& json, const std::wstring& key)
+    {
+        const std::wstring token = L"\\\"" + key + L"\\\"";
+        const auto keyPos = json.find(token);
+        if (keyPos == std::wstring::npos) return {};
+        auto pos = json.find(L':', keyPos + token.size());
+        if (pos == std::wstring::npos) return {};
+        ++pos;
+        while (pos < json.size() && iswspace(json[pos])) ++pos;
+        if (pos >= json.size() || json[pos] != L'\\\"') return {};
+        ++pos;
+        std::wstring value;
+        while (pos < json.size()) {
+            const wchar_t ch = json[pos++];
+            if (ch == L'\\\"') return value;
+            if (ch == L'\\\\' || ch < 0x20) return {};
+            value += ch;
+        }
+        return {};
+    }
+
+    bool ValidRequestId(const std::wstring& value)
+    {
+        if (value.empty() || value.size() > 64) return false;
+        for (const wchar_t ch : value) {
+            if (!((ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z') ||
+                  (ch >= L'0' && ch <= L'9') || ch == L'-' || ch == L'_')) return false;
+        }
+        return true;
+    }
+
+    void SendError(const std::wstring& requestId, const char* message)
+    {
+        if (!g_webView || !ValidRequestId(requestId)) return;
+        std::wstring wideMessage;
+        for (const unsigned char ch : std::string(message)) wideMessage += static_cast<wchar_t>(ch);
+        std::wstring json = L"{\\\"type\\\":\\\"system-info-result\\\",\\\"requestId\\\":\\\"" +
+            requestId + L"\\\",\\\"ok\\\":false,\\\"error\\\":\\\"" + wideMessage + L"\\\"}";
+        g_webView->PostWebMessageAsJson(json.c_str());
+    }
+
+    HRESULT HandleWebMessage(ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args)
+    {
+        LPWSTR source = nullptr;
+        if (FAILED(args->get_Source(&source)) || !source) return S_OK;
+        const bool trustedSource = g_uiPageUrl == source;
+        CoTaskMemFree(source);
+        if (!trustedSource) return S_OK;
+
+        LPWSTR raw = nullptr;
+        if (FAILED(args->get_WebMessageAsJson(&raw)) || !raw) return S_OK;
+        const std::wstring message(raw);
+        CoTaskMemFree(raw);
+
+        const auto type = ReadJsonString(message, L"type");
+        if (type == L"ui-ready") {
+            sender->PostWebMessageAsJson(L"{\\\"type\\\":\\\"bridge-status\\\",\\\"connected\\\":true}");
+            return S_OK;
+        }
+        if (type != L"get-system-info") return S_OK;
+
+        const auto requestId = ReadJsonString(message, L"requestId");
+        if (!ValidRequestId(requestId)) {
+            SendError(requestId, "Invalid request identifier");
+            return S_OK;
+        }
+
+        const std::string data = aureon::BuildSystemInfoJson();
+        std::wstring response = L"{\\\"type\\\":\\\"system-info-result\\\",\\\"requestId\\\":\\\"" +
+            requestId + L"\\\",\\\"ok\\\":true,\\\"data\\\":";
+        for (const unsigned char ch : data) response += static_cast<wchar_t>(ch);
+        response += L"}";
+        sender->PostWebMessageAsJson(response.c_str());
+        return S_OK;
     }
 
     void ResizeWebView(HWND hwnd)
@@ -70,8 +149,15 @@ namespace {
                                 wchar_t executablePath[MAX_PATH]{};
                                 GetModuleFileNameW(nullptr, executablePath, MAX_PATH);
                                 const auto appDirectory = std::filesystem::path(executablePath).parent_path();
-                                const auto page = ToFileUrl(appDirectory / L"ui" / L"index.html");
-                                return g_webView->Navigate(page.c_str());
+                                g_uiPageUrl = ToFileUrl(appDirectory / L"ui" / L"index.html");
+                                EventRegistrationToken messageToken{};
+                                const HRESULT handlerResult = g_webView->add_WebMessageReceived(
+                                    Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+                                        [](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                                            return HandleWebMessage(sender, args);
+                                        }).Get(), &messageToken);
+                                if (FAILED(handlerResult)) return handlerResult;
+                                return g_webView->Navigate(g_uiPageUrl.c_str());
                             }).Get());
                 }).Get());
 
