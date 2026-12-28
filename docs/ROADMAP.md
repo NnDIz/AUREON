@@ -110,7 +110,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** activity collection is opt-in, visible, local and lightweight; users can pause and delete it; no keystrokes, clipboard, screenshots or document contents are captured; all statistics derive from real recorded events.
 
-## Phase 8 — Automation Studio
+## Phase 9 — Automation Studio
 - Workflow data model
 - Trigger, condition and action catalogue
 - Visual editor
@@ -120,7 +120,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** workflows execute through allow-listed module actions and survive the UI closing.
 
-## Phase 9 — Data Recovery and backup
+## Phase 10 — Data Recovery and backup
 - Read-only scan engine integration
 - Supported file-system and media capability matrix
 - Image-first workflow for unstable drives
@@ -131,7 +131,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** no source-volume writes during scanning, no restore to the source volume, and honest handling of SSD TRIM and unrecoverable data.
 
-## Phase 10 — Local AI assistant
+## Phase 11 — Local AI assistant
 - Local inference process and model management
 - Speech-to-text and text-to-speech adapters
 - Intent and plan representation
@@ -141,7 +141,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** the model cannot directly execute arbitrary shell commands or bypass permission checks.
 
-## Phase 11 — Release hardening
+## Phase 12 — Release hardening
 - Installer and clean uninstall
 - Signed release artifacts where feasible
 - Update channel and rollback strategy
