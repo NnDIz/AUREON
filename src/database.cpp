@@ -85,21 +85,38 @@ bool InitializeDatabase()
         return false;
     }
     sqlite3_busy_timeout(g_database, 2500);
+    int schemaVersion = 0;
+    sqlite3_stmt* versionStatement = nullptr;
+    if (sqlite3_prepare_v2(g_database, "PRAGMA user_version;", -1, &versionStatement, nullptr) == SQLITE_OK &&
+        sqlite3_step(versionStatement) == SQLITE_ROW) {
+        schemaVersion = sqlite3_column_int(versionStatement, 0);
+    }
+    if (versionStatement) sqlite3_finalize(versionStatement);
+    if (schemaVersion > 1) {
+        sqlite3_close(g_database);
+        g_database = nullptr;
+        return false;
+    }
+
     if (!Execute("PRAGMA journal_mode=WAL;") ||
         !Execute("PRAGMA foreign_keys=ON;") ||
-        !Execute("CREATE TABLE IF NOT EXISTS app_events ("
-                 "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                 "occurred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),"
-                 "severity TEXT NOT NULL CHECK(severity IN ('info','warning','error')),"
-                 "category TEXT NOT NULL,"
-                 "event_key TEXT NOT NULL,"
-                 "message TEXT NOT NULL);") ||
-        !Execute("CREATE INDEX IF NOT EXISTS idx_app_events_time ON app_events(id DESC);") ||
-        !Execute("CREATE TABLE IF NOT EXISTS app_settings ("
-                 "setting_key TEXT PRIMARY KEY,"
-                 "setting_value TEXT NOT NULL,"
-                 "updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));") ||
-        !Execute("PRAGMA user_version=1;")) {
+        (schemaVersion < 1 && (
+            !Execute("BEGIN IMMEDIATE;") ||
+            !Execute("CREATE TABLE IF NOT EXISTS app_events ("
+                     "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                     "occurred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),"
+                     "severity TEXT NOT NULL CHECK(severity IN ('info','warning','error')),"
+                     "category TEXT NOT NULL,"
+                     "event_key TEXT NOT NULL,"
+                     "message TEXT NOT NULL);") ||
+            !Execute("CREATE INDEX IF NOT EXISTS idx_app_events_time ON app_events(id DESC);") ||
+            !Execute("CREATE TABLE IF NOT EXISTS app_settings ("
+                     "setting_key TEXT PRIMARY KEY,"
+                     "setting_value TEXT NOT NULL,"
+                     "updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));") ||
+            !Execute("PRAGMA user_version=1;") ||
+            !Execute("COMMIT;")))) {
+        Execute("ROLLBACK;");
         sqlite3_close(g_database);
         g_database = nullptr;
         return false;
