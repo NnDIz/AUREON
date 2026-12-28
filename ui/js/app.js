@@ -17,7 +17,7 @@
   function selectWorkspace(name){
     title.textContent=name;
     panelTitle.textContent=name==="Главная"?"Добро пожаловать в AUREON":name;
-    description.textContent=name==="Dashboard"
+    description.textContent=name==="Главная"
       ?"Оболочка приложения готова. Функции Windows будут подключаться через защищённый интерфейс C++ с подтверждением действий, меняющих систему."
       :"Раздел «"+name+"» добавлен в навигацию. Его реальные функции будут подключены отдельным проверяемым модулем.";
     navigation.querySelectorAll(".nav-item").forEach(button=>{
