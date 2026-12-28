@@ -1,0 +1,86 @@
+# AUREON Roadmap
+
+This roadmap describes intended scope, not completed functionality. A phase is complete only when its acceptance criteria are implemented and tested.
+
+## Phase 0 — Repository and build foundation
+- [x] Public repository and initial README
+- [x] Qt Quick application shell prototype
+- [x] CMake project entry point
+- [x] Initial architecture, security and roadmap documents
+- [ ] Verify a clean Windows build with Qt 6
+- [ ] Add automated build workflow
+
+**Exit criteria:** a clean checkout configures, builds and launches on a supported Windows development environment.
+
+## Phase 1 — Core foundation
+- Application lifecycle and module registry
+- Settings service and SQLite migrations
+- Structured logging and event model
+- Permission/capability service
+- Global search and notification infrastructure
+- Module health/status contract
+- Automated tests and CI
+
+**Exit criteria:** modules can be registered, queried, enabled/disabled and tested without coupling the UI to platform code.
+
+## Phase 2 — Windows control
+- System inventory
+- Process viewer and safe process actions
+- Startup manager
+- Services viewer with explicit confirmation for changes
+- Wallpaper and personalization controls
+- Power actions
+- Hardware telemetry with capability detection
+
+**Exit criteria:** supported actions work on Windows 10/11 and are audited.
+
+## Phase 3 — Maintenance and diagnostics
+- Disk inventory and treemap
+- Safe cleanup plan / preview / execution
+- Cleanup history
+- Windows diagnostics and reports
+- Application inventory
+- Network diagnostics
+
+**Exit criteria:** read-only analysis is separated from destructive operations; cleanup is testable and reversible where possible.
+
+## Phase 4 — Automation Studio
+- Workflow data model
+- Trigger, condition and action catalogue
+- Visual editor
+- Validation and dry-run mode
+- Background runner
+- Cancellation, retries and audit history
+
+**Exit criteria:** workflows execute through allow-listed module actions and survive the UI closing.
+
+## Phase 5 — Data Recovery and backup
+- Read-only scan engine integration
+- Supported file-system and media capability matrix
+- Image-first workflow for unstable drives
+- Recoverable-file preview and filtering
+- Restore to a different volume
+- Recovery report and scan history
+- Backup configuration and restore
+
+**Exit criteria:** no source-volume writes during scanning, no restore to the source volume, and honest handling of SSD TRIM and unrecoverable data.
+
+## Phase 6 — Local AI assistant
+- Local inference process and model management
+- Speech-to-text and text-to-speech adapters
+- Intent and plan representation
+- Allow-listed action execution
+- Permission prompts for changes
+- Plan preview, cancellation and result summary
+
+**Exit criteria:** the model cannot directly execute arbitrary shell commands or bypass permission checks.
+
+## Phase 7 — Release hardening
+- Installer and clean uninstall
+- Signed release artifacts where feasible
+- Update channel and rollback strategy
+- Localization and accessibility
+- Performance and memory profiling
+- Security review and user documentation
+
+**Exit criteria:** reproducible release build, tested upgrade path and documented limitations.
