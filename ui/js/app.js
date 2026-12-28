@@ -98,7 +98,7 @@
   const bridgeState = { connected: false, info: null, requestId: null };
 
   function formatBytes(value) {
-    if (!Number.isFinite(Number(value))) return "—";
+    if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
     const gb = Number(value) / (1024 ** 3);
     return gb.toFixed(1).replace(".", ",") + " ГБ";
   }
@@ -124,7 +124,10 @@
     if (chip) chip.textContent = bridgeState.connected ? "СИСТЕМНЫЙ МОСТ ПОДКЛЮЧЁН" : "СИСТЕМНЫЙ МОСТ НЕ ПОДКЛЮЧЁН";
     if (indicator) indicator.classList.toggle("muted", !bridgeState.connected);
     const status = document.getElementById("system-summary-status");
-    if (status) status.textContent = bridgeState.connected ? "ДАННЫЕ WINDOWS ДОСТУПНЫ" : "ОЖИДАЕТ ПОДКЛЮЧЕНИЯ";
+    if (status) {
+      status.textContent = bridgeState.connected ? "ДАННЫЕ WINDOWS ДОСТУПНЫ" : "ОЖИДАЕТ ПОДКЛЮЧЕНИЯ";
+      status.classList.toggle("connected", bridgeState.connected);
+    }
     const foundation = document.getElementById("bridge-foundation-state");
     if (foundation) foundation.textContent = bridgeState.connected ? "ПОДКЛЮЧЁН" : "ОЖИДАЕТ";
   }
@@ -140,7 +143,7 @@
     const diskFoot = document.getElementById("system-disk-foot");
     const windows = document.getElementById("system-windows-value");
     const windowsFoot = document.getElementById("system-windows-foot");
-    if (cpu) cpu.textContent = info.cpu || "Не определён";
+    if (cpu) { cpu.textContent = info.cpu || "Не определён"; cpu.title = info.cpu || ""; }
     if (cpuFoot) cpuFoot.textContent = (info.logicalCores || "—") + " логических потоков";
     if (ram) {
       const used = Number(info.physicalMemoryBytes) - Number(info.availableMemoryBytes);
