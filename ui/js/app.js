@@ -1,13 +1,13 @@
 (() => {
   "use strict";
   const workspaces = [
-    ["Dashboard","⌂"],["System Control","◈"],["Personalization","✧"],
-    ["Startup Manager","↗"],["Performance","⌁"],["Disk Analyzer","▤"],
-    ["PC Cleaner","⌫"],["Automation Studio","◇"],["Network","⌘"],
-    ["Applications","▦"],["AUREON Assistant","◎"],["Data Recovery","↶"],
-    ["Diagnostics","⌕"],["Backup & Recovery","⤺"],["File Manager","▧"],
-    ["Security Center","⬡"],["Power Manager","ϟ"],["Organizer / Profiles","▣"],
-    ["Notifications & Events","◉"],["Developer Tools","</>"],["Extensions & Settings","⚙"]
+    ["Главная","⌂"],["Управление Windows","◈"],["Персонализация","✧"],
+    ["Автозагрузка","↗"],["Производительность","⌁"],["Анализ дисков","▤"],
+    ["Очистка ПК","⌫"],["Автоматизация","◇"],["Сеть","⌘"],
+    ["Приложения","▦"],["AI-ассистент AUREON","◎"],["Восстановление данных","↶"],
+    ["Диагностика","⌕"],["Резервные копии","⤺"],["Файловый менеджер","▧"],
+    ["Безопасность","⬡"],["Питание","ϟ"],["Органайзер и профили","▣"],
+    ["Уведомления и события","◉"],["Инструменты разработчика","</>"],["Расширения и настройки","⚙"]
   ];
   const navigation=document.getElementById("navigation");
   const title=document.getElementById("page-title");
@@ -16,10 +16,10 @@
 
   function selectWorkspace(name){
     title.textContent=name;
-    panelTitle.textContent=name==="Dashboard"?"Welcome to AUREON":name+" workspace";
+    panelTitle.textContent=name==="Главная"?"Добро пожаловать в AUREON":name;
     description.textContent=name==="Dashboard"
-      ?"The desktop shell is online. Native Windows integrations will be connected through a restricted C++ bridge, with explicit permissions for actions that change your system."
-      :"The "+name+" workspace is registered in the application navigation. Its real Windows capabilities will be added as an independently testable module.";
+      ?"Оболочка приложения готова. Функции Windows будут подключаться через защищённый интерфейс C++ с подтверждением действий, меняющих систему."
+      :"Раздел «"+name+"» добавлен в навигацию. Его реальные функции будут подключены отдельным проверяемым модулем.";
     navigation.querySelectorAll(".nav-item").forEach(button=>{
       const active=button.dataset.workspace===name;
       button.classList.toggle("active",active);
@@ -47,5 +47,5 @@
   if(window.chrome&&window.chrome.webview){
     window.chrome.webview.postMessage({type:"ui-ready",version:"0.2.0"});
   }
-  selectWorkspace("Dashboard");
+  selectWorkspace("Главная");
 })();
