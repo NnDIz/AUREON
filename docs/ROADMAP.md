@@ -44,7 +44,18 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** read-only analysis is separated from destructive operations; cleanup is testable and reversible where possible.
 
-## Phase 4 — Automation Studio
+## Phase 4 — AUREON Vault
+- [ ] Vault credential model and encrypted SQLite storage
+- [ ] Windows key protection and vault lock lifecycle
+- [ ] Windows Hello user-verification adapter
+- [ ] Browser Native Messaging host
+- [ ] Browser extension with exact-origin matching
+- [ ] Explicit «Войти» action after successful biometric verification
+- [ ] Security tests for origin spoofing, replay, cancellation and secret handling
+
+**Exit criteria:** credentials remain encrypted at rest; a matching credential is filled only after fresh Windows Hello verification and an explicit user click; no credential is released to a different origin. Browser support is claimed only after end-to-end testing.
+
+## Phase 5 — Automation Studio
 - Workflow data model
 - Trigger, condition and action catalogue
 - Visual editor
@@ -54,7 +65,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** workflows execute through allow-listed module actions and survive the UI closing.
 
-## Phase 5 — Data Recovery and backup
+## Phase 6 — Data Recovery and backup
 - Read-only scan engine integration
 - Supported file-system and media capability matrix
 - Image-first workflow for unstable drives
@@ -65,7 +76,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** no source-volume writes during scanning, no restore to the source volume, and honest handling of SSD TRIM and unrecoverable data.
 
-## Phase 6 — Local AI assistant
+## Phase 7 — Local AI assistant
 - Local inference process and model management
 - Speech-to-text and text-to-speech adapters
 - Intent and plan representation
@@ -75,7 +86,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 **Exit criteria:** the model cannot directly execute arbitrary shell commands or bypass permission checks.
 
-## Phase 7 — Release hardening
+## Phase 8 — Release hardening
 - Installer and clean uninstall
 - Signed release artifacts where feasible
 - Update channel and rollback strategy
