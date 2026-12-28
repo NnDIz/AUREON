@@ -41,6 +41,7 @@ src/
   platform/windows/     Windows API adapters
   modules/              Independently testable feature modules
   security/             Credential protection and policy enforcement
+  hotkeys/              Shortcut catalogue, registration and action routing
   vault/                Vault domain services and credential models
   assistant/            Local AI, speech and action catalogue
 ui/
@@ -142,3 +143,30 @@ Recovery scans should be read-only against the source volume wherever possible. 
 - Vault tests for encryption/decryption, key lifecycle, lock timeout, origin matching, malformed Native Messaging input, replay attempts and failed/cancelled Windows Hello prompts.
 - Browser tests proving credentials are never sent to a non-matching origin and no autofill occurs without the explicit user action.
 - Hardware-dependent tests must report unsupported/unavailable rather than fabricate telemetry.
+
+
+## Hotkeys architecture
+
+The Hotkeys workspace combines a curated reference catalogue with an actual shortcut manager. These are distinct data sources: a Windows reference entry is not proof that a shortcut is registered or currently available.
+
+~~~text
+HTML/CSS/JS Hotkeys workspace
+          |
+    Typed WebView2 bridge
+          |
+  C++ Hotkey Manager / SQLite
+          |
+ Conflict checks + permission policy
+          |
+ RegisterHotKey / UnregisterHotKey
+          |
+ WM_HOTKEY -> allow-listed action router
+~~~
+
+- Use RegisterHotKey for supported global shortcuts and WM_HOTKEY for dispatch. Use UI key events for AUREON-only shortcuts.
+- Do not install a low-level keyboard hook or capture arbitrary user typing.
+- The OS does not expose a complete dependable inventory of other applications' global hotkeys. Conflict detection must be labelled partial; successful OS registration is the definitive availability check.
+- Protect OS-reserved secure sequences and never claim that every system shortcut can be overridden.
+- Custom shortcuts invoke stable, allow-listed action IDs, never arbitrary shell text or scripts.
+- Keep a safe mode and a global disable switch; unregister bindings on disable and orderly shutdown.
+- Store user-defined shortcuts in SQLite/settings, including registration status and last error. Keep curated Windows reference data separate from active bindings.
