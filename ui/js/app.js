@@ -95,6 +95,66 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
+  const bridgeState = { connected: false, info: null, requestId: null };
+
+  function formatBytes(value) {
+    if (!Number.isFinite(Number(value))) return "—";
+    const gb = Number(value) / (1024 ** 3);
+    return gb.toFixed(1).replace(".", ",") + " ГБ";
+  }
+
+  function requestSystemInfo() {
+    if (!window.chrome || !window.chrome.webview) return;
+    const requestId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : "sys-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+    bridgeState.requestId = requestId;
+    window.chrome.webview.postMessage({ type: "get-system-info", requestId });
+  }
+
+  function applySystemInfo(info) {
+    bridgeState.info = info;
+    if (activeWorkspace === "Главная") renderDashboard();
+  }
+
+  function updateBridgeStatus(connected) {
+    bridgeState.connected = Boolean(connected);
+    const chip = document.getElementById("system-bridge-label");
+    const indicator = document.querySelector(".system-chip .state-indicator");
+    if (chip) chip.textContent = bridgeState.connected ? "СИСТЕМНЫЙ МОСТ ПОДКЛЮЧЁН" : "СИСТЕМНЫЙ МОСТ НЕ ПОДКЛЮЧЁН";
+    if (indicator) indicator.classList.toggle("muted", !bridgeState.connected);
+    const status = document.getElementById("system-summary-status");
+    if (status) status.textContent = bridgeState.connected ? "ДАННЫЕ WINDOWS ДОСТУПНЫ" : "ОЖИДАЕТ ПОДКЛЮЧЕНИЯ";
+    const foundation = document.getElementById("bridge-foundation-state");
+    if (foundation) foundation.textContent = bridgeState.connected ? "ПОДКЛЮЧЁН" : "ОЖИДАЕТ";
+  }
+
+  function renderSystemInfo() {
+    const info = bridgeState.info;
+    if (!info) return;
+    const cpu = document.getElementById("system-cpu-value");
+    const cpuFoot = document.getElementById("system-cpu-foot");
+    const ram = document.getElementById("system-ram-value");
+    const ramFoot = document.getElementById("system-ram-foot");
+    const disk = document.getElementById("system-disk-value");
+    const diskFoot = document.getElementById("system-disk-foot");
+    const windows = document.getElementById("system-windows-value");
+    const windowsFoot = document.getElementById("system-windows-foot");
+    if (cpu) cpu.textContent = info.cpu || "Не определён";
+    if (cpuFoot) cpuFoot.textContent = (info.logicalCores || "—") + " логических потоков";
+    if (ram) {
+      const used = Number(info.physicalMemoryBytes) - Number(info.availableMemoryBytes);
+      ram.textContent = formatBytes(used);
+    }
+    if (ramFoot) ramFoot.textContent = formatBytes(info.physicalMemoryBytes) + " всего";
+    const drives = Array.isArray(info.drives) ? info.drives : [];
+    const total = drives.reduce((sum, item) => sum + Number(item.totalBytes || 0), 0);
+    const free = drives.reduce((sum, item) => sum + Number(item.freeBytes || 0), 0);
+    if (disk) disk.textContent = formatBytes(total - free);
+    if (diskFoot) diskFoot.textContent = formatBytes(total) + " · " + drives.length + " томов";
+    if (windows) windows.textContent = (info.osName || "Windows").replace("Windows ", "") + " · " + (info.build || "—");
+    if (windowsFoot) windowsFoot.textContent = "Версия " + (info.osVersion || "—");
+  }
 
   const allItems = groups.flatMap(group => group.items);
   const esc = value => String(value).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
@@ -153,21 +213,23 @@
         <div class="welcome-copy"><div class="eyebrow">ПЕРСОНАЛЬНЫЙ ЦЕНТР УПРАВЛЕНИЯ</div><h2>Всё под контролем.<br><span>В одном пространстве.</span></h2><p>AUREON объединяет управление Windows, обслуживание ПК, аналитику и автоматизацию. Выберите рабочее пространство, чтобы начать.</p></div>
         <div class="welcome-emblem"><div class="emblem-ring ring-a"></div><div class="emblem-ring ring-b"></div><div class="emblem-core">A</div><span class="emblem-caption">AUREON / CORE</span></div>
       </section>
-      <section class="section-block"><div class="section-heading"><div><div class="eyebrow">СОСТОЯНИЕ СИСТЕМЫ</div><h2>Сводка компьютера</h2></div><span class="availability"><i></i> ОЖИДАЕТ ПОДКЛЮЧЕНИЯ</span></div>
+      <section class="section-block"><div class="section-heading"><div><div class="eyebrow">СОСТОЯНИЕ СИСТЕМЫ</div><h2>Сводка компьютера</h2></div><span class="availability" id="system-summary-status"><i></i> ОЖИДАЕТ ПОДКЛЮЧЕНИЯ</span></div>
         <div class="system-grid">
-          <article class="system-card"><span class="system-icon">⌁</span><div class="system-name">Процессор</div><div class="system-value">—</div><div class="system-foot">Нет данных от системного модуля</div></article>
-          <article class="system-card"><span class="system-icon">▤</span><div class="system-name">Оперативная память</div><div class="system-value">—</div><div class="system-foot">Мониторинг ещё не подключён</div></article>
-          <article class="system-card"><span class="system-icon">◫</span><div class="system-name">Накопители</div><div class="system-value">—</div><div class="system-foot">Анализ дисков ещё не подключён</div></article>
-          <article class="system-card"><span class="system-icon">⌘</span><div class="system-name">Сеть</div><div class="system-value">—</div><div class="system-foot">Сетевой монитор не подключён</div></article>
+          <article class="system-card"><span class="system-icon">⌁</span><div class="system-name">Процессор</div><div class="system-value" id="system-cpu-value">—</div><div class="system-foot" id="system-cpu-foot">Ожидаем данные Windows</div></article>
+          <article class="system-card"><span class="system-icon">▤</span><div class="system-name">Оперативная память</div><div class="system-value" id="system-ram-value">—</div><div class="system-foot" id="system-ram-foot">Ожидаем данные Windows</div></article>
+          <article class="system-card"><span class="system-icon">◫</span><div class="system-name">Накопители</div><div class="system-value" id="system-disk-value">—</div><div class="system-foot" id="system-disk-foot">Ожидаем данные Windows</div></article>
+          <article class="system-card"><span class="system-icon">⌘</span><div class="system-name">Windows</div><div class="system-value" id="system-windows-value">—</div><div class="system-foot" id="system-windows-foot">Ожидаем данные Windows</div></article>
         </div>
       </section>
       <section class="section-block"><div class="section-heading"><div><div class="eyebrow">БЫСТРЫЙ ДОСТУП</div><h2>Рабочие пространства</h2></div><span class="section-hint">Выберите нужный инструмент</span></div>
         <div class="quick-grid">${quick.map(name => { const meta = descriptions[name]; return `<button class="quick-card" type="button" data-open="${esc(name)}"><span class="quick-arrow">↗</span><span class="quick-kicker">AUREON MODULE</span><strong>${esc(name)}</strong><span>${esc(meta ? meta[0] : "Открыть рабочее пространство")}</span></button>`; }).join("")}</div>
       </section>
       <section class="section-block foundation-block"><div class="section-heading"><div><div class="eyebrow">ПРОЕКТ</div><h2>Текущий статус основы</h2></div><span class="phase-label">PRE-ALPHA · 0.2.0</span></div>
-        <div class="foundation-grid"><div class="foundation-item"><span class="foundation-check">✓</span><div><strong>WebView2 интерфейс</strong><small>Нативное окно и локальные UI-ресурсы</small></div><span class="foundation-state">ЕСТЬ</span></div><div class="foundation-item"><span class="foundation-check">✓</span><div><strong>Навигация рабочих пространств</strong><small>Группы разделов, поиск и отдельные экраны</small></div><span class="foundation-state">ЕСТЬ</span></div><div class="foundation-item"><span class="foundation-pending">○</span><div><strong>Системный C++ bridge</strong><small>Безопасный обмен командами и результатами</small></div><span class="foundation-state pending-text">В РАБОТЕ ПЛАНА</span></div><div class="foundation-item"><span class="foundation-pending">○</span><div><strong>SQLite и журнал операций</strong><small>Локальные данные, разрешения и аудит</small></div><span class="foundation-state pending-text">В ПЛАНЕ</span></div></div>
+        <div class="foundation-grid"><div class="foundation-item"><span class="foundation-check">✓</span><div><strong>WebView2 интерфейс</strong><small>Нативное окно и локальные UI-ресурсы</small></div><span class="foundation-state">ЕСТЬ</span></div><div class="foundation-item"><span class="foundation-check">✓</span><div><strong>Навигация рабочих пространств</strong><small>Группы разделов, поиск и отдельные экраны</small></div><span class="foundation-state">ЕСТЬ</span></div><div class="foundation-item"><span class="foundation-pending">○</span><div><strong>Системный C++ bridge</strong><small>Типизированный запрос сведений Windows</small></div><span class="foundation-state pending-text" id="bridge-foundation-state">ОЖИДАЕТ</span></div><div class="foundation-item"><span class="foundation-pending">○</span><div><strong>SQLite и журнал операций</strong><small>Локальные данные, разрешения и аудит</small></div><span class="foundation-state pending-text">В ПЛАНЕ</span></div></div>
       </section>`;
     content.querySelectorAll("[data-open]").forEach(button => button.addEventListener("click", () => selectWorkspace(button.dataset.open)));
+    updateBridgeStatus(bridgeState.connected);
+    renderSystemInfo();
   }
 
 
@@ -353,6 +415,16 @@
   });
 
   if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener("message", event => {
+      const message = event.data || {};
+      if (message.type === "bridge-status") {
+        updateBridgeStatus(Boolean(message.connected));
+        requestSystemInfo();
+      } else if (message.type === "system-info-result" && message.requestId === bridgeState.requestId) {
+        if (message.ok && message.data) applySystemInfo(message.data);
+        else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
+      }
+    });
     window.chrome.webview.postMessage({type: "ui-ready", version: "0.3.0"});
   }
   buildNavigation();
