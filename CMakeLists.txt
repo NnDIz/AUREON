@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(AUREON VERSION 0.2.0 DESCRIPTION "AUREON — Universal Windows Control Center" LANGUAGES CXX)
+project(AUREON VERSION 0.3.0 DESCRIPTION "AUREON — Universal Windows Control Center" LANGUAGES CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "AUREON currently targets Windows only.")
@@ -25,9 +25,12 @@ if(NOT EXISTS "${WEBVIEW2_LOADER_LIB}")
     message(FATAL_ERROR "WebView2LoaderStatic.lib not found under ${WEBVIEW2_LOADER_LIB}")
 endif()
 
-add_executable(aureon WIN32 src/main.cpp)
-target_include_directories(aureon PRIVATE "${WEBVIEW2_INCLUDE_DIR}")
-target_link_libraries(aureon PRIVATE "${WEBVIEW2_LOADER_LIB}" ole32 user32)
+add_executable(aureon WIN32
+    src/main.cpp
+    src/system_info.cpp
+)
+target_include_directories(aureon PRIVATE "${WEBVIEW2_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(aureon PRIVATE "${WEBVIEW2_LOADER_LIB}" ole32 user32 advapi32)
 
 add_custom_command(TARGET aureon POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
