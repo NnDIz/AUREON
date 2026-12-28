@@ -111,6 +111,8 @@ std::string BuildSystemInfoJson()
         if ((mask & (1u << index)) == 0) continue;
         wchar_t root[] = L"A:\\";
         root[0] = static_cast<wchar_t>(L'A' + index);
+        // Skip removable and network volumes so inventory never waits on disconnected media.
+        if (GetDriveTypeW(root) != DRIVE_FIXED) continue;
         ULARGE_INTEGER available{}, total{}, free{};
         if (!GetDiskFreeSpaceExW(root, &available, &total, &free)) continue;
         if (!first) drives << ",";
