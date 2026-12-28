@@ -56,6 +56,7 @@ The build copies the local ui folder beside the executable. Run AUREON with that
 - Recovered files must be written to a different volume from the source.
 - SSD TRIM and overwritten data may make recovery impossible.
 - Conversion jobs operate on user-selected files and output folders; originals are never overwritten by default.
+- Converter quality presets and compression controls are planned per supported codec; optional AI enhancement must be labelled as estimated reconstruction, not recovered original detail.
 
 ## License
 
