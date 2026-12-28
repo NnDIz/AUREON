@@ -69,6 +69,7 @@ target_link_libraries(aureon PRIVATE
     user32
     advapi32
     shell32
+    uuid
 )
 
 add_custom_command(TARGET aureon POST_BUILD
