@@ -16,8 +16,9 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [x] Read-only Windows inventory service (OS/build, CPU, RAM and logical volumes)
 - [x] Typed WebView2 request/response path for system information
 - Application lifecycle and module registry
-- Settings service and SQLite migrations
-- Structured logging and event model
+- Settings service
+- [x] SQLite storage with versioned schema migration
+- [x] Structured local event journal with bounded retention
 - Permission/capability service
 - Global search and notification infrastructure
 - Module health/status contract
