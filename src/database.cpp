@@ -148,8 +148,13 @@ void LogEvent(const std::string& severity,
     sqlite3_bind_text(statement, 2, category.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(statement, 3, eventKey.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(statement, 4, message.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_step(statement);
+    const int insertResult = sqlite3_step(statement);
     sqlite3_finalize(statement);
+    if (insertResult == SQLITE_DONE) {
+        // Keep the journal bounded: at most 10,000 recent events and no records older than 90 days.
+        Execute("DELETE FROM app_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days');");
+        Execute("DELETE FROM app_events WHERE id NOT IN (SELECT id FROM app_events ORDER BY id DESC LIMIT 10000);");
+    }
 }
 
 std::string ReadRecentEventsJson(int limit)
