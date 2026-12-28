@@ -7,7 +7,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [x] HTML/CSS/JavaScript application shell prototype
 - [x] CMake project entry point
 - [x] Initial architecture, security and roadmap documents
-- [ ] Verify a clean Windows build with WebView2 (CI workflow added; first run pending)
+- [x] Verify a clean Windows x64 build with WebView2 through GitHub Actions
 - [x] Add automated Windows x64 build workflow
 
 **Exit criteria:** a clean checkout configures, builds and launches on a supported Windows development environment.
