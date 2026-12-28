@@ -178,7 +178,7 @@
   };
   const weatherIcon = code => code === 0 ? "☀" : [1,2].includes(code) ? "◐" : code === 3 ? "☁" : [45,48].includes(code) ? "≋" : [71,73,75,77,85,86].includes(code) ? "❄" : [95,96,99].includes(code) ? "ϟ" : "☂";
   const weatherNum = (value, digits=0) => Number.isFinite(value) ? Number(value).toFixed(digits).replace(".",",") : "—";
-  const weatherTime = value => value ? new Date(value).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:weatherState.place?.timezone}) : "—";
+  const weatherTime = value => value ? (String(value).includes("T") ? String(value).split("T")[1].slice(0,5) : String(value).slice(0,5)) : "—";
   const weatherDay = value => value ? new Date(value+"T12:00:00").toLocaleDateString("ru-RU",{weekday:"short",day:"numeric",month:"short"}) : "—";
   function weatherSaved() {
     try { weatherState.favorites = JSON.parse(localStorage.getItem("aureon-weather-favorites") || "[]"); } catch { weatherState.favorites = []; }
@@ -237,8 +237,8 @@
     try {
       const params=new URLSearchParams({
         latitude:String(place.latitude),longitude:String(place.longitude),timezone:"auto",forecast_days:"7",
-        current:"temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
-        hourly:"temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+        current:"temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,snowfall,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index",
+        hourly:"temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,uv_index",
         daily:"weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,rain_sum,showers_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset,daylight_duration",
         wind_speed_unit:"kmh"
       });
@@ -264,7 +264,7 @@
         <section class="weather-current">
           <div class="weather-current-main"><div class="weather-location-line"><div><div class="eyebrow">ВЫБРАННАЯ ЛОКАЦИЯ</div><h2>${esc(place.name)}</h2><p>${esc([place.admin1,place.country].filter(Boolean).join(", "))} · ${esc(data.timezone||place.timezone||"Местное время")}</p></div><button id="weather-save-place" class="weather-save ${favIndex>=0?"saved":""}" type="button">${favIndex>=0?"★ В избранном":"☆ В избранное"}</button></div><div class="weather-now"><span class="weather-now-icon">${weatherIcon(current.weather_code)}</span><div><div class="weather-temperature">${weatherNum(current.temperature_2m)}°</div><div class="weather-condition">${esc(currentLabel)}</div><div class="weather-feels">Ощущается как ${weatherNum(current.apparent_temperature)}°</div></div></div><div class="weather-updated">Обновлено: ${weatherTime(current.time)} · данные Open-Meteo</div></div>
           <div class="weather-current-stats">
-            <div><span>Влажность</span><strong>${weatherNum(current.relative_humidity_2m)}%</strong></div><div><span>Давление</span><strong>${weatherNum(current.pressure_msl)} гПа</strong></div><div><span>Облачность</span><strong>${weatherNum(current.cloud_cover)}%</strong></div><div><span>Осадки сейчас</span><strong>${weatherNum(current.precipitation,1)} мм</strong></div><div><span>Ветер</span><strong>${weatherNum(current.wind_speed_10m)} км/ч</strong></div><div><span>Порывы ветра</span><strong>${weatherNum(current.wind_gusts_10m)} км/ч</strong></div><div><span>Направление</span><strong>${weatherNum(current.wind_direction_10m)}°</strong></div><div><span>Видимость</span><strong>—</strong></div>
+            <div><span>Влажность</span><strong>${weatherNum(current.relative_humidity_2m)}%</strong></div><div><span>Давление</span><strong>${weatherNum(current.pressure_msl)} гПа</strong></div><div><span>Облачность</span><strong>${weatherNum(current.cloud_cover)}%</strong></div><div><span>Осадки сейчас</span><strong>${weatherNum(current.precipitation,1)} мм</strong></div><div><span>Ветер</span><strong>${weatherNum(current.wind_speed_10m)} км/ч</strong></div><div><span>Порывы ветра</span><strong>${weatherNum(current.wind_gusts_10m)} км/ч</strong></div><div><span>Направление</span><strong>${weatherNum(current.wind_direction_10m)}°</strong></div><div><span>УФ-индекс</span><strong>${weatherNum(current.uv_index,1)}</strong></div><div><span>Видимость</span><strong>${weatherNum(hourly.visibility[nowIndex]/1000,1)} км</strong></div>
           </div>
         </section>
         <section class="section-block weather-section"><div class="section-heading"><div><div class="eyebrow">БЛИЖАЙШИЕ 24 ЧАСА</div><h2>Почасовой прогноз</h2></div><span class="section-hint">Вероятность осадков и ветер</span></div><div class="weather-hour-list">${hourCards}</div></section>
