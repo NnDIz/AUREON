@@ -22,6 +22,12 @@ The Converter is a standalone AUREON workspace for local file conversion, struct
 - PNG, JPEG/JPG, WEBP, BMP, ICO.
 - Controls: dimensions, scaling mode, quality for lossy formats, transparency handling and metadata preservation.
 - Warn when transparency is lost or conversion is lossy.
+- **Background removal:** isolate the foreground subject and export with a transparent alpha channel, preferably as PNG or WEBP when supported.
+- Provide automatic subject detection plus manual refine/restore/erase tools for edges, hair, fur and semi-transparent objects.
+- Show a checkerboard transparency preview and allow a solid-color preview background without baking it into the exported image.
+- Keep original dimensions by default; allow optional crop, padding and edge feathering.
+- Background removal may use a local segmentation model/backend. It must be opt-in, disclose model/runtime and hardware requirements, and never upload the image to a cloud service.
+- Preserve the original file. If segmentation confidence is low or the subject is ambiguous, show the result for manual correction rather than claiming perfect extraction.
 
 ### Audio
 - MP3, WAV, FLAC, OGG.
