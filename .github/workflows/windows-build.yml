@@ -26,8 +26,17 @@ jobs:
           Expand-Archive -Path $package -DestinationPath $sdk -Force
           "WEBVIEW2_SDK_DIR=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      - name: Download SQLite amalgamation
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "sqlite-amalgamation.zip"
+          $sqliteRoot = Join-Path $env:RUNNER_TEMP "sqlite-sdk"
+          Invoke-WebRequest -Uri "https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip" -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $sqliteRoot -Force
+          "SQLITE3_AMALGAMATION_DIR=$(Join-Path $sqliteRoot "sqlite-amalgamation-3500400")" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - name: Configure
-        run: cmake -S . -B build -A x64 -DWEBVIEW2_SDK_DIR="$env:WEBVIEW2_SDK_DIR"
+        run: cmake -S . -B build -A x64 -DWEBVIEW2_SDK_DIR="$env:WEBVIEW2_SDK_DIR" -DSQLITE3_AMALGAMATION_DIR="$env:SQLITE3_AMALGAMATION_DIR"
 
       - name: Validate UI JavaScript
         run: node --check ui/js/app.js
