@@ -36,7 +36,7 @@ namespace {
         g_controller->put_Bounds(bounds);
     }
 
-    LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM, LPARAM)
+    LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     {
         switch (message) {
         case WM_SIZE:
@@ -48,7 +48,7 @@ namespace {
             PostQuitMessage(0);
             return 0;
         default:
-            return DefWindowProc(hwnd, message, 0, 0);
+            return DefWindowProc(hwnd, message, wParam, lParam);
         }
     }
 
