@@ -70,6 +70,7 @@ target_link_libraries(aureon PRIVATE
     sqlite3
     ole32
     oleaut32
+    taskschd
     user32
     advapi32
     psapi
