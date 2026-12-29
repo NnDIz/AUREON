@@ -1616,7 +1616,7 @@
     content.innerHTML = header +
       '<section class="vault-toolbar"><div><div class="eyebrow">ЗАЩИЩЁННЫЕ ЗАПИСИ</div><h3>' + vaultState.entries.length + ' записей</h3></div><button class="vault-lock" id="vault-lock">Заблокировать</button></section>' +
       '<section class="vault-panel"><div class="eyebrow">ВОССТАНОВЛЕНИЕ ДОСТУПА</div>' +
-      (vaultState.recoveryCode ? '<h3>Сохрани recovery-код отдельно</h3><p class="vault-warning">Он показывается только сейчас. Если потеряешь его и доступ к старой учётной записи Windows, восстановить данные будет невозможно.</p><div class="vault-recovery-code">' + esc(vaultState.recoveryCode) + '</div><div class="vault-form-footer"><button id="vault-recovery-copy">Копировать код</button><button class="vault-primary" id="vault-recovery-saved">Я сохранил код</button></div>' :
+      (vaultState.recoveryCode ? '<h3>Сохрани recovery-код отдельно</h3><p class="vault-warning">Он показывается только сейчас. Если потеряешь его и доступ к старой учётной записи Windows, восстановить данные будет невозможно.</p><div class="vault-recovery-code">' + esc(vaultState.recoveryCode) + '</div><label class="vault-full">Повтори recovery-код для подтверждения сохранения<input id="vault-recovery-confirm" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Введи все 64 символа"></label><div class="vault-form-footer"><button id="vault-recovery-copy">Копировать код</button><button class="vault-primary" id="vault-recovery-saved" disabled>Подтвердить сохранение</button></div>' :
       (s.recovery_configured ? '<h3>Recovery-код настроен</h3><p>Код не хранится в базе и не может быть показан повторно. Храни его офлайн отдельно от компьютера.</p>' : '<h3>Создай аварийный ключ восстановления</h3><p>Случайный 256-битный код позволит восстановить Vault после потери DPAPI-доступа. Запиши его и храни отдельно от компьютера.</p><button class="vault-primary" id="vault-recovery-create" ' + (vaultState.loading ? "disabled" : "") + '>Создать recovery-код</button>')) + '</section>' +
       '<section class="vault-panel"><div class="vault-entry-list">' + (entries || '<div class="vault-empty">Пока нет записей. Добавь первый логин или защищённую заметку.</div>') + '</div></section>' +
       '<section class="vault-panel"><div class="eyebrow">НОВАЯ ЗАПИСЬ</div><h3>Добавить учётные данные</h3><div class="vault-form-grid">' +
@@ -1726,6 +1726,10 @@
   });
   content.addEventListener("input", event => {
     if (event.target.id === "hotkey-filter") filterHotkeyCatalog();
+    if (event.target.id === "vault-recovery-confirm") {
+      const button = document.getElementById("vault-recovery-saved");
+      if (button) button.disabled = event.target.value !== vaultState.recoveryCode;
+    }
   });
   document.addEventListener("click", event => {
     if (event.target.closest("#vault-refresh")) { refreshVaultStatus(); return; }
@@ -1752,7 +1756,9 @@
       return;
     }
     if (event.target.closest("#vault-recovery-saved")) {
-      vaultState.recoveryCode = null; renderVault(); scheduleVaultAutoLock(); toast("Код скрыт. Проверь, что сохранил его отдельно.");
+      const confirmation = document.getElementById("vault-recovery-confirm")?.value || "";
+      if (!vaultState.recoveryCode || confirmation !== vaultState.recoveryCode) { toast("Код не совпадает. Введи его полностью."); return; }
+      vaultState.recoveryCode = null; renderVault(); scheduleVaultAutoLock(); toast("Recovery-код подтверждён и скрыт.");
       return;
     }
     if (event.target.closest("#vault-unlock")) { vaultState.helloVerified = false; requestVault("hello"); return; }
