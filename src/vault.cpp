@@ -558,7 +558,7 @@ namespace {
         if(check)sqlite3_finalize(check);sqlite3_close(db);return ok;
     }
     bool ValidateBackupDatabaseBytes(const std::vector<BYTE>& image,const std::array<BYTE,32>& recovery) {
-        if(image.empty()||image.size()>kMaxBackupBytes||image.size()>static_cast<size_t>(std::numeric_limits<sqlite3_int64>::max())) return false;
+        if(image.empty()||image.size()>kMaxBackupBytes||image.size()>static_cast<size_t>((std::numeric_limits<sqlite3_int64>::max)())) return false;
         sqlite3* db=nullptr;
         if(sqlite3_open(":memory:",&db)!=SQLITE_OK){if(db)sqlite3_close(db);return false;}
         bool ok=false;
