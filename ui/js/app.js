@@ -593,6 +593,8 @@
         '" data-item-name="' + esc(item.name || item.serviceName || "служба") + '"' +
         (bridgeState.serviceActionRequestId ? " disabled" : "") + '>Восстановить</button></div>'
       ).join("") : '<div class="startup-backups-empty">Нет сохранённых изменений типа запуска.</div>';
+    const backupCount = document.getElementById("service-backup-count");
+    if (backupCount) backupCount.textContent = String(bridgeState.serviceBackups.length);
     if (status) status.textContent = "Получено служб: " + bridgeState.services.length + " · активных: " + running + " · резервных настроек: " + bridgeState.serviceBackups.length;
   }
 
