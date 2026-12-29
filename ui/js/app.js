@@ -1876,6 +1876,7 @@
           if (data.ok && typeof data.id === "string") {
             const entry = vaultState.entries.find(item => item.id === data.id);
             if (entry) {
+              vaultState.entries.forEach(item => { if (item.id !== data.id) item.payload = null; });
               try { entry.payload = JSON.parse(data.payload || "{}"); }
               catch { entry.payload = { title: "Запись не удалось прочитать" }; }
             }
