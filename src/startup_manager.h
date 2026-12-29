@@ -3,6 +3,7 @@
 #include <string>
 
 namespace aureon {
-    // Enumerates Run/RunOnce registry entries and Startup-folder shortcuts without modifying them.
     std::string BuildStartupItemsJson();
+    std::string DisableStartupItem(const std::wstring& token);
+    std::string RestoreStartupItem(const std::wstring& token);
 }
