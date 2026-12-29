@@ -432,9 +432,6 @@ bool FindTaskByToken(ITaskService* service, const std::wstring& token, TaskEntry
     return GetTaskByPath(service, entry.path, registeredTask);
 }
 
-bool InitializeTaskCom(ComApartment& apartment, ComPtr<ITaskService>& service) {
-    return apartment.ready() && ConnectTaskService(service);
-}
 } // namespace
 
 std::string BuildScheduledStartupTasksJson() {
