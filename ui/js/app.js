@@ -1850,8 +1850,8 @@
         if (action === "status") {
           vaultState.status = data;
           vaultState.error = data.ok ? null : vaultErrorText(data.error);
-          if (data.ok && data.unlocked) requestVault("list");
-          else { vaultState.entries = []; vaultState.revealId = null; renderVault(); }
+          if (data.ok && data.unlocked) { scheduleVaultAutoLock(); requestVault("list"); }
+          else { clearTimeout(vaultIdleTimer); vaultState.entries = []; vaultState.revealId = null; renderVault(); }
         } else if (action === "initialize" || action === "unlock") {
           if (data.ok) {
             vaultState.status = { ok: true, initialized: true, unlocked: true, protection: "windows-account" };
@@ -1906,8 +1906,10 @@
         } else if (action === "lock") {
           if (data.ok) {
             vaultState.status = { ok: true, initialized: true, unlocked: false, protection: "windows-account" };
+            clearTimeout(vaultIdleTimer);
             vaultState.entries = [];
             vaultState.revealId = null;
+            vaultState.pendingEntryAction = null;
             toast("Vault заблокирован.");
           } else vaultState.error = vaultErrorText(data.error);
           renderVault();
