@@ -1489,7 +1489,7 @@
           : batteryLevel;
     const batteryDetails = battery && battery.available
       ? (battery.batteryPresent
-        ? (battery.charging ? "Заряжается" : "Не заряжается") + " · Осталось: " + formatPowerDuration(battery.remainingSeconds)
+        ? (battery.charging === true ? "Заряжается" : battery.charging === false ? "Не заряжается" : "Статус зарядки неизвестен") + " · Осталось: " + formatPowerDuration(battery.remainingSeconds)
         : battery.batteryPresent === false ? "Устройство сообщает, что системная батарея не обнаружена."
           : "Windows не смогла определить наличие батареи.")
       : (bridgeState.batteryLoading ? "Читаем данные Windows…" : "Состояние батареи не удалось получить.");
