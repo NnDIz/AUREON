@@ -461,7 +461,7 @@ namespace {
             type != L"vault-list" && type != L"vault-get" &&
             type != L"vault-save" && type != L"vault-delete" &&
             type != L"vault-recovery-create" && type != L"vault-recovery-unlock" &&
-            type != L"vault-recovery-rotate" && type != L"vault-backup-export" && type != L"vault-backup-restore") return S_OK;
+            type != L"vault-recovery-rotate" && type != L"vault-backup-export" && type != L"vault-backup-restore" && type != L"vault-backup-verify") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
