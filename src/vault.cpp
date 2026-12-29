@@ -268,6 +268,14 @@ namespace {
         Wipe(object.data(), object.size()); return ok;
     }
 
+    bool RecoveryWrapperExists() {
+        sqlite3_stmt* st = nullptr;
+        if (sqlite3_prepare_v2(g_db, "SELECT 1 FROM vault_meta WHERE meta_key='recovery_wrapper_v1' LIMIT 1", -1, &st, nullptr) != SQLITE_OK) return false;
+        const bool found = sqlite3_step(st) == SQLITE_ROW;
+        sqlite3_finalize(st);
+        return found;
+    }
+
     bool ReadRecoveryWrapper(std::vector<BYTE>& blob) {
         sqlite3_stmt* st = nullptr;
         if (sqlite3_prepare_v2(g_db, "SELECT meta_value FROM vault_meta WHERE meta_key='recovery_wrapper_v1'", -1, &st, nullptr) != SQLITE_OK) return false;
@@ -703,7 +711,12 @@ std::wstring Recover(const std::wstring& recoveryCode) {
     std::array<BYTE, 32> recovery{}, recoveryKey{}, candidate{};
     if (!ParseRecoveryCode(recoveryCode, recovery)) return Error(L"invalid_recovery_code");
     std::vector<BYTE> blob;
-    if (!ReadRecoveryWrapper(blob)) { Wipe(recovery.data(), recovery.size()); return Error(L"recovery_not_configured"); }
+    if (!ReadRecoveryWrapper(blob)) {
+        const bool configured = RecoveryWrapperExists();
+        Wipe(recovery.data(), recovery.size());
+        Wipe(blob.data(), blob.size());
+        return Error(configured ? L"recovery_authentication_failed" : L"recovery_not_configured");
+    }
     if (blob[0] != 1) { Wipe(recovery.data(), recovery.size()); Wipe(blob.data(), blob.size()); return Error(L"unsupported_recovery_format"); }
     static constexpr BYTE aad[] = "AUREON_VAULT_RECOVERY_WRAPPER_V1";
     const bool derived = DeriveRecoveryKey(recovery.data(), blob.data()+1, recoveryKey.data());
