@@ -154,6 +154,11 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     Check(restoreResult.find(L"\"restored\":true") != std::wstring::npos, "restore authenticated backup");
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret") != std::wstring::npos, "restored backup decrypts original entry");
 
+    const auto liveOnlyId = SavedId(aureon::vault::Save(L"", LR"({"title":"Live-only probe","password":"preserve-current-state"})"));
+    aureon::vault::SetTestRestoreReplaceFailure(true);
+    Check(aureon::vault::RestoreBackup(backup.wstring(), oldCode).find(L"backup_replace_failed") != std::wstring::npos, "failed file replacement is reported");
+    Check(aureon::vault::GetJson(liveOnlyId).find(L"preserve-current-state") != std::wstring::npos, "failed replacement reopens original vault and preserves live data");
+
     aureon::vault::Shutdown();
     std::string id8; for (wchar_t ch : id) id8.push_back(static_cast<char>(ch));
     const std::string corruptSql = "UPDATE vault_entries SET ciphertext=zeroblob(length(ciphertext)) WHERE id='" + id8 + "'";
