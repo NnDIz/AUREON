@@ -440,8 +440,12 @@ std::wstring StatusJson() {
     if (!OpenDb()) return L"{\"ok\":false,\"error\":\"storage_unavailable\"}";
     std::vector<BYTE> wrapped;
     const bool exists = ReadWrappedKey(wrapped);
+    std::vector<BYTE> recovery;
+    const bool recoveryConfigured = ReadRecoveryWrapper(recovery);
+    Wipe(recovery.data(), recovery.size());
     return L"{\"ok\":true,\"initialized\":" + std::wstring(exists ? L"true" : L"false") +
         L",\"unlocked\":" + std::wstring(g_unlocked ? L"true" : L"false") +
+        L",\"recovery_configured\":" + std::wstring(recoveryConfigured ? L"true" : L"false") +
         L",\"protection\":\"windows-account\"}";
 }
 
