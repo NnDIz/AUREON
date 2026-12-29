@@ -36,7 +36,8 @@ The scan runs asynchronously and is bounded to 3,000 scheduled tasks and 12 nest
 - Before disabling, AUREON saves the task path, display metadata, and an identity token derived from the task path and normalized XML definition under HKCU Software\AUREON\TaskSchedulerBackups. The Enabled XML value is normalized in the fingerprint so the token remains stable across the enable/disable transition.
 - Before restore, the task is reopened by its registered path and its current definition fingerprint is checked against the backup. If the task definition changed or the task disappeared, restore is refused.
 - Restore only sets Enabled=true; it does not overwrite the task definition. If the task was already re-enabled externally, the stale AUREON backup entry is cleared.
-- Windows permissions remain authoritative. Protected tasks can reject changes; no permission bypass is attempted.
+- Core tasks under the Microsoft\\Windows Task Scheduler folder are read-only in AUREON and are not offered for disabling. Windows permissions remain authoritative for other tasks; no permission bypass is attempted.
+- Disabling a task only suppresses future trigger-based launches. It does not stop an already running instance; it can still affect application updates, maintenance, or backup schedules.
 
 ## Safety and limitations
 
