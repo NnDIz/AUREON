@@ -85,7 +85,8 @@
     "Горячие клавиши": "Спецификация",
     "AUREON Vault": "Спецификация",
     "Конвертер": "Спецификация",
-    "Службы Windows": "Подключено · Windows"
+    "Службы Windows": "Подключено · Windows",
+    "Файловый менеджер": "Подключено · Windows"
   };
 
   const navigation = document.getElementById("navigation");
@@ -96,7 +97,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -829,7 +830,7 @@
     if (activeWorkspace === "Контроль приложений") {
       renderHungWindowRows();
       renderResourceUsers();
-    }
+    } else if (activeWorkspace === "Файловый менеджер") renderFileBlockers();
     try {
       window.chrome.webview.postMessage(force
         ? { type: "terminate-process", requestId, pid: String(pid), creationTime: String(creationTime), forceConfirmed: true }
@@ -892,6 +893,185 @@
         : '<span class="app-control-protected">Нельзя безопасно закрыть из AUREON</span>';
       return '<article class="app-control-row"><div class="app-control-row-main"><div class="app-control-row-title">' + esc(name) + '</div><div class="app-control-meta">PID ' + esc(item.pid) + (item.serviceName ? ' · служба ' + esc(item.serviceName) : '') + ' · сеанс ' + esc(item.sessionId) + '</div><div class="app-control-path">' + esc(item.path || "Путь процесса недоступен") + '</div></div>' + actions + '</article>';
     }).join("");
+  }
+
+
+  function formatFileSize(value) {
+    const bytes = Number(value);
+    if (!Number.isFinite(bytes) || bytes < 0) return "—";
+    if (bytes < 1024) return bytes + " Б";
+    const units = ["КБ", "МБ", "ГБ", "ТБ"];
+    let amount = bytes;
+    let unit = -1;
+    do { amount /= 1024; unit++; } while (amount >= 1024 && unit < units.length - 1);
+    return amount.toFixed(amount >= 100 ? 0 : 1).replace(".", ",") + " " + units[unit];
+  }
+
+  function requestFileBrowser(path = bridgeState.filePath) {
+    if (!window.chrome?.webview || !bridgeState.connected || bridgeState.fileLoading) {
+      if (!bridgeState.connected) toast("Системный мост AUREON пока не подключён.");
+      return;
+    }
+    const requestedPath = String(path || "").trim();
+    if (requestedPath.length > 32760) {
+      bridgeState.fileError = "Путь слишком длинный для Windows.";
+      renderFileManagerBody();
+      return;
+    }
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "files-" + Date.now();
+    bridgeState.fileBrowserRequestId = requestId;
+    bridgeState.fileRequestedPath = requestedPath;
+    bridgeState.fileLoading = true;
+    bridgeState.fileError = null;
+    renderFileManagerBody();
+    try {
+      window.chrome.webview.postMessage({ type: "get-file-browser", requestId, path: requestedPath });
+    } catch (error) {
+      bridgeState.fileLoading = false;
+      bridgeState.fileError = "Не удалось запросить содержимое папки.";
+      renderFileManagerBody();
+    }
+  }
+
+  function requestFileDelete() {
+    const item = bridgeState.fileSelected;
+    if (!item || !item.canDelete || !window.chrome?.webview || !bridgeState.connected || bridgeState.fileActionRequestId) return;
+    const prompt = "Переместить файл «" + item.name + "» в Корзину Windows?\n\nФайл будет удалён из текущей папки, но его можно будет восстановить из Корзины. Продолжить?";
+    if (!window.confirm(prompt)) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "file-delete-" + Date.now();
+    bridgeState.fileActionRequestId = requestId;
+    bridgeState.fileBlockers = [];
+    bridgeState.fileBlockerMessage = null;
+    renderFileManagerBody();
+    try {
+      window.chrome.webview.postMessage({ type: "delete-file", requestId, path: item.path, confirmed: true });
+    } catch (error) {
+      bridgeState.fileActionRequestId = null;
+      toast("Не удалось отправить запрос на удаление.");
+      renderFileManagerBody();
+    }
+  }
+
+  function renderFileBlockers() {
+    const host = document.getElementById("file-blocker-list");
+    if (!host) return;
+    if (bridgeState.fileActionRequestId) {
+      host.innerHTML = '<div class="file-empty">Выполняется операция с файлом…</div>';
+      return;
+    }
+    if (bridgeState.fileBlockerMessage) {
+      host.innerHTML = '<div class="file-empty file-warning">' + esc(bridgeState.fileBlockerMessage) + '</div>';
+      return;
+    }
+    if (!bridgeState.fileBlockers.length) {
+      host.innerHTML = '<div class="file-empty">Если Windows обнаружит блокирующие приложения, они появятся здесь.</div>';
+      return;
+    }
+    host.innerHTML = bridgeState.fileBlockers.map(item => {
+      const label = item.appName || item.serviceName || item.path?.split(/[\\/]/).pop() || "Неизвестный процесс";
+      const actions = item.canClose && item.creationTime
+        ? '<div class="file-blocker-actions"><button type="button" class="file-action-button" data-file-close data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '">Попросить закрыться</button><button type="button" class="file-action-button danger" data-file-force data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '">Завершить принудительно</button></div>'
+        : '<span class="file-protected">Защищённый процесс или недостаточно прав для безопасного действия</span>';
+      return '<article class="file-blocker-row"><div class="file-blocker-main"><strong>' + esc(label) + '</strong><small>PID ' + esc(item.pid) + (item.serviceName ? ' · служба ' + esc(item.serviceName) : '') + ' · сеанс ' + esc(item.sessionId) + '</small><small class="file-blocker-path">' + esc(item.path || "Путь процесса недоступен") + '</small></div>' + actions + '</article>';
+    }).join("");
+  }
+
+  function renderFileManagerBody() {
+    const pathField = document.getElementById("file-current-path");
+    const parentButton = document.getElementById("file-parent");
+    const list = document.getElementById("file-list");
+    const selectedHost = document.getElementById("file-selected");
+    if (!list) return;
+    if (pathField && document.activeElement !== pathField) pathField.value = bridgeState.filePath || bridgeState.fileRequestedPath || "";
+    if (parentButton) parentButton.disabled = !bridgeState.fileParent || bridgeState.fileLoading;
+    if (bridgeState.fileLoading) {
+      list.innerHTML = '<div class="file-empty">Читаем содержимое папки…</div>';
+    } else if (bridgeState.fileError) {
+      list.innerHTML = '<div class="file-empty file-error">' + esc(bridgeState.fileError) + '</div>';
+    } else if (!bridgeState.filePath) {
+      list.innerHTML = bridgeState.fileDrives.length
+        ? '<div class="file-drive-grid">' + bridgeState.fileDrives.map(drive =>
+          '<button type="button" class="file-drive-card" data-drive-path="' + esc(drive.root) + '"><span class="file-drive-icon">▰</span><span><strong>' + esc(drive.root) + '</strong><small>' + esc(drive.label || drive.type || "Накопитель") + '</small></span><span class="file-drive-arrow">Открыть →</span></button>'
+        ).join("") + '</div>'
+        : '<div class="file-empty">Windows не вернула доступных дисков.</div>';
+    } else {
+      const query = bridgeState.fileFilter.trim().toLocaleLowerCase("ru");
+      const entries = bridgeState.fileEntries.filter(item => !query || item.name.toLocaleLowerCase("ru").includes(query));
+      if (!entries.length) {
+        list.innerHTML = '<div class="file-empty">' + (query ? "По запросу ничего не найдено в этой папке." : "Папка пуста.") + '</div>';
+      } else {
+        list.innerHTML = '<div class="file-table-wrap"><table class="file-table"><thead><tr><th>Имя</th><th>Тип</th><th>Размер</th><th>Состояние</th></tr></thead><tbody>' + entries.map(item => {
+          const selected = bridgeState.fileSelected?.path === item.path;
+          const type = item.isDirectory ? "Папка" : (item.name.includes(".") ? item.name.split(".").pop().toUpperCase() + " · файл" : "Файл");
+          const tags = [item.isHidden ? "Скрытый" : "", item.isSystem ? "Системный" : "", item.isReparsePoint ? "Ссылка" : ""].filter(Boolean).join(" · ");
+          return '<tr class="' + (selected ? "selected" : "") + '" data-file-entry data-path="' + esc(item.path) + '" data-directory="' + (item.isDirectory ? "true" : "false") + '"><td><span class="file-entry-icon">' + (item.isDirectory ? "▰" : "▤") + '</span><strong>' + esc(item.name) + '</strong></td><td>' + esc(type) + '</td><td>' + (item.isDirectory ? "—" : esc(formatFileSize(item.sizeBytes))) + '</td><td>' + (tags ? '<span class="file-entry-tags">' + esc(tags) + '</span>' : '<span class="file-entry-normal">Доступен</span>') + '</td></tr>';
+        }).join("") + '</tbody></table></div>' + (bridgeState.fileEntries.length >= 1500 ? '<p class="file-footnote">Показаны первые 1500 элементов. Используй поиск по текущей папке.</p>' : "");
+      }
+    }
+
+    if (selectedHost) {
+      const item = bridgeState.fileSelected;
+      selectedHost.innerHTML = item
+        ? '<div class="file-selected-main"><span class="file-selected-icon">' + (item.isDirectory ? "▰" : "▤") + '</span><div><strong>' + esc(item.name) + '</strong><small>' + esc(item.path) + '</small><small>' + (item.isDirectory ? "Папка" : "Файл · " + formatFileSize(item.sizeBytes)) + (item.isReadOnly ? " · Только чтение" : "") + '</small></div></div>' +
+          (item.canDelete ? '<button type="button" id="file-delete-selected" class="file-action-button danger" ' + (bridgeState.fileActionRequestId ? "disabled" : "") + '>Переместить в Корзину</button>' : '<span class="file-protected">Удаление из AUREON для этого объекта отключено</span>')
+        : '<div class="file-empty">Выбери файл, чтобы увидеть его свойства и доступные действия. Для открытия папки дважды нажми на неё.</div>';
+    }
+    renderFileBlockers();
+    const count = document.getElementById("file-entry-count");
+    if (count) count.textContent = bridgeState.filePath ? bridgeState.fileEntries.length + " элементов" : bridgeState.fileDrives.length + " дисков";
+  }
+
+  function renderFileManager() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">▧</div><div class="workspace-copy"><div class="eyebrow">AUREON / FILE MANAGER</div><h2>Файловый менеджер</h2><p>Просматривай диски и папки Windows. Удаление выполняется через Корзину, а при отказе Windows AUREON автоматически ищет приложения, использующие файл.</p></div><span class="workspace-status">WINDOWS / NATIVE</span></section>' +
+      '<section class="file-toolbar-panel"><div class="file-toolbar"><button type="button" id="file-parent" class="file-toolbar-button">← Назад</button><input id="file-current-path" type="text" spellcheck="false" placeholder="Выбери диск или введи полный путь к папке"><button type="button" id="file-go" class="file-toolbar-button primary">Перейти</button><button type="button" id="file-refresh" class="file-toolbar-button">↻</button></div><div class="file-toolbar-bottom"><input id="file-filter" type="search" placeholder="Фильтр в текущей папке" value="' + esc(bridgeState.fileFilter) + '"><span id="file-entry-count">—</span></div></section>' +
+      '<section class="section-block file-browser-panel"><div class="section-heading"><div><div class="eyebrow">LOCAL STORAGE</div><h2>Содержимое</h2><p class="section-description">Переход в папки выполняется двойным нажатием. На первом этапе доступны просмотр и удаление отдельных файлов, без массовых операций.</p></div></div><div id="file-list" class="file-list"><div class="file-empty">Подключаем файловую систему Windows…</div></div><div id="file-selected" class="file-selected"><div class="file-empty">Выбери файл или папку.</div></div></section>' +
+      '<section class="section-block file-browser-panel file-diagnostics-panel"><div class="section-heading"><div><div class="eyebrow">AUTOMATIC LOCK DIAGNOSTICS</div><h2>Кто мешает удалить файл</h2><p class="section-description">Если Windows откажет в перемещении файла в Корзину, AUREON автоматически запросит Windows Restart Manager и покажет зарегистрированные процессы и службы.</p></div></div><div id="file-blocker-list" class="file-list"><div class="file-empty">Диагностика появится здесь после неудачной попытки удаления.</div></div><p class="file-disclaimer">Отсутствие процессов в списке не доказывает, что файл свободен. Restart Manager видит только зарегистрированных пользователей ресурса. Системные каталоги, Program Files и ProgramData защищены от удаления из этого раздела.</p></section>';
+    content.querySelector("#file-parent")?.addEventListener("click", () => requestFileBrowser(bridgeState.fileParent));
+    content.querySelector("#file-go")?.addEventListener("click", () => requestFileBrowser(document.getElementById("file-current-path")?.value || ""));
+    content.querySelector("#file-current-path")?.addEventListener("keydown", event => {
+      if (event.key === "Enter") requestFileBrowser(event.currentTarget.value);
+    });
+    content.querySelector("#file-refresh")?.addEventListener("click", () => requestFileBrowser(bridgeState.filePath));
+    content.querySelector("#file-filter")?.addEventListener("input", event => {
+      bridgeState.fileFilter = event.currentTarget.value;
+      renderFileManagerBody();
+    });
+    content.querySelector("#file-delete-selected")?.addEventListener("click", requestFileDelete);
+    content.addEventListener("click", event => {
+      const drive = event.target.closest("[data-drive-path]");
+      if (drive) { bridgeState.fileSelected = null; bridgeState.fileBlockers = []; requestFileBrowser(drive.dataset.drivePath); return; }
+      const row = event.target.closest("[data-file-entry]");
+      if (row) {
+        const item = bridgeState.fileEntries.find(entry => entry.path === row.dataset.path);
+        if (item) {
+          bridgeState.fileSelected = item;
+          bridgeState.fileBlockers = [];
+          bridgeState.fileBlockerMessage = null;
+          renderFileManagerBody();
+        }
+        return;
+      }
+      const close = event.target.closest("[data-file-close]");
+      const force = event.target.closest("[data-file-force]");
+      if (close || force) requestAppControlClose((close || force).dataset.pid, (close || force).dataset.created, Boolean(force));
+    });
+    content.addEventListener("dblclick", event => {
+      const row = event.target.closest("[data-file-entry]");
+      if (!row || row.dataset.directory !== "true") return;
+      const item = bridgeState.fileEntries.find(entry => entry.path === row.dataset.path);
+      if (item) {
+        bridgeState.fileSelected = null;
+        bridgeState.fileBlockers = [];
+        bridgeState.fileBlockerMessage = null;
+        bridgeState.fileFilter = "";
+        requestFileBrowser(item.path);
+      }
+    });
+    if (bridgeState.connected) requestFileBrowser(bridgeState.filePath);
+    else {
+      bridgeState.fileError = "Системный мост AUREON пока не подключён.";
+      renderFileManagerBody();
+    }
   }
 
   function renderAppControl() {
@@ -960,6 +1140,7 @@
     stopProcessPolling();
     stopAppControlPolling();
     if (name === "Контроль приложений") renderAppControl();
+    else if (name === "Файловый менеджер") renderFileManager();
     else if (name === "Главная") renderDashboard();
     else if (name === "Погода") renderWeather();
     else if (name === "Производительность") renderPerformance();
@@ -1010,6 +1191,7 @@
         if (activeWorkspace === "Автозагрузка") requestStartupItems();
         if (activeWorkspace === "Службы Windows") requestServices();
         if (activeWorkspace === "Контроль приложений") requestHungWindows();
+        if (activeWorkspace === "Файловый менеджер") requestFileBrowser(bridgeState.filePath);
       } else if (message.type === "recent-events-result" && message.requestId === bridgeState.eventsRequestId) {
         if (message.ok && Array.isArray(message.data)) {
           bridgeState.recentEvents = message.data;
@@ -1137,6 +1319,38 @@
         const updated = document.getElementById("hung-window-updated");
         if (updated) updated.textContent = new Date().toLocaleTimeString("ru-RU");
         renderHungWindowRows();
+      } else if (message.type === "file-browser-result" && message.requestId === bridgeState.fileBrowserRequestId) {
+        bridgeState.fileLoading = false;
+        if (message.ok && message.data && message.data.complete && Array.isArray(message.data.entries) && Array.isArray(message.data.drives)) {
+          bridgeState.filePath = message.data.path || "";
+          bridgeState.fileParent = message.data.parent || "";
+          bridgeState.fileEntries = message.data.entries;
+          bridgeState.fileDrives = message.data.drives;
+          bridgeState.fileError = null;
+          if (bridgeState.fileSelected && !bridgeState.fileEntries.some(item => item.path === bridgeState.fileSelected.path)) bridgeState.fileSelected = null;
+        } else {
+          const errors = { invalid_path: "Путь имеет недопустимый формат или длину.", directory_unavailable: "Папка не найдена или путь указывает не на каталог.", directory_access_denied: "Нет доступа к этой папке.", collection_failed: "Не удалось прочитать содержимое папки." };
+          bridgeState.fileError = errors[message.data?.error] || message.error || "Не удалось открыть папку.";
+        }
+        renderFileManagerBody();
+      } else if (message.type === "file-delete-result" && message.requestId === bridgeState.fileActionRequestId) {
+        bridgeState.fileActionRequestId = null;
+        const status = message.data?.status;
+        if (status === "deleted_to_recycle_bin") {
+          toast("Файл перемещён в Корзину Windows.");
+          bridgeState.fileSelected = null;
+          bridgeState.fileBlockers = [];
+          bridgeState.fileBlockerMessage = null;
+          requestFileBrowser(bridgeState.filePath);
+        } else {
+          const outcomes = { file_not_found: "Файл уже отсутствует или был перемещён.", directory_not_supported: "Удалять папки этим действием нельзя.", protected_file: "Системный файл защищён.", protected_location: "Удаление из системных каталогов заблокировано.", invalid_path: "Путь к файлу недопустим." };
+          bridgeState.fileBlockerMessage = outcomes[status] || "Windows отказала в удалении. AUREON автоматически проверил зарегистрированных пользователей файла. Если список пуст, причина может быть в правах доступа или в блокировке, которую Restart Manager не обнаруживает.";
+          bridgeState.resourcePath = bridgeState.fileSelected?.path || "";
+          bridgeState.fileBlockers = Array.isArray(message.data?.diagnostics?.users) ? message.data.diagnostics.users : [];
+          if (status === "delete_failed_diagnosed" && !bridgeState.fileBlockers.length) bridgeState.fileBlockerMessage += " Активных пользователей через Restart Manager не найдено.";
+          toast(outcomes[status] || "Удаление не выполнено. Диагностика готова.");
+          renderFileManagerBody();
+        }
       } else if (message.type === "resource-users-result" && message.requestId === bridgeState.resourceRequestId) {
         bridgeState.resourceLoading = false;
         if (message.ok && message.data && Array.isArray(message.data.users) && message.data.complete) {
@@ -1158,6 +1372,11 @@
           bridgeState.resourceError = errors[message.data?.error] || message.error || "Не удалось выполнить диагностику файла.";
         }
         renderResourceUsers();
+        if (activeWorkspace === "Файловый менеджер" && bridgeState.resourcePath === bridgeState.fileSelected?.path) {
+          bridgeState.fileBlockers = bridgeState.resourceUsers;
+          bridgeState.fileBlockerMessage = bridgeState.fileBlockers.length ? "Повторная проверка блокировок завершена." : "Restart Manager больше не сообщает о зарегистрированных пользователях файла. Это не гарантирует, что все блокировки сняты.";
+          renderFileBlockers();
+        }
       } else if (message.type === "process-list-result" && message.requestId === bridgeState.processRequestId) {
         bridgeState.processRequestInFlight = false;
         if (message.ok && message.data && Array.isArray(message.data.processes) && !message.data.error) {
@@ -1195,6 +1414,9 @@
           renderHungWindowRows();
           renderResourceUsers();
           requestHungWindows();
+          if (bridgeState.resourcePath) requestResourceUsers();
+        } else if (activeWorkspace === "Файловый менеджер") {
+          renderFileBlockers();
           if (bridgeState.resourcePath) requestResourceUsers();
         } else requestProcesses();
       } else if (message.type === "system-info-result" && message.requestId === bridgeState.requestId) {
