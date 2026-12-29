@@ -8,6 +8,8 @@ namespace aureon::vault {
     std::wstring StatusJson();
     std::wstring Initialize();
     std::wstring Unlock();
+    std::wstring CreateRecoveryCode();
+    std::wstring Recover(const std::wstring& recoveryCode);
     void Lock();
     std::wstring ListJson();
     std::wstring GetJson(const std::wstring& id);
