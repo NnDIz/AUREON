@@ -505,6 +505,28 @@ namespace {
         if(ok)ok=FlushFileBuffers(file)!=FALSE;
         CloseHandle(file);if(!ok)DeleteFileW(path.c_str());return ok;
     }
+    bool SerializeDatabaseSnapshot(sqlite3* source,std::vector<BYTE>& image) {
+        if(!source)return false;
+        sqlite3* snapshot=nullptr;
+        if(sqlite3_open(":memory:",&snapshot)!=SQLITE_OK){if(snapshot)sqlite3_close(snapshot);return false;}
+        sqlite3_busy_timeout(snapshot,3000);
+        sqlite3_backup* backup=sqlite3_backup_init(snapshot,"main",source,"main");
+        if(!backup){sqlite3_close(snapshot);return false;}
+        const int step=sqlite3_backup_step(backup,-1);
+        const int finish=sqlite3_backup_finish(backup);
+        if(step!=SQLITE_DONE||finish!=SQLITE_OK){sqlite3_close(snapshot);return false;}
+        sqlite3_int64 size=0;
+        unsigned char* serialized=sqlite3_serialize(snapshot,"main",&size,0);
+        if(!serialized||size<=0||size>static_cast<sqlite3_int64>(kMaxBackupBytes)){
+            if(serialized){Wipe(serialized,static_cast<size_t>(size));sqlite3_free(serialized);}
+            sqlite3_close(snapshot);return false;
+        }
+        image.assign(serialized,serialized+size);
+        Wipe(serialized,static_cast<size_t>(size));
+        sqlite3_free(serialized);
+        sqlite3_close(snapshot);
+        return !image.empty();
+    }
     bool ReadBoundedFile(const std::filesystem::path& path,std::vector<BYTE>& bytes,size_t maximum) {
         std::error_code ec;const auto size=std::filesystem::file_size(path,ec);
         if(ec||size==0||size>maximum)return false;
@@ -642,9 +664,8 @@ std::wstring CreateBackup(const std::wstring& destination,const std::wstring& re
     if(!g_unlocked)return Error(L"locked");
     if(destination.empty()||!ValidateRecoveryCodeForCurrentKey(recoveryCode))return Error(L"recovery_code_invalid");
     if(!VerifyEncryptedEntries(g_db,g_key.data()))return Error(L"backup_source_corrupt");
-    if(sqlite3_db_cacheflush(g_db)!=SQLITE_OK)return Error(L"storage_flush_failed");
-    if(sqlite3_wal_checkpoint_v2(g_db,nullptr,SQLITE_CHECKPOINT_TRUNCATE,nullptr,nullptr)!=SQLITE_OK)return Error(L"storage_checkpoint_failed");
-    std::vector<BYTE> plain;if(!ReadBoundedFile(VaultPath(),plain,256ull*1024ull*1024ull))return Error(L"backup_source_invalid");
+    std::vector<BYTE> plain;
+    if(!SerializeDatabaseSnapshot(g_db,plain))return Error(L"backup_snapshot_failed");
     std::array<BYTE,32> recovery{},backupKey{};std::array<BYTE,16> salt{};std::array<BYTE,12> nonce{};
     if(!ParseRecoveryCode(recoveryCode,recovery)||BCryptGenRandom(nullptr,salt.data(),16,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0||
        BCryptGenRandom(nullptr,nonce.data(),12,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0||!DeriveBackupKey(recovery.data(),salt.data(),backupKey.data())){
