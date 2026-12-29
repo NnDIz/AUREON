@@ -9,6 +9,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cwctype>
+#include <cstdint>
+#include <cwchar>
+#include <filesystem>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -202,22 +206,22 @@ std::string BuildHungWindowsJson() {
     EnumWindows(EnumerateHungWindow, reinterpret_cast<LPARAM>(&context));
 
     const auto now = Clock::now();
-    std::map<HWND, Clock::time_point> stable;
+    std::map<HWND, Clock::time_point> firstSeenMap;
     {
         std::lock_guard<std::mutex> lock(g_hungMutex);
         for (const auto& pair : context.seen) {
             auto found = g_hungSince.find(pair.first);
-            stable.emplace(pair.first, found == g_hungSince.end() ? now : found->second);
+            firstSeenMap.emplace(pair.first, found == g_hungSince.end() ? now : found->second);
         }
-        g_hungSince.swap(stable);
+        g_hungSince = firstSeenMap;
     }
 
     std::wstringstream json;
     json << L"{\"windows\":[";
     bool first = true;
     for (const auto& item : context.windows) {
-        const auto firstSeen = g_hungSince.find(item.hwnd);
-        const auto started = firstSeen == g_hungSince.end() ? now : firstSeen->second;
+        const auto firstSeen = firstSeenMap.find(item.hwnd);
+        const auto started = firstSeen == firstSeenMap.end() ? now : firstSeen->second;
         const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(now - started).count();
         if (seconds < kHungPersistence.count()) continue;
         if (!first) json << L',';
