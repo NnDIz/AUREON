@@ -162,12 +162,8 @@ bool IsStartupTask(IRegisteredTask* task, std::wstring& triggerText) {
     if (FAILED(triggers->get_Count(&count))) return false;
     bool boot = false, logon = false;
     for (LONG i = 1; i <= count; ++i) {
-        VARIANT index;
-        VariantInit(&index);
-        index.vt = VT_I4;
-        index.lVal = i;
         ComPtr<ITrigger> trigger;
-        if (FAILED(triggers->get_Item(index, trigger.GetAddressOf())) || !trigger) continue;
+        if (FAILED(triggers->get_Item(i, trigger.GetAddressOf())) || !trigger) continue;
         TASK_TRIGGER_TYPE2 type{};
         if (FAILED(trigger->get_Type(&type))) continue;
         if (type == TASK_TRIGGER_BOOT) boot = true;
@@ -190,12 +186,8 @@ std::wstring TaskCommand(IRegisteredTask* task) {
     if (FAILED(actions->get_Count(&count))) return {};
     std::wstring result;
     for (LONG i = 1; i <= count && i <= 16; ++i) {
-        VARIANT index;
-        VariantInit(&index);
-        index.vt = VT_I4;
-        index.lVal = i;
         ComPtr<IAction> action;
-        if (FAILED(actions->get_Item(index, action.GetAddressOf())) || !action) continue;
+        if (FAILED(actions->get_Item(i, action.GetAddressOf())) || !action) continue;
         TASK_ACTION_TYPE type{};
         if (FAILED(action->get_Type(&type)) || type != TASK_ACTION_EXEC) continue;
         ComPtr<IExecAction> exec;
