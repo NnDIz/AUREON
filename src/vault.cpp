@@ -432,6 +432,91 @@ namespace {
         sqlite3_finalize(st);
         return result;
     }
+    bool DeriveBackupKey(const BYTE* recovery, const BYTE* salt, BYTE* output) {
+        BYTE prk[32]{};
+        static constexpr BYTE info[] = "AUREON Vault encrypted backup v1";
+        BYTE expand[sizeof(info)]{};
+        memcpy(expand, info, sizeof(info)-1); expand[sizeof(info)-1] = 1;
+        const bool extracted = HmacSha256(salt,16,recovery,32,prk);
+        const bool expanded = extracted && HmacSha256(prk,32,expand,static_cast<ULONG>(sizeof(expand)),output);
+        Wipe(prk,sizeof(prk)); Wipe(expand,sizeof(expand)); return expanded;
+    }
+    bool ConstantTimeEqual(const BYTE* a,const BYTE* b,size_t n) {
+        BYTE diff=0; for(size_t i=0;i<n;i++) diff |= static_cast<BYTE>(a[i]^b[i]); return diff==0;
+    }
+    bool ValidateRecoveryCodeForCurrentKey(const std::wstring& code) {
+        std::array<BYTE,32> recovery{},derived{},candidate{};
+        std::vector<BYTE> blob;
+        bool ok=ParseRecoveryCode(code,recovery)&&ReadRecoveryWrapper(blob)&&blob.size()==77&&blob[0]==1;
+        static constexpr BYTE aad[]="AUREON_VAULT_RECOVERY_WRAPPER_V1";
+        if(ok) {
+            ok=DeriveRecoveryKey(recovery.data(),blob.data()+1,derived.data());
+            ULONG written=32;
+            ok=ok&&AesGcmDecrypt(derived.data(),blob.data()+17,blob.data()+29,blob.data()+45,32,
+                aad,static_cast<ULONG>(sizeof(aad)-1),candidate.data(),written)&&written==32
+                &&ConstantTimeEqual(candidate.data(),g_key.data(),32);
+        }
+        Wipe(recovery.data(),32);Wipe(derived.data(),32);Wipe(candidate.data(),32);Wipe(blob.data(),blob.size());
+        return ok;
+    }
+    bool WriteNewFile(const std::filesystem::path& path,const BYTE* data,size_t size) {
+        HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_WRITE_THROUGH,nullptr);
+        if(file==INVALID_HANDLE_VALUE)return false;
+        bool ok=true;size_t offset=0;
+        while(offset<size) {
+            DWORD chunk=static_cast<DWORD>(std::min<size_t>(size-offset,1024*1024)),written=0;
+            if(!WriteFile(file,data+offset,chunk,&written,nullptr)||written!=chunk){ok=false;break;}
+            offset+=written;
+        }
+        if(ok)ok=FlushFileBuffers(file)!=FALSE;
+        CloseHandle(file);if(!ok)DeleteFileW(path.c_str());return ok;
+    }
+    bool ReadBoundedFile(const std::filesystem::path& path,std::vector<BYTE>& bytes,size_t maximum) {
+        std::error_code ec;const auto size=std::filesystem::file_size(path,ec);
+        if(ec||size==0||size>maximum)return false;
+        std::ifstream in(path,std::ios::binary);if(!in)return false;
+        bytes.resize(static_cast<size_t>(size));
+        in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+        return static_cast<size_t>(in.gcount())==bytes.size();
+    }
+    bool ValidateAndRewrapBackupDatabase(const std::filesystem::path& path,const std::array<BYTE,32>& recovery,std::array<BYTE,32>& dataKey) {
+        sqlite3* db=nullptr;if(sqlite3_open16(path.c_str(),&db)!=SQLITE_OK){if(db)sqlite3_close(db);return false;}
+        bool ok=false;sqlite3_stmt* check=nullptr;
+        if(sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr)!=SQLITE_OK)goto done;
+        if(sqlite3_step(check)!=SQLITE_ROW){sqlite3_finalize(check);check=nullptr;goto done;}
+        {
+            const auto* result=reinterpret_cast<const char*>(sqlite3_column_text(check,0));
+            if(!result||strcmp(result,"ok")!=0){sqlite3_finalize(check);check=nullptr;goto done;}
+        }
+        sqlite3_finalize(check);check=nullptr;
+        {
+            sqlite3_stmt* st=nullptr;
+            if(sqlite3_prepare_v2(db,"SELECT meta_value FROM vault_meta WHERE meta_key='recovery_wrapper_v1'",-1,&st,nullptr)!=SQLITE_OK)goto done;
+            if(sqlite3_step(st)!=SQLITE_ROW){sqlite3_finalize(st);goto done;}
+            const auto* p=static_cast<const BYTE*>(sqlite3_column_blob(st,0));const int n=sqlite3_column_bytes(st,0);
+            std::vector<BYTE> blob;if(p&&n==77)blob.assign(p,p+n);sqlite3_finalize(st);
+            if(blob.size()!=77||blob[0]!=1){Wipe(blob.data(),blob.size());goto done;}
+            std::array<BYTE,32> key{};
+            const bool derived=DeriveRecoveryKey(recovery.data(),blob.data()+1,key.data());
+            static constexpr BYTE aad[]="AUREON_VAULT_RECOVERY_WRAPPER_V1";ULONG written=32;
+            const bool decrypted=derived&&AesGcmDecrypt(key.data(),blob.data()+17,blob.data()+29,blob.data()+45,32,
+                aad,static_cast<ULONG>(sizeof(aad)-1),dataKey.data(),written)&&written==32;
+            Wipe(blob.data(),blob.size());Wipe(key.data(),32);if(!decrypted)goto done;
+        }
+        {
+            std::vector<BYTE> wrapped;if(!ProtectKey(dataKey.data(),wrapped))goto done;
+            if(sqlite3_exec(db,"BEGIN IMMEDIATE",nullptr,nullptr,nullptr)!=SQLITE_OK){Wipe(wrapped.data(),wrapped.size());goto done;}
+            sqlite3_stmt* st=nullptr;
+            bool stored=sqlite3_prepare_v2(db,"INSERT INTO vault_meta(meta_key,meta_value) VALUES('wrapped_dek',?) ON CONFLICT(meta_key) DO UPDATE SET meta_value=excluded.meta_value",-1,&st,nullptr)==SQLITE_OK;
+            if(stored){sqlite3_bind_blob(st,1,wrapped.data(),static_cast<int>(wrapped.size()),SQLITE_TRANSIENT);stored=sqlite3_step(st)==SQLITE_DONE;sqlite3_finalize(st);}
+            Wipe(wrapped.data(),wrapped.size());
+            if(!stored||sqlite3_exec(db,"COMMIT",nullptr,nullptr,nullptr)!=SQLITE_OK){sqlite3_exec(db,"ROLLBACK",nullptr,nullptr,nullptr);goto done;}
+        }
+        ok=true;
+    done:
+        if(check)sqlite3_finalize(check);sqlite3_close(db);return ok;
+    }
+
 }
 
 #ifdef AUREON_VAULT_TESTING
@@ -440,6 +525,98 @@ void SetTestRoot(const std::wstring& path) {
     if (!g_db) g_testRoot = std::filesystem::path(path);
 }
 #endif
+
+
+std::wstring RotateRecoveryCode() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if(!OpenDb())return Error(L"storage_unavailable");
+    if(!g_unlocked)return Error(L"locked");
+    std::array<BYTE,32> recovery{},derived{};std::array<BYTE,16> salt{};
+    if(BCryptGenRandom(nullptr,recovery.data(),32,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0||
+       BCryptGenRandom(nullptr,salt.data(),16,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0){Wipe(recovery.data(),32);return Error(L"random_generation_failed");}
+    std::vector<BYTE> nonce,tag,cipher;static constexpr BYTE aad[]="AUREON_VAULT_RECOVERY_WRAPPER_V1";
+    if(!DeriveRecoveryKey(recovery.data(),salt.data(),derived.data())||
+       !AesGcmEncrypt(derived.data(),g_key.data(),32,aad,static_cast<ULONG>(sizeof(aad)-1),nonce,tag,cipher)||
+       nonce.size()!=12||tag.size()!=16||cipher.size()!=32){
+        Wipe(recovery.data(),32);Wipe(derived.data(),32);Wipe(cipher.data(),cipher.size());return Error(L"recovery_rotation_failed");
+    }
+    std::vector<BYTE> blob;blob.reserve(77);blob.push_back(1);blob.insert(blob.end(),salt.begin(),salt.end());
+    blob.insert(blob.end(),nonce.begin(),nonce.end());blob.insert(blob.end(),tag.begin(),tag.end());blob.insert(blob.end(),cipher.begin(),cipher.end());
+    const bool stored=StoreMetaValue("recovery_wrapper_v1",blob);
+    std::string code=stored?RecoveryCodeHex(recovery.data()):std::string{};
+    Wipe(recovery.data(),32);Wipe(derived.data(),32);Wipe(cipher.data(),cipher.size());Wipe(blob.data(),blob.size());
+    if(!stored){Wipe(code.data(),code.size());return Error(L"recovery_storage_failed");}
+    std::wstring response=L"{\"ok\":true,\"recovery_code\":\""+std::wstring(code.begin(),code.end())+L"\"}";
+    Wipe(code.data(),code.size());return response;
+}
+
+std::wstring CreateBackup(const std::wstring& destination,const std::wstring& recoveryCode) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if(!OpenDb())return Error(L"storage_unavailable");
+    if(!g_unlocked)return Error(L"locked");
+    if(destination.empty()||!ValidateRecoveryCodeForCurrentKey(recoveryCode))return Error(L"recovery_code_invalid");
+    if(sqlite3_db_cacheflush(g_db)!=SQLITE_OK)return Error(L"storage_flush_failed");
+    if(sqlite3_wal_checkpoint_v2(g_db,nullptr,SQLITE_CHECKPOINT_TRUNCATE,nullptr,nullptr)!=SQLITE_OK)return Error(L"storage_checkpoint_failed");
+    std::vector<BYTE> plain;if(!ReadBoundedFile(VaultPath(),plain,256ull*1024ull*1024ull))return Error(L"backup_source_invalid");
+    std::array<BYTE,32> recovery{},backupKey{};std::array<BYTE,16> salt{};std::array<BYTE,12> nonce{};
+    if(!ParseRecoveryCode(recoveryCode,recovery)||BCryptGenRandom(nullptr,salt.data(),16,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0||
+       BCryptGenRandom(nullptr,nonce.data(),12,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0||!DeriveBackupKey(recovery.data(),salt.data(),backupKey.data())){
+        Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);Wipe(backupKey.data(),32);return Error(L"backup_key_derivation_failed");
+    }
+    std::vector<BYTE> header={'A','U','V','B',1};header.insert(header.end(),salt.begin(),salt.end());header.insert(header.end(),nonce.begin(),nonce.end());
+    const uint64_t length=plain.size();for(int i=0;i<8;i++)header.push_back(static_cast<BYTE>((length>>(i*8))&0xff));
+    std::vector<BYTE> actualNonce,tag,cipher;
+    const bool encrypted=AesGcmEncrypt(backupKey.data(),plain.data(),static_cast<ULONG>(plain.size()),header.data(),
+        static_cast<ULONG>(header.size()),actualNonce,tag,cipher,nonce.data());
+    Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);Wipe(backupKey.data(),32);
+    if(!encrypted||tag.size()!=16||cipher.size()!=length){Wipe(cipher.data(),cipher.size());return Error(L"backup_encryption_failed");}
+    std::vector<BYTE> container=header;container.insert(container.end(),tag.begin(),tag.end());container.insert(container.end(),cipher.begin(),cipher.end());
+    const bool written=WriteNewFile(std::filesystem::path(destination),container.data(),container.size());
+    Wipe(container.data(),container.size());Wipe(cipher.data(),cipher.size());
+    return written?L"{\"ok\":true,\"format\":1}":Error(L"backup_write_failed");
+}
+
+std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recoveryCode) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const auto livePath=VaultPath();if(livePath.empty()||source.empty())return Error(L"storage_unavailable");
+    std::vector<BYTE> container;if(!ReadBoundedFile(std::filesystem::path(source),container,256ull*1024ull*1024ull+57))return Error(L"backup_file_invalid");
+    if(container.size()<57||memcmp(container.data(),"AUVB",4)!=0||container[4]!=1){Wipe(container.data(),container.size());return Error(L"backup_format_unsupported");}
+    uint64_t length=0;for(int i=0;i<8;i++)length|=static_cast<uint64_t>(container[33+i])<<(i*8);
+    if(length==0||length>256ull*1024ull*1024ull||container.size()!=57+length){Wipe(container.data(),container.size());return Error(L"backup_length_invalid");}
+    std::array<BYTE,32> recovery{},backupKey{},candidate{};
+    if(!ParseRecoveryCode(recoveryCode,recovery)||!DeriveBackupKey(recovery.data(),container.data()+5,backupKey.data())){
+        Wipe(container.data(),container.size());Wipe(recovery.data(),32);Wipe(backupKey.data(),32);return Error(L"recovery_code_invalid");
+    }
+    std::vector<BYTE> plain(static_cast<size_t>(length));ULONG written=static_cast<ULONG>(plain.size());
+    const bool decrypted=AesGcmDecrypt(backupKey.data(),container.data()+21,container.data()+41,container.data()+57,
+        static_cast<ULONG>(length),container.data(),41,plain.data(),written)&&written==length;
+    Wipe(container.data(),container.size());Wipe(backupKey.data(),32);
+    if(!decrypted){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_authentication_failed");}
+    if(g_db){sqlite3_wal_checkpoint_v2(g_db,nullptr,SQLITE_CHECKPOINT_TRUNCATE,nullptr,nullptr);sqlite3_close(g_db);g_db=nullptr;}
+    Wipe(g_key.data(),g_key.size());g_unlocked=false;
+    std::filesystem::path temp=livePath;temp+=L".restore.tmp";
+    std::filesystem::path rollback=livePath;rollback+=L".restore.rollback";
+    DeleteFileW(temp.c_str());
+    const bool staged=WriteNewFile(temp,plain.data(),plain.size());Wipe(plain.data(),plain.size());
+    if(!staged){Wipe(recovery.data(),32);return Error(L"backup_stage_failed");}
+    if(!ValidateAndRewrapBackupDatabase(temp,recovery,candidate)){
+        DeleteFileW(temp.c_str());Wipe(recovery.data(),32);Wipe(candidate.data(),32);return Error(L"backup_validation_failed");
+    }
+    Wipe(recovery.data(),32);
+    DeleteFileW((livePath.wstring()+L"-wal").c_str());DeleteFileW((livePath.wstring()+L"-shm").c_str());DeleteFileW(rollback.c_str());
+    BOOL replaced=FALSE;
+    if(std::filesystem::exists(livePath))replaced=ReplaceFileW(livePath.c_str(),temp.c_str(),rollback.c_str(),REPLACEFILE_WRITE_THROUGH,nullptr,nullptr);
+    else replaced=MoveFileExW(temp.c_str(),livePath.c_str(),MOVEFILE_WRITE_THROUGH);
+    if(!replaced){DeleteFileW(temp.c_str());Wipe(candidate.data(),32);return Error(L"backup_replace_failed");}
+    if(!OpenDb()){
+        DeleteFileW(livePath.c_str());
+        if(std::filesystem::exists(rollback))MoveFileExW(rollback.c_str(),livePath.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+        Wipe(candidate.data(),32);return Error(L"backup_reopen_failed_rolled_back");
+    }
+    g_key=candidate;g_unlocked=true;Wipe(candidate.data(),32);DeleteFileW(rollback.c_str());
+    return L"{\"ok\":true,\"restored\":true}";
+}
+
 
 std::wstring StatusJson() {
     std::lock_guard<std::mutex> lock(g_mutex);
