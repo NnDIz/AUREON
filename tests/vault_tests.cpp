@@ -118,7 +118,9 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     const auto backup = root / L"first.auvault";
     Check(aureon::vault::CreateBackup(backup.wstring(), oldCode).find(L"\"ok\":true") != std::wstring::npos, "create encrypted backup");
     Check(!ContainsBytes(backup, "backup-round-trip-secret"), "backup does not contain plaintext credential");
-    Check(aureon::vault::ValidateBackup(backup.wstring(), oldCode).find(L"\"verified\":true") != std::wstring::npos, "verify backup without restoring");
+    const auto verifyResult = aureon::vault::ValidateBackup(backup.wstring(), oldCode);
+    if (verifyResult.find(L"\"verified\":true") == std::wstring::npos) std::wcerr << L"Verify result: " << verifyResult << L"\\n";
+    Check(verifyResult.find(L"\"verified\":true") != std::wstring::npos, "verify backup without restoring");
     Check(!fs::exists(DbPath(root).wstring() + L".verify.tmp"), "verification does not write plaintext staging database");
     Check(aureon::vault::ValidateBackup(backup.wstring(), L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed") != std::wstring::npos, "verification rejects wrong recovery code");
 
@@ -147,7 +149,9 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret") != std::wstring::npos, "malformed backups leave live vault untouched");
 
     Check(aureon::vault::Remove(id).find(L"\"ok\":true") != std::wstring::npos, "mutate vault after backup");
-    Check(aureon::vault::RestoreBackup(backup.wstring(), oldCode).find(L"\"restored\":true") != std::wstring::npos, "restore authenticated backup");
+    const auto restoreResult = aureon::vault::RestoreBackup(backup.wstring(), oldCode);
+    if (restoreResult.find(L"\"restored\":true") == std::wstring::npos) std::wcerr << L"Restore result: " << restoreResult << L"\\n";
+    Check(restoreResult.find(L"\"restored\":true") != std::wstring::npos, "restore authenticated backup");
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret") != std::wstring::npos, "restored backup decrypts original entry");
 
     aureon::vault::Shutdown();
