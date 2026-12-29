@@ -34,7 +34,9 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [ ] Startup entry disable/restore with backup and audit (implemented; Windows runtime/integration tests pending)
 - [ ] Task Scheduler startup-task inventory (implemented; Windows runtime/integration tests pending)
 - [ ] Reversible Task Scheduler enable/disable with identity-checked backup (implemented; Windows runtime/integration tests pending)
-- Services viewer with explicit confirmation for changes
+- [ ] Windows service inventory (implemented; Windows runtime/integration tests pending)
+- [ ] Start, stop and restart services with dependent-service checks (implemented; Windows runtime/integration tests pending)
+- [ ] Reversible service startup-type changes with SHA-256 identity and backup (implemented; Windows runtime/integration tests pending)
 - Wallpaper and personalization controls
 - Power actions
 - Hardware telemetry with capability detection
