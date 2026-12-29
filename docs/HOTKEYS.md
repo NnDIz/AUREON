@@ -86,16 +86,16 @@ No arbitrary command-line strings, scripts, PowerShell snippets or unrestricted 
 
 The current UI includes a searchable, category-filtered reference list for Windows, File Explorer, text editing, browsers and AUREON. It is a curated reference, not a complete enumeration of all application shortcuts.
 
-Custom in-app bindings can be added and removed. The current action allow-list is limited to opening the AUREON home, focusing navigation search, and opening Performance, Startup Manager or File Manager. Bindings are persisted as a bounded JSON string in the existing \`app_settings\` table under \`hotkeys.custom\`.
+Custom in-app bindings can be added and removed. The current action allow-list is limited to opening the AUREON home, focusing navigation search, and opening Performance, Startup Manager or File Manager. Bindings are persisted as a bounded JSON string in the existing `app_settings` table under `hotkeys.custom`.
 
 The current combination capture accepts Ctrl or Alt plus an alphanumeric key or F1–F12, optionally with Shift. Common browser/system shortcuts and the built-in Ctrl+K search shortcut are reserved. Duplicate custom combinations are rejected. Bindings only run while the AUREON window is active.
 
-Not yet implemented: global \`RegisterHotKey\` registration, OS-wide conflict detection, editable action catalogue, safe mode/emergency global disable, profiles and import/export. CI compilation is not a substitute for testing shortcut capture and dispatch in a running WebView2 window.
+Not yet implemented: global `RegisterHotKey` registration, OS-wide conflict detection, editable action catalogue, safe mode/emergency global disable, profiles and import/export. CI compilation is not a substitute for testing shortcut capture and dispatch in a running WebView2 window.
 
 
 ## Native global registration (AUREON 0.13.0)
 
-The native host now registers entries with \`scope: "global"\` through the Windows \`RegisterHotKey\` API and receives notifications through \`WM_HOTKEY\`. Only the fixed action IDs listed above are accepted. Global combinations are active while AUREON is running, including when its window is not focused; they are not registered as a Windows startup/background service.
+The native host now registers entries with `scope: "global"` through the Windows `RegisterHotKey` API and receives notifications through `WM_HOTKEY`. Only the fixed action IDs listed above are accepted. Global combinations are active while AUREON is running, including when its window is not focused; they are not registered as a Windows startup/background service.
 
 The host validates the complete bounded shortcut definition before applying it, rejects duplicate combinations and protected/common system or browser shortcuts, and caps global registrations at 32. It does not use keyboard hooks or capture arbitrary keystrokes.
 
