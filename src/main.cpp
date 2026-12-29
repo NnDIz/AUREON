@@ -73,6 +73,18 @@ namespace {
         return escaped;
     }
 
+    std::string WideToUtf8(const std::wstring& value)
+    {
+        if (value.empty()) return {};
+        const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+            value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+        if (size <= 0) return {};
+        std::string result(static_cast<size_t>(size), '\0');
+        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+            value.data(), static_cast<int>(value.size()), result.data(), size, nullptr, nullptr);
+        return result;
+    }
+
     std::wstring Utf8ToWide(const std::string& value)
     {
         if (value.empty()) return {};
@@ -223,6 +235,7 @@ namespace {
             return S_OK;
         }
         if (type != L"get-system-info" && type != L"get-recent-events" &&
+            type != L"get-settings" && type != L"set-setting" &&
             type != L"get-processes" && type != L"terminate-process" &&
             type != L"get-startup-items" && type != L"disable-startup-item" &&
             type != L"restore-startup-item" && type != L"disable-scheduled-task" &&
@@ -607,11 +620,32 @@ namespace {
             const std::wstring response = L"{\"type\":\"system-info-result\",\"requestId\":\"" +
                 requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
             sender->PostWebMessageAsJson(response.c_str());
-        } else {
+        } else if (type == L"get-recent-events") {
             const std::wstring data = Utf8ToWide(aureon::ReadRecentEventsJson(20));
             const std::wstring response = L"{\"type\":\"recent-events-result\",\"requestId\":\"" +
                 requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
             sender->PostWebMessageAsJson(response.c_str());
+        } else if (type == L"get-settings") {
+            const std::wstring data = Utf8ToWide(aureon::ReadSettingsJson());
+            const std::wstring response = L"{\"type\":\"settings-result\",\"requestId\":\"" +
+                requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
+        } else if (type == L"set-setting") {
+            const auto key = ReadJsonString(message, L"key");
+            const auto value = ReadJsonString(message, L"value");
+            const bool saved = aureon::SetAppSetting(WideToUtf8(key), WideToUtf8(value));
+            if (saved) {
+                aureon::LogEvent("info", "settings", "settings.updated", "Application preference updated");
+                const std::wstring response = L"{\"type\":\"setting-result\",\"requestId\":\"" +
+                    requestId + L"\",\"ok\":true,\"key\":\"" + key +
+                    L"\",\"value\":\"" + value + L"\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            } else {
+                aureon::LogEvent("warning", "settings", "settings.update_rejected", "Application preference update rejected");
+                const std::wstring response = L"{\"type\":\"setting-result\",\"requestId\":\"" +
+                    requestId + L"\",\"ok\":false,\"error\":\"invalid_or_unavailable_setting\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
         }
         return S_OK;
     }
