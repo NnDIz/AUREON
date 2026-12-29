@@ -159,7 +159,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -1427,6 +1427,25 @@
     window.chrome.webview.postMessage({ type: "get-power-plans", requestId });
   }
 
+  function requestBatteryStatus() {
+    if (!bridgeState.connected || !window.chrome || !window.chrome.webview || bridgeState.batteryRequestId) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "battery-" + Date.now();
+    bridgeState.batteryRequestId = requestId;
+    bridgeState.batteryLoading = true;
+    bridgeState.batteryError = null;
+    renderPowerManager();
+    window.chrome.webview.postMessage({ type: "get-battery-status", requestId });
+  }
+
+  function formatPowerDuration(seconds) {
+    if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) return "—";
+    const total = Math.max(0, Math.floor(Number(seconds)));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    if (hours > 0) return hours + " ч " + minutes + " мин";
+    return minutes + " мин";
+  }
+
   function applyPowerPlan(planId) {
     const plan = bridgeState.powerPlans.find(item => item.id === planId);
     if (!plan || plan.active || !bridgeState.connected || bridgeState.powerActionRequestId) return;
@@ -1459,6 +1478,19 @@
     const busy = Boolean(bridgeState.powerLoading || bridgeState.powerActionRequestId || bridgeState.powerCommandRequestId);
     const plans = bridgeState.powerPlans;
     const active = plans.find(plan => plan.active);
+    const battery = bridgeState.batteryStatus;
+    const batteryLevel = battery && battery.batteryPercent !== null ? battery.batteryPercent + "%" : "Неизвестно";
+    const batterySource = battery?.acOnline === true ? "От сети" : battery?.acOnline === false ? "От батареи" : "Источник неизвестен";
+    const batteryState = !battery
+      ? (bridgeState.batteryLoading ? "Получаем состояние…" : (bridgeState.batteryError ? "Недоступно" : "Нет данных"))
+      : !battery.available ? "Недоступно"
+        : !battery.batteryPresent ? "Батарея не обнаружена"
+          : batteryLevel;
+    const batteryDetails = battery && battery.available
+      ? (battery.batteryPresent
+        ? (battery.charging ? "Заряжается" : "Не заряжается") + " · Осталось: " + formatPowerDuration(battery.remainingSeconds)
+        : "Устройство сообщает, что системная батарея не обнаружена.")
+      : (bridgeState.batteryLoading ? "Читаем данные Windows…" : "Состояние батареи не удалось получить.");
     const errorText = bridgeState.powerError === "access_denied_or_failed"
       ? "Windows не смогла переключить план питания. Возможно, действие ограничено политикой устройства."
       : bridgeState.powerError === "plan_not_found"
@@ -1489,6 +1521,7 @@
       '<button type="button" class="power-action-card power-action-warning" data-power-action="shutdown" ' + (!connected || busy ? "disabled" : "") + '><span class="power-action-icon">⏻</span><strong>Выключить</strong><small>Завершить работу Windows</small></button>' +
       '<button type="button" class="power-action-card power-action-warning" data-power-action="restart" ' + (!connected || busy ? "disabled" : "") + '><span class="power-action-icon">↻</span><strong>Перезагрузить</strong><small>Завершить сеанс и запустить снова</small></button>' +
       '</div></section>' +
+      '<section class="power-battery-panel"><div class="power-battery-main"><div class="eyebrow">СОСТОЯНИЕ ПИТАНИЯ</div><strong>' + esc(batteryState) + '</strong><p>' + esc(batteryDetails) + '</p></div><div class="power-battery-stats"><div><span>Источник</span><strong>' + esc(batterySource) + '</strong></div><div><span>Полный заряд</span><strong>' + esc(formatPowerDuration(battery?.fullChargeSeconds)) + '</strong></div><div><span>Уровень</span><strong>' + esc(batteryLevel) + '</strong></div></div><button type="button" id="power-battery-refresh" class="power-refresh" ' + (!connected || bridgeState.batteryLoading ? "disabled" : "") + '>Обновить батарею</button></section>' +
       '<section class="power-summary"><div><div class="eyebrow">АКТИВНАЯ СХЕМА</div><strong>' + esc(active?.name || (connected ? "Не определена" : "Нет подключения")) + '</strong><p>Список строится по реально установленным в Windows схемам. AUREON не создаёт фиктивные планы.</p></div>' +
       '<button type="button" id="power-refresh" class="power-refresh" ' + (!connected || busy ? "disabled" : "") + '>Обновить список</button></section>' +
       (errorText ? '<p class="power-error">' + esc(errorText) + '</p>' : '') +
@@ -1540,7 +1573,7 @@
     else if (name === "Расширения и настройки") renderSettings();
     else if (name === "Горячие клавиши") renderHotkeysManager();
     else if (name === "Персонализация") { renderPersonalization(); requestWallpaper(); }
-    else if (name === "Питание") { renderPowerManager(); requestPowerPlans(); }
+    else if (name === "Питание") { renderPowerManager(); requestPowerPlans(); requestBatteryStatus(); }
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
@@ -1560,7 +1593,8 @@
     if (event.target.closest("#wallpaper-pick")) { requestWallpaperPicker(); return; }
     if (event.target.closest("#wallpaper-apply")) { applySelectedWallpaper(); return; }
     if (event.target.closest("#wallpaper-clear")) { bridgeState.wallpaperSelectedPath = ""; bridgeState.wallpaperError = null; renderPersonalization(); return; }
-    if (event.target.closest("#power-refresh")) { requestPowerPlans(); return; }
+    if (event.target.closest("#power-refresh")) { requestPowerPlans(); requestBatteryStatus(); return; }
+    if (event.target.closest("#power-battery-refresh")) { requestBatteryStatus(); return; }
     const powerAction = event.target.closest("[data-power-action]");
     if (powerAction) { requestPowerAction(powerAction.dataset.powerAction); return; }
     const powerPlan = event.target.closest("[data-power-plan]");
@@ -1664,6 +1698,17 @@
           };
           toast(errors[message.error] || "Не удалось выполнить действие питания.");
         }
+      } else if (message.type === "battery-status-result" && message.requestId === bridgeState.batteryRequestId) {
+        bridgeState.batteryRequestId = null;
+        bridgeState.batteryLoading = false;
+        if (message.ok && message.data && message.data.available) {
+          bridgeState.batteryStatus = message.data;
+          bridgeState.batteryError = null;
+        } else {
+          bridgeState.batteryStatus = message.data || null;
+          bridgeState.batteryError = message.data?.error || message.error || "battery_status_unavailable";
+        }
+        if (activeWorkspace === "Питание") renderPowerManager();
       } else if (message.type === "power-plans-result" && message.requestId === bridgeState.powerRequestId) {
         bridgeState.powerRequestId = null;
         bridgeState.powerLoading = false;
@@ -1726,7 +1771,7 @@
         if (activeWorkspace === "Контроль приложений") requestHungWindows();
         if (activeWorkspace === "Файловый менеджер") requestFileBrowser(bridgeState.filePath);
         if (activeWorkspace === "Персонализация") requestWallpaper();
-        if (activeWorkspace === "Питание") requestPowerPlans();
+        if (activeWorkspace === "Питание") { requestPowerPlans(); requestBatteryStatus(); }
       } else if (message.type === "settings-result" && message.requestId === bridgeState.settingsRequestId) {
         if (message.ok && message.data && typeof message.data === "object") {
           const firstLoad = !bridgeState.settingsLoaded;
