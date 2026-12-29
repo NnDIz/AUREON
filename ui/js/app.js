@@ -1988,7 +1988,7 @@
             vaultState.entries = []; vaultState.revealId = null; vaultState.error = null;
             toast("Резервная копия проверена и восстановлена.");
             requestVault("list");
-          } else { vaultState.error = vaultErrorText(data.error); toast(vaultState.error); renderVault(); }
+          } else { vaultState.status.unlocked = false; vaultState.entries = []; vaultState.revealId = null; vaultState.error = vaultErrorText(data.error); toast(vaultState.error); refreshVaultStatus(); }
         } else if (action === "recovery-rotate") {
           if (data.ok && typeof data.recovery_code === "string") {
             vaultState.recoveryCode = data.recovery_code;
