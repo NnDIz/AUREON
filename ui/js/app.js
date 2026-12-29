@@ -1440,6 +1440,7 @@
         toast("Можно зарегистрировать не более 32 глобальных сочетаний.");
         return;
       }
+      if (scope === "global" && !window.confirm("Это сочетание будет перехватываться Windows, пока AUREON запущен, даже в других приложениях. При срабатывании AUREON выйдет на передний план. Продолжить?")) return;
       const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
       saveCustomHotkeys([...custom, { id, combo, action, scope }]);
       return;
