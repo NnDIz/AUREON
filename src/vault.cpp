@@ -602,7 +602,14 @@ namespace {
         }
         {
             sqlite3_stmt* check=nullptr;
-            if(sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr)!=SQLITE_OK){if(failure)*failure=L"backup_database_integrity_failed";goto done;}
+            const int prepareRc=sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr);
+            if(prepareRc!=SQLITE_OK){
+#ifdef AUREON_VAULT_TESTING
+                fprintf(stderr,"Vault backup integrity prepare failed: rc=%d message=%s\\n",prepareRc,sqlite3_errmsg(db));
+#endif
+                if(failure)*failure=L"backup_database_integrity_failed";
+                goto done;
+            }
             const int firstStep=sqlite3_step(check);
             const auto* integrityText=firstStep==SQLITE_ROW?reinterpret_cast<const char*>(sqlite3_column_text(check,0)):nullptr;
             const std::string integrityMessage=integrityText?integrityText:"<null>";
