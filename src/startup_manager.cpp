@@ -120,7 +120,7 @@ namespace {
 
     bool ValidToken(const std::wstring& token)
     {
-        if (token.size() != 20 || (token.compare(0, 4, L"reg-") != 0 && token.compare(0, 5, L"file-") != 0)) return false;
+        if ((token.size() != 20 && token.size() != 21) || (token.compare(0, 4, L"reg-") != 0 && token.compare(0, 5, L"file-") != 0)) return false;
         const size_t start = token[0] == L'r' ? 4 : 5;
         for (size_t i = start; i < token.size(); ++i) {
             const wchar_t ch = token[i];
@@ -401,6 +401,8 @@ namespace {
             SetBackupDword(key, L"view", item.location.view == KEY_WOW64_32KEY ? 32 : 64) &&
             SetBackupDword(key, L"type", item.type) &&
             SetBackupBinary(key, L"rawData", item.data);
+        if (ok) RegFlushKey(key);
+        if (ok) RegFlushKey(key);
         RegCloseKey(key);
         if (!ok) DeleteBackupKey(item.token);
         return ok;
@@ -690,7 +692,13 @@ std::string RestoreStartupItem(const std::wstring& token)
         if (!valid) return WideToUtf8(Result(L"backup_corrupt"));
 
         const std::filesystem::path original(originalPathText), backup(backupPathText);
-        if (!IsAllowedStartupPath(original)) return WideToUtf8(Result(L"backup_identity_mismatch"));
+        long long identityWriteTime = 0;
+        try { identityWriteTime = std::stoll(writeTimeText); } catch (...) { return WideToUtf8(Result(L"backup_corrupt")); }
+        const uint64_t identitySize = (static_cast<uint64_t>(sizeHigh) << 32) | sizeLow;
+        const std::wstring identity = original.lexically_normal().wstring() + L"|" +
+            std::to_wstring(identitySize) + L"|" + std::to_wstring(identityWriteTime);
+        if (MakeToken(L"file-", identity) != token || !IsAllowedStartupPath(original))
+            return WideToUtf8(Result(L"backup_identity_mismatch"));
         std::filesystem::path expectedDirectory;
         if (!GetLocalBackupDirectory(token, expectedDirectory) ||
             backup.lexically_normal() != (expectedDirectory / original.filename()).lexically_normal()) {
