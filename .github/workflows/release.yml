@@ -1,0 +1,73 @@
+name: Publish AUREON release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aureon-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+
+      - name: Download WebView2 SDK
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "Microsoft.Web.WebView2.nupkg"
+          $sdk = Join-Path $env:RUNNER_TEMP "Microsoft.Web.WebView2"
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" -OutFile $package
+          Expand-Archive -Path $package -DestinationPath $sdk -Force
+          "WEBVIEW2_SDK_DIR=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Download SQLite amalgamation
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "sqlite-amalgamation.zip"
+          $sqliteRoot = Join-Path $env:RUNNER_TEMP "sqlite-sdk"
+          Invoke-WebRequest -Uri "https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip" -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $sqliteRoot -Force
+          "SQLITE3_AMALGAMATION_DIR=$(Join-Path $sqliteRoot "sqlite-amalgamation-3500400")" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Configure x64 Release build
+        run: cmake -S . -B build -A x64 -DWEBVIEW2_SDK_DIR="$env:WEBVIEW2_SDK_DIR" -DSQLITE3_AMALGAMATION_DIR="$env:SQLITE3_AMALGAMATION_DIR"
+
+      - name: Validate UI JavaScript
+        run: node --check ui/js/app.js
+
+      - name: Build native application
+        run: cmake --build build --config Release --parallel
+
+      - name: Package portable application
+        shell: pwsh
+        run: |
+          $packageDir = Join-Path $env:RUNNER_TEMP "AUREON-portable"
+          New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+          Copy-Item "build/Release/aureon.exe" $packageDir
+          Copy-Item "build/Release/ui" $packageDir -Recurse
+          Compress-Archive -Path "$packageDir/*" -DestinationPath "AUREON-windows-x64.zip" -Force
+          $hash = (Get-FileHash "AUREON-windows-x64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  AUREON-windows-x64.zip" | Set-Content "SHA256SUMS.txt" -Encoding ascii
+
+      - name: Publish release and attach portable package
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: AUREON 0.12.0 Alpha
+          body_path: docs/RELEASE_NOTES_0.12.0.md
+          files: |
+            AUREON-windows-x64.zip
+            SHA256SUMS.txt
+          draft: false
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
