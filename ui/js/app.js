@@ -84,7 +84,8 @@
     "Контроль приложений": "Спецификация",
     "Горячие клавиши": "Спецификация",
     "AUREON Vault": "Спецификация",
-    "Конвертер": "Спецификация"
+    "Конвертер": "Спецификация",
+    "Службы Windows": "Подключено · Windows"
   };
 
   const navigation = document.getElementById("navigation");
@@ -95,7 +96,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -460,6 +461,169 @@
     });
     renderProcessRows(); if(bridgeState.connected) startProcessPolling();
   }
+  function requestServices() {
+    if (!window.chrome || !window.chrome.webview) {
+      bridgeState.serviceError = "Системный мост недоступен. Запустите настольную версию AUREON.";
+      renderServiceRows();
+      return;
+    }
+    const requestId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : "services-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+    bridgeState.serviceRequestId = requestId;
+    bridgeState.serviceLoading = true;
+    bridgeState.serviceError = null;
+    renderServiceRows();
+    window.chrome.webview.postMessage({ type: "get-services", requestId });
+  }
+
+  function requestServiceAction(action, itemId, itemName, startupType) {
+    if (!window.chrome || !window.chrome.webview || bridgeState.serviceActionRequestId) return;
+    const prompts = {
+      start: "Запустить службу «" + itemName + "»?",
+      stop: "Остановить службу «" + itemName + "»? Это может нарушить работу приложений и функций Windows, использующих эту службу. AUREON откажет, если обнаружит активные зависимые службы.",
+      restart: "Перезапустить службу «" + itemName + "»? Связанные приложения могут временно потерять соединение или работу.",
+      "set-startup": startupType === "disabled"
+        ? "Отключить автоматический запуск службы «" + itemName + "»? Некоторые функции Windows или программы могут перестать работать. Исходная настройка будет сохранена для отката."
+        : "Изменить тип запуска службы «" + itemName + "»? Исходная настройка будет сохранена для отката.",
+      "restore-startup": "Вернуть исходный тип запуска службы «" + itemName + "»? AUREON проверит, не менялась ли настройка после создания резервной копии."
+    };
+    if (!window.confirm(prompts[action] || "Выполнить действие со службой «" + itemName + "»?")) return;
+    const requestId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : "service-action-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+    bridgeState.serviceActionRequestId = requestId;
+    renderServiceRows();
+    toast("Выполняется операция со службой…");
+    const types = {
+      start: "start-service",
+      stop: "stop-service",
+      restart: "restart-service",
+      "set-startup": "set-service-startup",
+      "restore-startup": "restore-service-startup"
+    };
+    window.chrome.webview.postMessage({
+      type: types[action],
+      requestId,
+      itemId: String(itemId),
+      startupType: startupType || "",
+      confirmed: true
+    });
+  }
+
+  function renderServiceRows() {
+    const host = document.getElementById("services-table-body");
+    if (!host) return;
+    const count = document.getElementById("services-count");
+    const status = document.getElementById("services-status");
+    if (bridgeState.serviceLoading) {
+      host.innerHTML = '<tr><td colspan="6" class="process-empty">Получаем список служб Windows…</td></tr>';
+      if (status) status.textContent = "Опрос диспетчера служб Windows…";
+      return;
+    }
+    if (bridgeState.serviceError) {
+      host.innerHTML = '<tr><td colspan="6" class="process-empty process-error">' + esc(bridgeState.serviceError) + '</td></tr>';
+      if (status) status.textContent = "Не удалось получить список служб";
+      return;
+    }
+    const filter = (document.getElementById("service-search")?.value || "").trim().toLocaleLowerCase("ru");
+    const mode = document.getElementById("service-filter")?.value || "all";
+    const rows = bridgeState.services.filter(item => {
+      const matchesText = [item.name, item.serviceName, item.description, item.binaryPath, item.account]
+        .some(value => String(value || "").toLocaleLowerCase("ru").includes(filter));
+      const state = Number(item.stateValue);
+      const start = Number(item.startValue);
+      const matchesMode = mode === "all" ||
+        (mode === "running" && state === 4) ||
+        (mode === "stopped" && state === 1) ||
+        (mode === "automatic" && start === 2) ||
+        (mode === "manual" && start === 3) ||
+        (mode === "disabled" && start === 4);
+      return matchesText && matchesMode;
+    });
+    if (count) count.textContent = rows.length + " из " + bridgeState.services.length + " служб";
+    const running = bridgeState.services.filter(item => Number(item.stateValue) === 4).length;
+    const stopped = bridgeState.services.filter(item => Number(item.stateValue) === 1).length;
+    const disabled = bridgeState.services.filter(item => Number(item.startValue) === 4).length;
+    const runningHost = document.getElementById("service-running-count");
+    const stoppedHost = document.getElementById("service-stopped-count");
+    const disabledHost = document.getElementById("service-disabled-count");
+    if (runningHost) runningHost.textContent = String(running);
+    if (stoppedHost) stoppedHost.textContent = String(stopped);
+    if (disabledHost) disabledHost.textContent = String(disabled);
+
+    host.innerHTML = rows.length ? rows.map(item => {
+      const id = esc(item.id);
+      const name = esc(item.name || item.serviceName || "Без названия");
+      const stateClass = Number(item.stateValue) === 4 ? "running" :
+        Number(item.stateValue) === 1 ? "stopped" : "pending";
+      const startupLabel = item.startType === "Автоматически" && item.delayedAutoStart
+        ? "Автоматически · отложенный запуск" : (item.startType || "Неизвестно");
+      const protectedLabel = item.protected ? '<span class="service-protected">Системная</span>' : "";
+      const actionButtons = [
+        item.canStart ? '<button class="service-action-button" data-service-action="start" data-item-id="' + id + '" data-item-name="' + esc(item.name) + '"' + (bridgeState.serviceActionRequestId ? " disabled" : "") + '>Запустить</button>' : "",
+        item.canStop ? '<button class="service-action-button secondary" data-service-action="stop" data-item-id="' + id + '" data-item-name="' + esc(item.name) + '"' + (bridgeState.serviceActionRequestId ? " disabled" : "") + '>Остановить</button>' : "",
+        item.canStop ? '<button class="service-action-button secondary" data-service-action="restart" data-item-id="' + id + '" data-item-name="' + esc(item.name) + '"' + (bridgeState.serviceActionRequestId ? " disabled" : "") + '>Перезапустить</button>' : ""
+      ].filter(Boolean).join("");
+      let startupControl = '<span class="service-action-muted">Недоступно</span>';
+      if (item.canChangeStartup) {
+        const options = [
+          '<option value="automatic"' + (Number(item.startValue) === 2 ? " selected" : "") + '>Автоматически</option>',
+          '<option value="manual"' + (Number(item.startValue) === 3 ? " selected" : "") + '>Вручную</option>'
+        ];
+        if (!item.protected) options.push('<option value="disabled"' + (Number(item.startValue) === 4 ? " selected" : "") + '>Отключена</option>');
+        startupControl = '<div class="service-startup-control"><select data-service-startup-select aria-label="Тип запуска службы ' + esc(item.name) + '"' + (bridgeState.serviceActionRequestId ? " disabled" : "") + '>' + options.join("") + '</select><button class="service-action-button tiny" data-service-action="set-startup" data-item-id="' + id + '" data-item-name="' + esc(item.name) + '"' + (bridgeState.serviceActionRequestId ? " disabled" : "") + '>Применить</button></div>';
+      }
+      const restoreButton = item.hasBackup
+        ? '<button class="service-action-button restore" data-service-action="restore-startup" data-item-id="' + id + '" data-item-name="' + esc(item.name) + '"' + (bridgeState.serviceActionRequestId ? " disabled" : "") + '>Откатить настройку</button>'
+        : "";
+      return '<tr><td><strong>' + name + '</strong><small class="service-name">' + esc(item.serviceName || "") + '</small><p class="service-description">' + esc(item.description || "Описание не предоставлено Windows.") + '</p>' + protectedLabel + '</td>' +
+        '<td><span class="service-state ' + stateClass + '">' + esc(item.state || "Неизвестно") + '</span><small class="service-name">' + (item.processId ? "PID " + Number(item.processId) : "Без процесса") + '</small></td>' +
+        '<td>' + esc(startupLabel) + '</td><td class="service-account">' + esc(item.account || "—") + '</td>' +
+        '<td class="service-binary" title="' + esc(item.binaryPath || "") + '">' + esc(item.binaryPath || "—") + '</td>' +
+        '<td><div class="service-actions">' + actionButtons + startupControl + restoreButton + '</div></td></tr>';
+    }).join("") : '<tr><td colspan="6" class="process-empty">Службы по заданным условиям не найдены.</td></tr>';
+
+    const backupsHost = document.getElementById("service-backups-list");
+    if (backupsHost) backupsHost.innerHTML = bridgeState.serviceBackups.length
+      ? bridgeState.serviceBackups.map(item =>
+        '<div class="startup-backup-row"><div><strong>' + esc(item.name || item.serviceName || "Служба") + '</strong><small>' +
+        esc(item.source || "Резервная настройка") + ' · ' + esc(item.original || "—") + ' → ' + esc(item.target || "—") +
+        '</small></div><button class="service-action-button restore" data-service-action="restore-startup" data-item-id="' + esc(item.id) +
+        '" data-item-name="' + esc(item.name || item.serviceName || "служба") + '"' +
+        (bridgeState.serviceActionRequestId ? " disabled" : "") + '>Восстановить</button></div>'
+      ).join("") : '<div class="startup-backups-empty">Нет сохранённых изменений типа запуска.</div>';
+    if (status) status.textContent = "Получено служб: " + bridgeState.services.length + " · активных: " + running + " · резервных настроек: " + bridgeState.serviceBackups.length;
+  }
+
+  function renderServiceManager() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⚙</div><div class="workspace-copy"><div class="eyebrow">AUREON / WINDOWS CONTROL</div><h2>Службы Windows</h2><p>Просмотр системных служб, управление состоянием и типом запуска. Каждая операция проходит проверку и требует подтверждения.</p></div><span class="workspace-status">NATIVE CONTROL</span></section>' +
+      '<section class="service-metrics"><article><span>РАБОТАЮТ</span><strong id="service-running-count">—</strong></article><article><span>ОСТАНОВЛЕНЫ</span><strong id="service-stopped-count">—</strong></article><article><span>ОТКЛЮЧЕНЫ</span><strong id="service-disabled-count">—</strong></article></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">SERVICE CONTROL MANAGER</div><h2>Список служб</h2></div><span class="section-hint" id="services-count">Ожидаем данные…</span></div>' +
+      '<div class="process-toolbar service-toolbar"><input id="service-search" type="search" placeholder="Поиск по названию, описанию, служебному имени или пути" aria-label="Поиск служб"><select id="service-filter" aria-label="Фильтр служб"><option value="all">Все службы</option><option value="running">Работают</option><option value="stopped">Остановлены</option><option value="automatic">Автоматический запуск</option><option value="manual">Ручной запуск</option><option value="disabled">Отключены</option></select><button id="services-refresh" type="button">Обновить</button></div>' +
+      '<div class="process-table-wrap"><table class="process-table service-table"><thead><tr><th>Служба</th><th>Состояние</th><th>Тип запуска</th><th>Учётная запись</th><th>Исполняемый файл</th><th>Управление</th></tr></thead><tbody id="services-table-body"><tr><td colspan="6" class="process-empty">Подготовка сканирования…</td></tr></tbody></table></div>' +
+      '<div class="process-footnote"><span id="services-status">Ожидаем подключение системного моста</span><span>Системные службы защищены от опасных операций</span></div></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">ВОССТАНОВЛЕНИЕ НАСТРОЕК</div><h2>Резервные копии типов запуска</h2></div><span class="section-hint">' + '<span id="service-backup-count">локально</span></span></div><div id="service-backups-list" class="startup-backups-list"><div class="startup-backups-empty">Загружаем резервные настройки…</div></div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Важные ограничения</strong><p>Остановка службы может повлиять на программы и компоненты Windows. AUREON проверяет активные зависимые службы и отказывает в остановке, если они обнаружены. Для изменения типа запуска исходная настройка сохраняется перед изменением. Восстановление возможно, если настройка не менялась извне. Права Windows не обходятся; для части операций потребуются права администратора.</p></div></section>';
+    document.getElementById("service-search").addEventListener("input", renderServiceRows);
+    document.getElementById("service-filter").addEventListener("change", renderServiceRows);
+    document.getElementById("services-refresh").addEventListener("click", requestServices);
+    content.onclick = event => {
+      const button = event.target.closest("[data-service-action]");
+      if (!button || button.disabled) return;
+      const action = button.dataset.serviceAction;
+      const row = button.closest("tr");
+      const startupType = action === "set-startup" ? row?.querySelector("[data-service-startup-select]")?.value : undefined;
+      requestServiceAction(action, button.dataset.itemId, button.dataset.itemName, startupType);
+    };
+    renderServiceRows();
+    if (bridgeState.connected) requestServices();
+    else {
+      const status = document.getElementById("services-status");
+      if (status) status.textContent = "Ожидаем подключения системного моста";
+    }
+  }
+
   function requestStartupItems() {
     if (!window.chrome || !window.chrome.webview) {
       bridgeState.startupError = "Системный мост недоступен. Запустите настольную версию AUREON.";
@@ -638,6 +802,7 @@
     else if (name === "Погода") renderWeather();
     else if (name === "Производительность") renderPerformance();
     else if (name === "Автозагрузка") renderStartupManager();
+    else if (name === "Службы Windows") renderServiceManager();
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
@@ -681,11 +846,63 @@
         requestRecentEvents();
         if (activeWorkspace === "Производительность") startProcessPolling();
         if (activeWorkspace === "Автозагрузка") requestStartupItems();
+        if (activeWorkspace === "Службы Windows") requestServices();
       } else if (message.type === "recent-events-result" && message.requestId === bridgeState.eventsRequestId) {
         if (message.ok && Array.isArray(message.data)) {
           bridgeState.recentEvents = message.data;
           renderRecentEvents();
         }
+      } else if (message.type === "service-list-result" && message.requestId === bridgeState.serviceRequestId) {
+        bridgeState.serviceLoading = false;
+        if (message.ok && message.data && message.data.complete && Array.isArray(message.data.services)) {
+          bridgeState.services = message.data.services;
+          bridgeState.serviceBackups = Array.isArray(message.data.backups) ? message.data.backups : [];
+          bridgeState.serviceError = null;
+        } else {
+          bridgeState.serviceError = message.data?.error === "scm_unavailable"
+            ? "Не удалось открыть диспетчер служб Windows. Проверьте права пользователя."
+            : "Не удалось получить полный список служб Windows.";
+        }
+        renderServiceRows();
+      } else if (message.type === "service-action-result" && message.requestId === bridgeState.serviceActionRequestId) {
+        bridgeState.serviceActionRequestId = null;
+        const status = message.data?.status;
+        const outcomes = {
+          started: "Служба запущена.",
+          stopped: "Служба остановлена.",
+          restarted: "Служба перезапущена.",
+          already_running: "Служба уже работает.",
+          already_stopped: "Служба уже остановлена.",
+          start_type_unchanged: "Тип запуска уже установлен.",
+          startup_changed: "Тип запуска изменён. Исходная настройка сохранена.",
+          startup_restored: "Исходный тип запуска восстановлен.",
+          protected_service: "Эта служба защищена AUREON от опасных изменений.",
+          service_disabled: "Служба отключена в настройках запуска. Сначала измените тип запуска.",
+          active_dependents: "Операция отменена: работают зависимые службы — " + (message.data?.detail || "список не получен"),
+          access_denied: "Windows отказала в доступе. Возможно, нужны права администратора.",
+          service_busy: "Служба сейчас выполняет переходное действие. Повторите позже.",
+          service_not_found: "Служба больше не найдена.",
+          backup_failed: "Не удалось сохранить резервную копию. Настройка не изменена.",
+          backup_not_found: "Резервная настройка не найдена.",
+          startup_config_changed: "Настройка изменилась после создания копии. Восстановление отменено.",
+          startup_change_unconfirmed: "Windows не подтвердила изменение. Резервная копия сохранена.",
+          startup_restore_unconfirmed: "Windows не подтвердила восстановление. Проверьте состояние службы.",
+          startup_restore_failed: "Не удалось восстановить тип запуска.",
+          stopped_but_disabled: "Служба остановлена, но её тип запуска — «Отключена». Автоматический перезапуск невозможен.",
+          start_unconfirmed: "Windows не подтвердила запуск службы.",
+          stop_unconfirmed: "Windows не подтвердила остановку службы.",
+          restart_unconfirmed: "Windows не подтвердила перезапуск службы.",
+          restart_start_failed: "Служба остановлена, но повторный запуск не удался.",
+          start_failed: "Не удалось запустить службу.",
+          stop_failed: "Не удалось остановить службу.",
+          startup_changed: "Тип запуска изменён. Исходная настройка сохранена.",
+          scm_access_denied: "Нет доступа к диспетчеру служб Windows.",
+          service_open_failed: "Не удалось открыть службу с нужными правами."
+        };
+        const messageText = outcomes[status] || (message.ok ? "Операция завершена с результатом: " + (status || "неизвестно") : "Не удалось выполнить операцию.");
+        toast(messageText);
+        renderServiceRows();
+        requestServices();
       } else if (message.type === "startup-list-result" && message.requestId === bridgeState.startupRequestId) {
         bridgeState.startupLoading = false;
         if (message.ok && message.data && Array.isArray(message.data.items) && message.data.complete) {
@@ -777,7 +994,7 @@
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
       }
     });
-    window.chrome.webview.postMessage({type: "ui-ready", version: "0.7.0"});
+    window.chrome.webview.postMessage({type: "ui-ready", version: "0.8.0"});
   }
   buildNavigation();
   selectWorkspace("Главная");
