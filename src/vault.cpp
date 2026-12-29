@@ -592,28 +592,8 @@ namespace {
                 aad,static_cast<ULONG>(sizeof(aad)-1),dataKey.data(),written)&&written==32;
             Wipe(blob.data(),blob.size());Wipe(recoveryKey.data(),32);
             if(!unwrapped){Wipe(dataKey.data(),32);goto done;}
-            sqlite3_stmt* rows=nullptr;
-            if(sqlite3_prepare_v2(db,"SELECT id,nonce,tag,ciphertext FROM vault_entries",-1,&rows,nullptr)!=SQLITE_OK){Wipe(dataKey.data(),32);goto done;}
-            bool rowsValid=true;
-            while(sqlite3_step(rows)==SQLITE_ROW){
-                const auto* rawId=reinterpret_cast<const char*>(sqlite3_column_text(rows,0));
-                const auto* nonce=static_cast<const BYTE*>(sqlite3_column_blob(rows,1));
-                const auto* tag=static_cast<const BYTE*>(sqlite3_column_blob(rows,2));
-                const auto* cipher=static_cast<const BYTE*>(sqlite3_column_blob(rows,3));
-                const int nonceSize=sqlite3_column_bytes(rows,1),tagSize=sqlite3_column_bytes(rows,2),cipherSize=sqlite3_column_bytes(rows,3);
-                if(!rawId||nonceSize!=12||tagSize!=16||cipherSize<0||cipherSize>static_cast<int>(kMaxPayloadBytes+16)||
-                    (cipherSize>0&&!cipher)){rowsValid=false;break;}
-                const std::string id(rawId);
-                std::vector<BYTE> clear(static_cast<size_t>(std::max(cipherSize,1)));
-                ULONG clearSize=static_cast<ULONG>(clear.size());
-                const std::string rowAad=std::string("AUREON_VAULT_RECORD_V1:")+id;
-                const bool decrypted=AesGcmDecrypt(dataKey.data(),nonce,tag,cipher,static_cast<ULONG>(cipherSize),
-                    reinterpret_cast<const BYTE*>(rowAad.data()),static_cast<ULONG>(rowAad.size()),clear.data(),clearSize);
-                Wipe(clear.data(),clear.size());
-                if(!decrypted||clearSize>kMaxPayloadBytes){rowsValid=false;break;}
-            }
-            if(sqlite3_errcode(db)!=SQLITE_OK&&sqlite3_errcode(db)!=SQLITE_DONE) rowsValid=false;
-            sqlite3_finalize(rows);Wipe(dataKey.data(),32);
+            const bool rowsValid=VerifyEncryptedEntries(db,dataKey.data());
+            Wipe(dataKey.data(),32);
             if(!rowsValid)goto done;
         }
         ok=true;
