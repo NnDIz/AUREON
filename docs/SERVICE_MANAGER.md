@@ -23,7 +23,7 @@ The inventory is read-only. It requests query rights and does not attempt to ope
 
 ## Startup type changes and recovery
 
-Supported startup types are Automatic, Manual, and Disabled. Boot-start and system-start service types are displayed but not modified.
+Supported startup types are Automatic, Delayed Automatic, Manual, and Disabled. Boot-start and system-start service types are displayed but not modified.
 
 Before changing a service's startup type, AUREON writes a backup under HKCU\Software\AUREON\ServiceBackups. The backup stores the exact service name, display name, original start type, original delayed-auto-start flag, and intended target values. The registry key is flushed before the service configuration is changed.
 
