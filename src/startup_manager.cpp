@@ -14,6 +14,7 @@
 #include <cwctype>
 #include <cstdint>
 #include <system_error>
+#include <iterator>
 
 namespace aureon {
 namespace {
@@ -612,6 +613,15 @@ std::string DisableStartupItem(const std::wstring& token)
             RegCloseKey(key);
             return WideToUtf8(Result(L"backup_failed"));
         }
+        DWORD verifyType = 0;
+        std::vector<BYTE> verifyData;
+        const bool stillSame = ReadRegistryValue(key, item.valueName, verifyType, verifyData) &&
+            RegistryToken(item.location, item.valueName, verifyType, verifyData) == token;
+        if (!stillSame) {
+            RegCloseKey(key);
+            DeleteBackupKey(token);
+            return WideToUtf8(Result(L"item_changed_or_missing"));
+        }
         const LONG deleteStatus = RegDeleteValueW(key, item.valueName.c_str());
         RegCloseKey(key);
         if (deleteStatus != ERROR_SUCCESS) {
@@ -666,11 +676,13 @@ std::string RestoreStartupItem(const std::wstring& token)
         const LONG openStatus = RegOpenKeyExW(location.root, location.subkey, 0,
             KEY_QUERY_VALUE | KEY_SET_VALUE | location.view, &target);
         if (openStatus != ERROR_SUCCESS) return WideToUtf8(Result(openStatus == ERROR_ACCESS_DENIED ? L"access_denied" : L"registry_open_failed"));
-        DWORD existingType = 0;
-        std::vector<BYTE> existingData;
-        if (ReadRegistryValue(target, valueName, existingType, existingData)) {
+        DWORD existingType = 0, existingSize = 0;
+        const LONG existenceStatus = RegQueryValueExW(target, valueName.c_str(), nullptr,
+            &existingType, nullptr, &existingSize);
+        if (existenceStatus != ERROR_FILE_NOT_FOUND) {
             RegCloseKey(target);
-            return WideToUtf8(Result(L"restore_conflict"));
+            return WideToUtf8(Result(existenceStatus == ERROR_SUCCESS || existenceStatus == ERROR_MORE_DATA
+                ? L"restore_conflict" : L"restore_failed"));
         }
         const LONG setStatus = RegSetValueExW(target, valueName.c_str(), 0, type,
             raw.empty() ? nullptr : raw.data(), static_cast<DWORD>(raw.size()));
