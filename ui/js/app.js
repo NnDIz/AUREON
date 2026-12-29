@@ -95,7 +95,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, recentEvents: [] };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu" };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -386,6 +386,31 @@
     } finally { weatherState.busy=false; }
   }
 
+  function requestProcesses() {
+    if (!window.chrome || !window.chrome.webview || activeWorkspace !== "Производительность") return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "proc-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+    bridgeState.processRequestId = requestId;
+    window.chrome.webview.postMessage({ type: "get-processes", requestId });
+  }
+  function stopProcessPolling() { if (bridgeState.processTimer) { clearInterval(bridgeState.processTimer); bridgeState.processTimer = null; } }
+  function startProcessPolling() { stopProcessPolling(); requestProcesses(); bridgeState.processTimer = setInterval(requestProcesses, 3000); }
+  function renderProcessRows() {
+    const host = document.getElementById("process-table-body"); if (!host) return;
+    const filter = (document.getElementById("process-search")?.value || "").trim().toLocaleLowerCase("ru");
+    const sort = document.getElementById("process-sort")?.value || bridgeState.processSort; bridgeState.processSort = sort;
+    const rows = bridgeState.processes.filter(p => p.name.toLocaleLowerCase("ru").includes(filter) || String(p.pid).includes(filter));
+    rows.sort((a,b) => sort === "name" ? a.name.localeCompare(b.name,"ru") : sort === "memory" ? (Number(b.memoryBytes)||0)-(Number(a.memoryBytes)||0) : (Number(b.cpuPercent)||-1)-(Number(a.cpuPercent)||-1));
+    host.innerHTML = rows.length ? rows.map(p => '<tr><td><strong>'+esc(p.name)+'</strong>'+(p.protected?'<span class="process-protected">СИСТЕМНЫЙ</span>':'')+'</td><td>'+esc(p.pid)+'</td><td>'+(p.cpuPercent===null?'—':Number(p.cpuPercent).toFixed(1).replace(".",",")+'%')+'</td><td>'+formatBytes(p.memoryBytes)+'</td><td><span class="process-access '+(p.accessible?'available':'limited')+'">'+(p.accessible?'Доступен':'Ограничен Windows')+'</span></td></tr>').join("") : '<tr><td colspan="5" class="process-empty">Нет процессов по этому запросу.</td></tr>';
+    const count=document.getElementById("process-count"); if(count) count.textContent=rows.length+" из "+bridgeState.processes.length+" процессов";
+    const updated=document.getElementById("process-updated"); if(updated) updated.textContent=bridgeState.processUpdatedAt?"Обновлено: "+bridgeState.processUpdatedAt.toLocaleTimeString("ru-RU"):"Ожидаем первый замер";
+  }
+  function renderPerformance() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⌁</div><div class="workspace-copy"><div class="eyebrow">AUREON / LIVE MONITOR</div><h2>Процессы и нагрузка</h2><p>Список запущенных процессов Windows с оценкой CPU и фактическим объёмом занятой физической памяти.</p></div><span class="workspace-status">РЕАЛЬНЫЕ ДАННЫЕ</span></section><section class="section-block process-panel"><div class="section-heading"><div><div class="eyebrow">МОНИТОР ПРОЦЕССОВ</div><h2>Запущенные процессы</h2></div><span class="section-hint" id="process-count">Загрузка…</span></div><div class="process-toolbar"><input id="process-search" type="search" placeholder="Поиск по имени или PID" aria-label="Поиск процессов"><select id="process-sort" aria-label="Сортировка"><option value="cpu">Сначала высокая нагрузка CPU</option><option value="memory">Сначала больше памяти</option><option value="name">По имени</option></select><button id="process-refresh" type="button">Обновить</button></div><div class="process-table-wrap"><table class="process-table"><thead><tr><th>Процесс</th><th>PID</th><th>CPU</th><th>Память</th><th>Доступ</th></tr></thead><tbody id="process-table-body"><tr><td colspan="5" class="process-empty">Получаем список процессов Windows…</td></tr></tbody></table></div><div class="process-footnote"><span id="process-updated">Ожидаем первый замер</span><span>Автообновление каждые 3 секунды · CPU нормализован по всем логическим процессорам</span></div></section><section class="module-note"><div class="note-symbol">i</div><div><strong>Почему некоторые значения недоступны?</strong><p>Windows ограничивает доступ к защищённым и системным процессам. Для них память или CPU могут отображаться как «—». Нагрузка CPU рассчитывается по двум последовательным замерам; после первого запроса значение может быть пустым.</p></div></section>';
+    document.getElementById("process-search").addEventListener("input",renderProcessRows);
+    document.getElementById("process-sort").addEventListener("change",renderProcessRows);
+    document.getElementById("process-refresh").addEventListener("click",requestProcesses);
+    renderProcessRows(); if(bridgeState.connected) startProcessPolling();
+  }
   function renderWorkspace(name) {
     const meta = descriptions[name] || ["Рабочее пространство AUREON", "Раздел будет развиваться как независимый модуль единого центра управления.", ["Обзор","Инструменты","Настройки","История"]];
     const status = statusByWorkspace[name] || "Планируется";
@@ -418,8 +443,10 @@
     pageTitle.textContent = name;
     breadcrumb.textContent = name === "Главная" ? "ОБЗОР" : name.toLocaleUpperCase("ru");
     buildNavigation(search.value);
+    stopProcessPolling();
     if (name === "Главная") renderDashboard();
     else if (name === "Погода") renderWeather();
+    else if (name === "Производительность") renderPerformance();
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
@@ -466,6 +493,9 @@
           bridgeState.recentEvents = message.data;
           renderRecentEvents();
         }
+      } else if (message.type === "process-list-result" && message.requestId === bridgeState.processRequestId) {
+        if (message.ok && message.data && Array.isArray(message.data.processes)) { bridgeState.processes=message.data.processes; bridgeState.processUpdatedAt=new Date(); renderProcessRows(); }
+        else toast("Не удалось получить список процессов Windows");
       } else if (message.type === "system-info-result" && message.requestId === bridgeState.requestId) {
         if (message.ok && message.data) applySystemInfo(message.data);
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
