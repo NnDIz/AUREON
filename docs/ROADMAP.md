@@ -74,7 +74,8 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [ ] User-defined in-app shortcuts for allow-listed AUREON navigation actions, persisted in SQLite (implemented; UI/runtime validation pending)
 - [ ] Native global RegisterHotKey / UnregisterHotKey registration and WM_HOTKEY action routing (implemented; Windows runtime validation pending)
 - [ ] In-app and native duplicate/reserved-combination checks; failed registration rollback to previous configuration (implemented; Windows runtime validation pending)
-- [ ] OS-wide conflict discovery and global emergency disable/safe mode (not implemented)
+- [ ] OS-wide conflict discovery (not implemented)
+- [x] In-app emergency disable for all global bindings by converting them to local bindings; per-binding scope switching
 - [ ] Tests for global registration, conflicts, rollback and action allow-list (pending)
 
 **Exit criteria:** users can browse documented shortcuts and manage custom bindings; registrations report real OS outcomes, reserved sequences remain protected, and no arbitrary command execution or keystroke logging is used.
