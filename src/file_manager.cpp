@@ -373,12 +373,17 @@ std::string DeleteFileToRecycleBinJson(const std::wstring& requestedPath) {
     operation.pFrom = from.c_str();
     operation.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_NORECURSION;
     const int result = SHFileOperationW(&operation);
+    const DWORD operationError = GetLastError();
     const DWORD remainingAttributes = GetFileAttributesW(fullPath.c_str());
-    if (result == 0 && !operation.fAnyOperationsAborted && remainingAttributes == INVALID_FILE_ATTRIBUTES) {
+    const DWORD remainingError = remainingAttributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
+    const bool pathGone = remainingAttributes == INVALID_FILE_ATTRIBUTES &&
+        (remainingError == ERROR_FILE_NOT_FOUND || remainingError == ERROR_PATH_NOT_FOUND);
+    if (result == 0 && !operation.fAnyOperationsAborted && pathGone) {
         return ToUtf8(DeleteStatus(L"deleted_to_recycle_bin"));
     }
 
-    DWORD failure = result > 0 ? static_cast<DWORD>(result) : GetLastError();
+    DWORD failure = result > 0 ? static_cast<DWORD>(result) :
+        (operationError != ERROR_SUCCESS ? operationError : remainingError);
     if (failure == ERROR_SUCCESS) failure = ERROR_ACCESS_DENIED;
     const std::string diagnosticUtf8 = FindResourceUsersJson(fullPath);
     std::wstring diagnostic;
