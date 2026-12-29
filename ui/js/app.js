@@ -159,7 +159,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerLoading: false, powerError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -1438,6 +1438,22 @@
     window.chrome.webview.postMessage({ type: "set-power-plan", requestId, planId, confirmed: true });
   }
 
+  function requestPowerAction(action) {
+    if (!bridgeState.connected || !window.chrome || !window.chrome.webview) return;
+    const prompts = {
+      lock: "Заблокировать текущий сеанс Windows?",
+      sleep: "Перевести компьютер в спящий режим? Сохрани важную работу перед продолжением.",
+      hibernate: "Перевести компьютер в режим гибернации? Сохрани важную работу перед продолжением.",
+      shutdown: "Выключить компьютер? Сохрани документы и закрой важные приложения. Windows не будет принудительно завершать зависшие приложения.",
+      restart: "Перезагрузить компьютер? Сохрани документы и закрой важные приложения. Windows не будет принудительно завершать зависшие приложения."
+    };
+    if (!prompts[action] || !window.confirm(prompts[action])) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "power-action-" + Date.now();
+    bridgeState.powerCommandRequestId = requestId;
+    toast("Передаю команду Windows…");
+    window.chrome.webview.postMessage({ type: "power-action", requestId, action, confirmed: true });
+  }
+
   function renderPowerManager() {
     const connected = bridgeState.connected;
     const busy = Boolean(bridgeState.powerLoading || bridgeState.powerActionRequestId);
@@ -1466,11 +1482,18 @@
       (bridgeState.powerLoading ? "Получаем список планов питания…" :
         (connected ? "Windows не вернула доступных планов питания." : "Подключи системный мост AUREON.")) + '</div>';
     content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">ϟ</div><div class="workspace-copy"><div class="eyebrow">WINDOWS POWER / POWER PLANS</div><h2>Управление питанием</h2><p>Просматривай доступные схемы электропитания Windows и переключай активную схему без командной строки.</p></div><span class="workspace-status">Windows</span></section>' +
+      '<section class="power-actions-section"><div class="section-heading"><div><div class="eyebrow">БЫСТРЫЕ ДЕЙСТВИЯ</div><h2>Состояние компьютера</h2></div><span class="section-hint">Требуется подтверждение</span></div><div class="power-actions-grid">' +
+      '<button type="button" class="power-action-card" data-power-action="lock" ' + (!connected ? "disabled" : "") + '><span class="power-action-icon">⌑</span><strong>Заблокировать</strong><small>Защитить текущий сеанс</small></button>' +
+      '<button type="button" class="power-action-card" data-power-action="sleep" ' + (!connected ? "disabled" : "") + '><span class="power-action-icon">☾</span><strong>Спящий режим</strong><small>Быстрое продолжение работы</small></button>' +
+      '<button type="button" class="power-action-card" data-power-action="hibernate" ' + (!connected ? "disabled" : "") + '><span class="power-action-icon">◒</span><strong>Гибернация</strong><small>Сохранить сеанс на диск</small></button>' +
+      '<button type="button" class="power-action-card power-action-warning" data-power-action="shutdown" ' + (!connected ? "disabled" : "") + '><span class="power-action-icon">⏻</span><strong>Выключить</strong><small>Завершить работу Windows</small></button>' +
+      '<button type="button" class="power-action-card power-action-warning" data-power-action="restart" ' + (!connected ? "disabled" : "") + '><span class="power-action-icon">↻</span><strong>Перезагрузить</strong><small>Завершить сеанс и запустить снова</small></button>' +
+      '</div></section>' +
       '<section class="power-summary"><div><div class="eyebrow">АКТИВНАЯ СХЕМА</div><strong>' + esc(active?.name || (connected ? "Не определена" : "Нет подключения")) + '</strong><p>Список строится по реально установленным в Windows схемам. AUREON не создаёт фиктивные планы.</p></div>' +
       '<button type="button" id="power-refresh" class="power-refresh" ' + (!connected || busy ? "disabled" : "") + '>Обновить список</button></section>' +
       (errorText ? '<p class="power-error">' + esc(errorText) + '</p>' : '') +
       '<section class="power-plans-grid">' + cards + '</section>' +
-      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасные границы</strong><p>Пока доступно только переключение между существующими схемами питания. AUREON не меняет отдельные таймеры сна, яркость, настройки батареи, напряжение процессора или параметры разгона. Изменения применяются средствами Windows и могут зависеть от производителя устройства и системных политик.</p></div></section>';
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасные границы</strong><p>Доступны блокировка, сон, гибернация, выключение и перезагрузка, а также переключение между установленными схемами питания. Выключение и перезагрузка передаются Windows без принудительного закрытия приложений. Таймеры сна, яркость, настройки батареи, напряжение процессора и разгон пока не меняются. Изменения применяются средствами Windows и могут зависеть от производителя устройства и системных политик.</p></div></section>';
   }
 
   function renderWorkspace(name) {
@@ -1538,6 +1561,8 @@
     if (event.target.closest("#wallpaper-apply")) { applySelectedWallpaper(); return; }
     if (event.target.closest("#wallpaper-clear")) { bridgeState.wallpaperSelectedPath = ""; bridgeState.wallpaperError = null; renderPersonalization(); return; }
     if (event.target.closest("#power-refresh")) { requestPowerPlans(); return; }
+    const powerAction = event.target.closest("[data-power-action]");
+    if (powerAction) { requestPowerAction(powerAction.dataset.powerAction); return; }
     const powerPlan = event.target.closest("[data-power-plan]");
     if (powerPlan) { applyPowerPlan(powerPlan.dataset.powerPlan); return; }
     if (event.target.closest("#hotkey-add")) {
@@ -1624,7 +1649,22 @@
       const message = event.data || {};
       if (message.type === "global-hotkey-action") {
         if (customHotkeyActions.some(item => item[0] === message.action)) dispatchHotkeyAction(message.action);
-      } else if (message.type === "power-plans-result" && message.requestId === bridgeState.powerRequestId) {
+ (message.type === "power-plans-result" && message.requestId === bridgeState.powerRequestId) {      } else if (message.type === "power-action-result" && message.requestId === bridgeState.powerCommandRequestId) {
+        bridgeState.powerCommandRequestId = null;
+        if (message.ok) {
+          toast("Windows приняла команду.");
+        } else {
+          const errors = {
+            confirmation_required: "Windows не получила подтверждение действия.",
+            shutdown_privilege_unavailable: "Недостаточно прав для выключения или перезагрузки.",
+            suspend_rejected: "Windows или настройки питания отклонили переход в сон/гибернацию.",
+            lock_rejected: "Windows не смогла заблокировать текущий сеанс.",
+            system_rejected: "Windows отклонила команду. Проверь открытые приложения и системные политики.",
+            unsupported_action: "Это действие не поддерживается."
+          };
+          toast(errors[message.error] || "Не удалось выполнить действие питания.");
+        }
+
         bridgeState.powerRequestId = null;
         bridgeState.powerLoading = false;
         if (message.ok && message.data && message.data.complete && Array.isArray(message.data.plans)) {
