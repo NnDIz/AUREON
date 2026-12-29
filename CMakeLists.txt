@@ -60,6 +60,7 @@ add_executable(aureon WIN32
     src/main.cpp
     src/system_info.cpp
     src/database.cpp
+    src/process_monitor.cpp
 )
 target_include_directories(aureon PRIVATE "${WEBVIEW2_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(aureon PRIVATE
@@ -68,6 +69,7 @@ target_link_libraries(aureon PRIVATE
     ole32
     user32
     advapi32
+    psapi
     shell32
     uuid
 )
