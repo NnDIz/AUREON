@@ -1615,6 +1615,22 @@
       '<section class="module-note"><div class="note-symbol">i</div><div><strong>Текущий уровень защиты</strong><p>AES-256-GCM + DPAPI (текущая учётная запись Windows). Windows Hello, мастер-пароль с Argon2id, восстановление и браузерное расширение пока не реализованы. Не используй этот ранний модуль как единственное хранилище критически важных секретов.</p></div></section>';
   }
 
+  let vaultIdleTimer = null;
+  function scheduleVaultAutoLock() {
+    clearTimeout(vaultIdleTimer);
+    if (activeWorkspace !== "AUREON Vault" || !vaultState.status?.unlocked) return;
+    vaultIdleTimer = setTimeout(() => {
+      if (activeWorkspace === "AUREON Vault" && vaultState.status?.unlocked) {
+        vaultState.entries = []; vaultState.revealId = null; requestVault("lock");
+      }
+    }, 300000);
+  }
+  ["pointerdown", "keydown", "touchstart"].forEach(name => document.addEventListener(name, () => scheduleVaultAutoLock(), { passive: true }));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && activeWorkspace === "AUREON Vault" && vaultState.status?.unlocked) {
+      clearTimeout(vaultIdleTimer); vaultState.entries = []; vaultState.revealId = null; requestVault("lock");
+    }
+  });
   function refreshVaultStatus() { requestVault("status"); }
   function generateVaultPassword() {
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*()-_=+";
