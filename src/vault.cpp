@@ -490,6 +490,12 @@ namespace {
         }
         sqlite3_finalize(check);check=nullptr;
         {
+            sqlite3_stmt* tables=nullptr;
+            if(sqlite3_prepare_v2(db,"SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('vault_meta','vault_entries')",-1,&tables,nullptr)!=SQLITE_OK)goto done;
+            const bool valid=sqlite3_step(tables)==SQLITE_ROW&&sqlite3_column_int(tables,0)==2;
+            sqlite3_finalize(tables);if(!valid)goto done;
+        }
+        {
             sqlite3_stmt* st=nullptr;
             if(sqlite3_prepare_v2(db,"SELECT meta_value FROM vault_meta WHERE meta_key='recovery_wrapper_v1'",-1,&st,nullptr)!=SQLITE_OK)goto done;
             if(sqlite3_step(st)!=SQLITE_ROW){sqlite3_finalize(st);goto done;}
@@ -512,6 +518,7 @@ namespace {
             Wipe(wrapped.data(),wrapped.size());
             if(!stored||sqlite3_exec(db,"COMMIT",nullptr,nullptr,nullptr)!=SQLITE_OK){sqlite3_exec(db,"ROLLBACK",nullptr,nullptr,nullptr);goto done;}
         }
+        if(sqlite3_exec(db,"PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;",nullptr,nullptr,nullptr)!=SQLITE_OK)goto done;
         ok=true;
     done:
         if(check)sqlite3_finalize(check);sqlite3_close(db);return ok;
