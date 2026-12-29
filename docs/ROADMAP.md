@@ -37,7 +37,8 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [ ] Windows service inventory (implemented; Windows runtime/integration tests pending)
 - [ ] Start, stop and restart services with dependent-service checks (implemented; Windows runtime/integration tests pending)
 - [ ] Reversible service startup-type changes with SHA-256 identity and backup (implemented; Windows runtime/integration tests pending)
-- Wallpaper and personalization controls
+- [ ] Desktop wallpaper read, native image picker and confirmed apply through Windows API (implemented; Windows runtime validation pending)
+- Wallpaper themes, lock screen and multi-monitor personalization (not implemented)
 - Power actions
 - Hardware telemetry with capability detection
 
