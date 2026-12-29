@@ -264,7 +264,7 @@
       '<label class="settings-row"><span><strong>Открывать при запуске</strong><small>Раздел, который AUREON показывает первым</small></span>' + select("general.startPage", [["Главная","Главная"],["Производительность","Производительность"],["Автозагрузка","Автозагрузка"],["Файловый менеджер","Файловый менеджер"]]) + '</label>' +
       '<label class="settings-row"><span><strong>Всплывающие уведомления</strong><small>Короткие сообщения о результатах операций</small></span>' + select("notifications.enabled", [["on","Включены"],["off","Выключены"]]) + '</label></article></section>' +
       '<section class="settings-footer"><div><strong>Хранение настроек</strong><p>' + (bridgeState.databaseReady ? 'SQLite · %LOCALAPPDATA%\\AUREON\\aureon.db' : 'Локальная база недоступна. Настройки только для просмотра.') + '</p></div><span id="settings-save-status">' +
-      (bridgeState.settingsError ? esc(bridgeState.settingsError) : (bridgeState.settingSaveRequestId ? "Сохранение…" : (bridgeState.settingsLoaded ? "Все изменения сохранены" : "Ожидаем системный мост"))) + '</span></section>';
+      (bridgeState.settingsError ? esc(bridgeState.settingsError) : (bridgeState.settingSaveRequestId ? "Сохранение…" : (!bridgeState.connected ? "Ожидаем системный мост" : (!bridgeState.databaseReady ? "Локальная база недоступна" : (bridgeState.settingsLoaded ? "Все изменения сохранены" : "Загрузка настроек…"))))) + '</span></section>';
   }
 
   function requestRecentEvents() {
