@@ -1674,7 +1674,8 @@
   ["pointerdown", "keydown", "touchstart"].forEach(name => document.addEventListener(name, () => scheduleVaultAutoLock(), { passive: true }));
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && activeWorkspace === "AUREON Vault" && vaultState.status?.unlocked) {
-      clearTimeout(vaultIdleTimer); vaultState.entries = []; vaultState.revealId = null; requestVault("lock");
+      clearTimeout(vaultIdleTimer); clearVaultClipboardIfOwned();
+      vaultState.entries = []; vaultState.revealId = null; requestVault("lock");
     }
   });
   function refreshVaultStatus() { requestVault("status"); }
@@ -1693,6 +1694,16 @@
       vaultCopiedValue = null;
       vaultClipboardTimer = null;
     }, 30000);
+  }
+  async function clearVaultClipboardIfOwned() {
+    const copiedValue = vaultCopiedValue;
+    clearTimeout(vaultClipboardTimer);
+    vaultClipboardTimer = null;
+    vaultCopiedValue = null;
+    if (!copiedValue || !navigator.clipboard?.readText || !navigator.clipboard?.writeText) return;
+    try {
+      if (await navigator.clipboard.readText() === copiedValue) await navigator.clipboard.writeText("");
+    } catch {}
   }
 
   function generateVaultPassword() {
@@ -2128,6 +2139,8 @@
             vaultState.status = { ok: true, initialized: true, unlocked: false, protection: "windows-account" };
             vaultState.helloVerified = false;
             clearTimeout(vaultIdleTimer);
+            clearVaultClipboardIfOwned();
+            vaultState.recoveryCode = null;
             vaultState.entries = [];
             vaultState.revealId = null;
             vaultState.pendingEntryAction = null;
