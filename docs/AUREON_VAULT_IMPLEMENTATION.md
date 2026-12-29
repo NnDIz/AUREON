@@ -144,7 +144,7 @@ Implemented on the feature branch:
 - Recovery-code rotation.
 - Encrypted backup export and restore.
 - Native save/open dialogs and no-overwrite backup creation.
-- Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, wrong code, ciphertext tampering, truncation, appended bytes, unsupported format version, and preservation of the live vault after rejected restore.
+- Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, wrong backup code, modified backup ciphertext, and preservation of the live vault after rejected restore. Truncation, appended bytes, unsupported backup versions, and filesystem fault-injection remain pending.
 
 Not yet release-complete:
 - Verify-only backup validation and a visible backup verification report.
