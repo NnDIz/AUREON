@@ -158,7 +158,7 @@
   const search = document.getElementById("nav-search");
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
-  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null };
+  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null, pendingEntryAction: null };
   let toastTimer;
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
@@ -1596,8 +1596,8 @@
     }
     const entries = vaultState.entries.map(entry => {
       const p = entry.payload || {};
-      const title = p.title || "Без названия";
-      const username = p.username || "";
+      const title = p.title || "Защищённая запись";
+      const username = p.username || (p.url || "Нажми «Показать», чтобы расшифровать");
       const visible = vaultState.revealId === entry.id;
       return '<article class="vault-entry"><div class="vault-entry-main"><span class="vault-entry-icon">▤</span><div><strong>' + esc(title) + '</strong><small>' + esc(username || p.url || "Личная запись") + '</small></div></div><div class="vault-entry-actions"><button data-vault-reveal="' + esc(entry.id) + '" title="Показать или скрыть пароль">' + (visible ? "Скрыть" : "Показать") + '</button><button data-vault-copy="' + esc(entry.id) + '" title="Копировать пароль">Копировать</button><button class="vault-danger" data-vault-delete="' + esc(entry.id) + '" title="Удалить запись">Удалить</button></div>' +
         (visible ? '<div class="vault-secret"><span>' + esc(p.password || "") + '</span><small>' + esc(p.url || "") + '</small></div>' : '') + '</article>';
@@ -1710,13 +1710,17 @@
     }
     const reveal = event.target.closest("[data-vault-reveal]");
     if (reveal) {
-      vaultState.revealId = vaultState.revealId === reveal.dataset.vaultReveal ? null : reveal.dataset.vaultReveal;
-      renderVault();
+      const id = reveal.dataset.vaultReveal;
+      if (vaultState.revealId === id) { vaultState.revealId = null; renderVault(); return; }
+      const entry = vaultState.entries.find(item => item.id === id);
+      if (entry?.payload) { vaultState.revealId = id; renderVault(); }
+      else { vaultState.pendingEntryAction = { type: "reveal", id }; requestVault("get", { id }); }
       return;
     }
     const copy = event.target.closest("[data-vault-copy]");
     if (copy) {
       const entry = vaultState.entries.find(item => item.id === copy.dataset.vaultCopy);
+      if (!entry?.payload) { vaultState.pendingEntryAction = { type: "copy", id: copy.dataset.vaultCopy }; requestVault("get", { id: copy.dataset.vaultCopy }); return; }
       const password = entry?.payload?.password;
       if (!password) { toast("В записи нет пароля."); return; }
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(password)
@@ -1844,10 +1848,8 @@
           }
         } else if (action === "list") {
           if (data.ok && Array.isArray(data.entries)) {
-            vaultState.entries = data.entries.filter(item => item && item.ok && typeof item.id === "string").map(item => {
-              try { return { id: item.id, payload: JSON.parse(item.payload || "{}") }; }
-              catch { return { id: item.id, payload: { title: "Запись повреждена" } }; }
-            });
+            const previous = new Map(vaultState.entries.map(item => [item.id, item]));
+            vaultState.entries = data.entries.filter(item => item && typeof item.id === "string").map(item => previous.get(item.id) || { id: item.id, payload: null });
             vaultState.error = null;
           } else {
             vaultState.entries = [];
