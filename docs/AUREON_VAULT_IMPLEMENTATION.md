@@ -120,7 +120,7 @@ Recovery support is now partially implemented in the native Vault core and UI. E
 
 ### Recovery key
 
-- Implemented: generate 32 random bytes with BCryptGenRandom and display as a 64-character hexadecimal recovery code. This is a 256-bit random secret, not a user-chosen password. A grouped/checksummed Base32 presentation and explicit confirmation re-entry are not implemented yet.
+- Implemented: generate 32 random bytes with BCryptGenRandom and display as a 64-character hexadecimal recovery code. This is a 256-bit random secret, not a user-chosen password. A grouped/checksummed Base32 presentation is not implemented yet. The UI now requires the user to re-enter the full code before dismissing the one-time display.
 - The recovery code is a high-entropy secret, not a short PIN. Explain that anyone holding it can recover the vault. It must be shown once, with explicit acknowledgement and a confirmation re-entry before setup is committed.
 - Implemented: derive the recovery wrapping key with HKDF-SHA-256, a per-wrapper random 16-byte salt, and the versioned context `AUREON Vault DEK recovery v1`. Backup encryption must use a separate context.
 - Implemented: wrap the existing 256-bit DEK with AES-256-GCM and a fresh 96-bit nonce. The versioned recovery-purpose string is authenticated as AAD. Persist a version byte, salt, nonce, tag, and wrapped DEK in `vault_meta`; never persist the recovery code or derived key.
@@ -154,4 +154,4 @@ Recovery support is now partially implemented in the native Vault core and UI. E
 - The UI displays the code once, provides copy, and lets the user dismiss it. The code is not persisted in WebView storage.
 - The native database stores only the versioned recovery wrapper. Recovery also re-wraps the DEK under the current Windows user's DPAPI.
 - Regression tests cover recovery round-trip, rejection of a wrong code, and tampered recovery wrapper.
-- Pending: run and pass the current Windows CI after the final recovery commits; add code confirmation re-entry, Base32/checksum presentation, rotation, backup/restore, and broader fault-injection tests.
+- Pending: run and pass the current Windows CI after the final recovery commits; add Base32/checksum presentation, rotation, backup/restore, and broader fault-injection tests.
