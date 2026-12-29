@@ -116,7 +116,6 @@ namespace {
         }
 
         if (type == L"get-processes") {
-            aureon::LogEvent("info", "processes", "process.list.requested", "Read-only process inventory requested");
             const std::wstring data = Utf8ToWide(aureon::BuildProcessListJson());
             const std::wstring response = L"{\"type\":\"process-list-result\",\"requestId\":\"" + requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
             sender->PostWebMessageAsJson(response.c_str());
