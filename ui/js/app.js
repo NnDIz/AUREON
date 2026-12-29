@@ -141,6 +141,7 @@
     "Диагностика": "Планируется",
     "Контроль приложений": "Подключено · Windows",
     "Горячие клавиши": "Каталог · AUREON",
+    "Персонализация": "Подключено · Windows",
     "AUREON Vault": "Спецификация",
     "Конвертер": "Спецификация",
     "Службы Windows": "Подключено · Windows",
@@ -156,7 +157,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -1365,6 +1366,55 @@
     bridgeState.hungTimer = setInterval(requestHungWindows, 6000);
   }
 
+  function requestWallpaper() {
+    if (!bridgeState.connected || !window.chrome || !window.chrome.webview) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "wallpaper-" + Date.now();
+    bridgeState.wallpaperGetRequestId = requestId;
+    window.chrome.webview.postMessage({ type: "get-wallpaper", requestId });
+  }
+
+  function requestWallpaperPicker() {
+    if (!bridgeState.connected || !window.chrome || !window.chrome.webview || bridgeState.wallpaperPickerRequestId) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "wallpaper-pick-" + Date.now();
+    bridgeState.wallpaperPickerRequestId = requestId;
+    bridgeState.wallpaperError = null;
+    renderPersonalization();
+    window.chrome.webview.postMessage({ type: "pick-wallpaper", requestId });
+  }
+
+  function applySelectedWallpaper() {
+    const path = bridgeState.wallpaperSelectedPath;
+    if (!path || !bridgeState.connected || !window.chrome || !window.chrome.webview || bridgeState.wallpaperSetRequestId) return;
+    if (!window.confirm("Установить выбранное изображение как фон рабочего стола Windows? Экран блокировки не изменится.")) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "wallpaper-set-" + Date.now();
+    bridgeState.wallpaperSetRequestId = requestId;
+    bridgeState.wallpaperError = null;
+    renderPersonalization();
+    window.chrome.webview.postMessage({ type: "set-wallpaper", requestId, path, confirmed: true });
+  }
+
+  function renderPersonalization() {
+    const busy = Boolean(bridgeState.wallpaperPickerRequestId || bridgeState.wallpaperSetRequestId);
+    const connected = bridgeState.connected;
+    const current = bridgeState.wallpaperPath;
+    const selected = bridgeState.wallpaperSelectedPath;
+    const error = bridgeState.wallpaperError;
+    const errorText = error === "path_too_long" ? "Путь к изображению слишком длинный для системного API Windows."
+      : error === "file_not_found" ? "Файл не найден. Выбери изображение ещё раз."
+      : error === "unsupported_format" ? "Поддерживаются только BMP, JPG, JPEG и PNG."
+      : error === "system_rejected" ? "Windows не приняла новое изображение. Проверь доступ к файлу."
+      : error ? "Не удалось выполнить операцию. Код: " + error : "";
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">✧</div><div class="workspace-copy"><div class="eyebrow">WINDOWS DESKTOP / PERSONALIZATION</div><h2>Персонализация рабочего стола</h2><p>Управляй фоновым изображением рабочего стола Windows прямо из AUREON. Изменения применяются системным API Windows.</p></div><span class="workspace-status">Windows</span></section>' +
+      '<section class="wallpaper-panel"><div class="section-heading"><div><div class="eyebrow">ТЕКУЩЕЕ ОФОРМЛЕНИЕ</div><h2>Обои рабочего стола</h2></div><button type="button" class="wallpaper-refresh" id="wallpaper-refresh" ' + (!connected ? "disabled" : "") + '>Обновить</button></div>' +
+      '<div class="wallpaper-current"><span class="wallpaper-state-dot"></span><div><strong>Текущий фон</strong><p class="wallpaper-path">' + (current ? esc(current) : (connected ? "Windows не вернула путь к текущему фону." : "Ожидаем подключения системного моста.")) + '</p></div></div>' +
+      '<div class="wallpaper-picker-card"><div class="wallpaper-picker-icon">▧</div><div class="wallpaper-picker-copy"><strong>Выбрать новое изображение</strong><p>Выбери файл на компьютере. Поддерживаются BMP, JPG, JPEG и PNG.</p>' +
+      (selected ? '<p class="wallpaper-selected-path">Выбрано: ' + esc(selected) + '</p>' : '') + '</div><div class="wallpaper-actions"><button type="button" id="wallpaper-pick" class="wallpaper-secondary" ' + (!connected || busy ? "disabled" : "") + '>' + (bridgeState.wallpaperPickerRequestId ? "Открываем…" : "Выбрать файл") + '</button>' +
+      (selected ? '<button type="button" id="wallpaper-apply" class="wallpaper-primary" ' + (!connected || busy ? "disabled" : "") + '>' + (bridgeState.wallpaperSetRequestId ? "Применяем…" : "Установить обои") + '</button><button type="button" id="wallpaper-clear" class="wallpaper-clear" ' + (busy ? "disabled" : "") + '>Сбросить выбор</button>' : '') +
+      '</div></div>' +
+      (errorText ? '<p class="wallpaper-error">' + esc(errorText) + '</p>' : '') +
+      '<p class="wallpaper-note">AUREON меняет только фон рабочего стола текущего пользователя. Экран блокировки, темы Windows, цвета системы и слайд-шоу пока не затрагиваются. Файл остаётся на прежнем месте и не копируется в папку приложения.</p></section>';
+  }
+
   function renderWorkspace(name) {
     const meta = descriptions[name] || ["Рабочее пространство AUREON", "Раздел будет развиваться как независимый модуль единого центра управления.", ["Обзор","Инструменты","Настройки","История"]];
     const status = statusByWorkspace[name] || "Планируется";
@@ -1408,6 +1458,7 @@
     else if (name === "Службы Windows") renderServiceManager();
     else if (name === "Расширения и настройки") renderSettings();
     else if (name === "Горячие клавиши") renderHotkeysManager();
+    else if (name === "Персонализация") { renderPersonalization(); requestWallpaper(); }
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
@@ -1423,6 +1474,10 @@
     if (event.target.id === "hotkey-filter") filterHotkeyCatalog();
   });
   document.addEventListener("click", event => {
+    if (event.target.closest("#wallpaper-refresh")) { requestWallpaper(); return; }
+    if (event.target.closest("#wallpaper-pick")) { requestWallpaperPicker(); return; }
+    if (event.target.closest("#wallpaper-apply")) { applySelectedWallpaper(); return; }
+    if (event.target.closest("#wallpaper-clear")) { bridgeState.wallpaperSelectedPath = ""; bridgeState.wallpaperError = null; renderPersonalization(); return; }
     if (event.target.closest("#hotkey-add")) {
       const capture = document.getElementById("hotkey-capture");
       const combo = capture?.dataset.combo || "";
@@ -1507,6 +1562,35 @@
       const message = event.data || {};
       if (message.type === "global-hotkey-action") {
         if (customHotkeyActions.some(item => item[0] === message.action)) dispatchHotkeyAction(message.action);
+      } else if (message.type === "wallpaper-result" && message.requestId === bridgeState.wallpaperGetRequestId) {
+        bridgeState.wallpaperGetRequestId = null;
+        if (message.ok && typeof message.path === "string") {
+          bridgeState.wallpaperPath = message.path;
+          bridgeState.wallpaperError = null;
+        } else {
+          bridgeState.wallpaperError = message.error || "read_failed";
+        }
+        if (activeWorkspace === "Персонализация") renderPersonalization();
+      } else if (message.type === "wallpaper-picker-result" && message.requestId === bridgeState.wallpaperPickerRequestId) {
+        bridgeState.wallpaperPickerRequestId = null;
+        if (message.ok && typeof message.path === "string") {
+          bridgeState.wallpaperSelectedPath = message.path;
+          bridgeState.wallpaperError = null;
+        } else if (message.error !== "cancelled") {
+          bridgeState.wallpaperError = message.error || "picker_failed";
+        }
+        if (activeWorkspace === "Персонализация") renderPersonalization();
+      } else if (message.type === "wallpaper-set-result" && message.requestId === bridgeState.wallpaperSetRequestId) {
+        bridgeState.wallpaperSetRequestId = null;
+        if (message.ok && typeof message.path === "string") {
+          bridgeState.wallpaperPath = message.path;
+          bridgeState.wallpaperSelectedPath = "";
+          bridgeState.wallpaperError = null;
+          toast("Обои рабочего стола изменены.");
+        } else {
+          bridgeState.wallpaperError = message.error || "apply_failed";
+        }
+        if (activeWorkspace === "Персонализация") renderPersonalization();
       } else if (message.type === "bridge-status") {
         updateBridgeStatus(Boolean(message.connected), Boolean(message.databaseReady));
         requestSystemInfo();
@@ -1517,6 +1601,7 @@
         if (activeWorkspace === "Службы Windows") requestServices();
         if (activeWorkspace === "Контроль приложений") requestHungWindows();
         if (activeWorkspace === "Файловый менеджер") requestFileBrowser(bridgeState.filePath);
+        if (activeWorkspace === "Персонализация") requestWallpaper();
       } else if (message.type === "settings-result" && message.requestId === bridgeState.settingsRequestId) {
         if (message.ok && message.data && typeof message.data === "object") {
           const firstLoad = !bridgeState.settingsLoaded;
