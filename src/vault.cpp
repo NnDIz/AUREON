@@ -15,6 +15,8 @@
 #include <sstream>
 #include <algorithm>
 #include <memory>
+#include <cstring>
+#include <cwctype>
 
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "crypt32.lib")
@@ -174,6 +176,7 @@ namespace {
         DWORD objectSize = 0, got = 0;
         std::vector<BYTE> keyObject;
         BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO auth;
+        ULONG written = 0;
         bool ok = false;
         if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_AES_ALGORITHM, nullptr, 0) < 0) return false;
         if (BCryptSetProperty(alg, BCRYPT_CHAINING_MODE,
@@ -191,7 +194,6 @@ namespace {
         auth.pbAuthData = reinterpret_cast<PUCHAR>(const_cast<char*>(aad.data()));
         auth.cbAuthData = static_cast<ULONG>(aad.size());
         auth.pbTag = tag.data(); auth.cbTag = kTagBytes;
-        ULONG written = 0;
         if (BCryptEncrypt(key, reinterpret_cast<PUCHAR>(const_cast<char*>(plain.data())),
             static_cast<ULONG>(plain.size()), &auth, nullptr, 0, cipher.data(),
             static_cast<ULONG>(cipher.size()), &written, 0) < 0) goto cleanup;
@@ -283,7 +285,7 @@ namespace {
             const int nonceSize = sqlite3_column_bytes(st, 0), tagSize = sqlite3_column_bytes(st, 1), cipherSize = sqlite3_column_bytes(st, 2);
             if (nonce && tag && cipher && nonceSize == kNonceBytes && tagSize == kTagBytes && cipherSize >= 0) {
                 std::string plain;
-                if (Decrypt(nonce, tag, cipher, static_cast<size_t>(cipherSize), ToUtf8(id), plain)) {
+                if (Decrypt(nonce, tag, cipher, static_cast<size_t>(cipherSize), std::string("AUREON_VAULT_RECORD_V1:") + ToUtf8(id), plain)) {
                     result = L"{\"ok\":true,\"id\":\"" + id + L"\",\"payload\":\"" + Escape(ToWide(plain)) + L"\"}";
                     Wipe(plain.data(), plain.size());
                 } else result = Error(L"authentication_failed");
@@ -355,10 +357,9 @@ std::wstring ListJson() {
     while (sqlite3_step(st) == SQLITE_ROW) {
         const auto* raw = reinterpret_cast<const char*>(sqlite3_column_text(st, 0));
         if (!raw) continue;
-        const std::wstring id = ToWide(raw);
         if (!first) out += L",";
         first = false;
-        out += ReadEntry(id);
+        out += L"{\"id\":\"" + Escape(ToWide(raw)) + L"\"}";
     }
     sqlite3_finalize(st);
     out += L"]}";
@@ -383,7 +384,7 @@ std::wstring Save(const std::wstring& idValue, const std::wstring& payloadJson) 
     const std::string id8 = ToUtf8(id);
     if (id8.empty()) { Wipe(plain.data(), plain.size()); return Error(L"invalid_id"); }
     std::vector<BYTE> nonce, tag, cipher;
-    if (!Encrypt(plain, id8, nonce, tag, cipher)) { Wipe(plain.data(), plain.size()); return Error(L"encryption_failed"); }
+    if (!Encrypt(plain, std::string("AUREON_VAULT_RECORD_V1:") + id8, nonce, tag, cipher)) { Wipe(plain.data(), plain.size()); return Error(L"encryption_failed"); }
     Wipe(plain.data(), plain.size());
     sqlite3_stmt* st = nullptr;
     const char* sql =
