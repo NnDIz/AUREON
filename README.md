@@ -4,7 +4,7 @@
 
 A modular, local-first Windows desktop application for system management, personalization, maintenance, automation, diagnostics, data recovery and a local AI assistant.
 
-> **Status: pre-alpha, native foundation in progress.** The repository now includes a read-only WebView2 message bridge, a Windows system inventory service for OS/build, CPU, physical memory and logical-volume capacity, and a local SQLite database with versioned schema migration and a bounded event journal. The dashboard renders native inventory and recent events only when the host responds. Most management modules remain planned or are UI/specification prototypes; this is not yet a tested end-user release. A Windows x64 CI workflow builds and packages the portable application.
+> **Status: pre-alpha; Windows runtime validation pending.** The native WebView2 host includes Windows system inventory, a local SQLite event journal, process monitoring and guarded process termination, startup inventory and reversible startup controls, Task Scheduler inventory and reversible task controls, and a Windows Services module for service inventory, start/stop/restart, and reversible startup-type changes. These modules are compiled and packaged by Windows x64 CI, but their real-world service and system-operation test matrix has not yet been completed on a Windows desktop. Other management workspaces remain planned or are UI/specification prototypes; this is not yet a tested end-user release.
 
 ## Windows Services
 
