@@ -386,6 +386,13 @@
     } finally { weatherState.busy=false; }
   }
 
+  function formatProcessMemory(value) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+    const bytes = Number(value);
+    if (bytes >= 1024 ** 3) return (bytes / (1024 ** 3)).toFixed(2).replace(".", ",") + " ГБ";
+    return (bytes / (1024 ** 2)).toFixed(1).replace(".", ",") + " МБ";
+  }
+
   function requestProcesses() {
     if (!window.chrome || !window.chrome.webview || activeWorkspace !== "Производительность") return;
     const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "proc-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
@@ -400,7 +407,7 @@
     const sort = document.getElementById("process-sort")?.value || bridgeState.processSort; bridgeState.processSort = sort;
     const rows = bridgeState.processes.filter(p => p.name.toLocaleLowerCase("ru").includes(filter) || String(p.pid).includes(filter));
     rows.sort((a,b) => sort === "name" ? a.name.localeCompare(b.name,"ru") : sort === "memory" ? (Number(b.memoryBytes)||0)-(Number(a.memoryBytes)||0) : (Number(b.cpuPercent)||-1)-(Number(a.cpuPercent)||-1));
-    host.innerHTML = rows.length ? rows.map(p => '<tr><td><strong>'+esc(p.name)+'</strong>'+(p.protected?'<span class="process-protected">СИСТЕМНЫЙ</span>':'')+'</td><td>'+esc(p.pid)+'</td><td>'+(p.cpuPercent===null?'—':Number(p.cpuPercent).toFixed(1).replace(".",",")+'%')+'</td><td>'+formatBytes(p.memoryBytes)+'</td><td><span class="process-access '+(p.accessible?'available':'limited')+'">'+(p.accessible?'Доступен':'Ограничен Windows')+'</span></td></tr>').join("") : '<tr><td colspan="5" class="process-empty">Нет процессов по этому запросу.</td></tr>';
+    host.innerHTML = rows.length ? rows.map(p => '<tr><td><strong>'+esc(p.name)+'</strong>'+(p.protected?'<span class="process-protected">СИСТЕМНЫЙ</span>':'')+'</td><td>'+esc(p.pid)+'</td><td>'+(p.cpuPercent===null?'—':Number(p.cpuPercent).toFixed(1).replace(".",",")+'%')+'</td><td>'+formatProcessMemory(p.memoryBytes)+'</td><td><span class="process-access '+(p.accessible?'available':'limited')+'">'+(p.accessible?'Доступен':'Ограничен Windows')+'</span></td></tr>').join("") : '<tr><td colspan="5" class="process-empty">Нет процессов по этому запросу.</td></tr>';
     const count=document.getElementById("process-count"); if(count) count.textContent=rows.length+" из "+bridgeState.processes.length+" процессов";
     const updated=document.getElementById("process-updated"); if(updated) updated.textContent=bridgeState.processUpdatedAt?"Обновлено: "+bridgeState.processUpdatedAt.toLocaleTimeString("ru-RU"):"Ожидаем первый замер";
   }
@@ -488,6 +495,7 @@
         updateBridgeStatus(Boolean(message.connected), Boolean(message.databaseReady));
         requestSystemInfo();
         requestRecentEvents();
+        if (activeWorkspace === "Производительность") startProcessPolling();
       } else if (message.type === "recent-events-result" && message.requestId === bridgeState.eventsRequestId) {
         if (message.ok && Array.isArray(message.data)) {
           bridgeState.recentEvents = message.data;
