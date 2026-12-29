@@ -127,6 +127,16 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     Check(aureon::vault::RestoreBackup(damaged.wstring(),oldCode).find(L"backup_authentication_failed")!=std::wstring::npos, "modified backup fails authentication");
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "tampered backup cannot damage live vault");
     const auto truncated = root / L"truncated.auvault";
+    fs::copy_file(backup,truncated); fs::resize_file(truncated,fs::file_size(truncated)-1);
+    Check(aureon::vault::RestoreBackup(truncated.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "truncated backup is rejected");
+    const auto appended = root / L"appended.auvault";
+    fs::copy_file(backup,appended); { std::ofstream out(appended,std::ios::binary|std::ios::app); out.put('X'); }
+    Check(aureon::vault::RestoreBackup(appended.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "backup with trailing bytes is rejected");
+    const auto unsupported = root / L"unsupported.auvault";
+    fs::copy_file(backup,unsupported); { std::fstream file(unsupported,std::ios::in|std::ios::out|std::ios::binary); file.seekp(4); const char version=2; file.write(&version,1); file.flush(); }
+    Check(aureon::vault::RestoreBackup(unsupported.wstring(),oldCode).find(L"backup_format_unsupported")!=std::wstring::npos, "unsupported backup version is rejected");
+    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "malformed backup files leave live vault untouched");
+    const auto truncated = root / L"truncated.auvault";
     fs::copy_file(backup,truncated);
     fs::resize_file(truncated,fs::file_size(truncated)-1);
     Check(aureon::vault::RestoreBackup(truncated.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "truncated backup is rejected");
