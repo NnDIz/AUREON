@@ -34,6 +34,7 @@ The File Manager is a first native implementation, not a complete replacement fo
 - The native layer resolves the containing directory through a Windows handle before evaluating protected locations, so a junction/symlink parent cannot trivially bypass the protected-path check.
 - Reparse-point directories are shown but cannot be opened from the browser.
 - A file must be selected and the user must confirm the move to the Recycle Bin. No batch deletion is supported.
+- The initial Shell-based Recycle Bin operation rejects paths at or beyond MAX_PATH; long-path support is not claimed.
 - AUREON does not elevate privileges, bypass ACLs, stop services automatically, or force-close processes as part of deletion.
 - If deletion fails, AUREON reports the failure and runs Restart Manager. A Restart Manager result lists registered users only; an empty list does not prove that no handle or lock exists.
 - After closing a blocker, the user must click «Повторить удаление». AUREON never retries destructive operations automatically.
@@ -44,6 +45,6 @@ The File Manager is a first native implementation, not a complete replacement fo
 - Recursive search, indexing, duplicate detection and file previews.
 - Folder deletion and batch operations.
 - Shell context menus, file associations and launch/open-with integration.
-- Windows runtime tests for drive enumeration, Recycle Bin behavior, protected-path checks, locked files, junctions, network shares, permission failures and long paths.
+- Windows runtime tests for drive enumeration, Recycle Bin behavior, protected-path checks, locked files, junctions, network shares, permission failures and the MAX_PATH boundary.
 
 CI compilation and packaging do not substitute for those Windows runtime tests.
