@@ -283,6 +283,8 @@ namespace {
                 if (g_startupActionWorker.joinable()) g_startupActionWorker.join();
             if (g_serviceWorker.joinable()) g_serviceWorker.join();
             if (g_serviceActionWorker.joinable()) g_serviceActionWorker.join();
+            if (g_serviceWorker.joinable()) g_serviceWorker.join();
+            if (g_serviceActionWorker.joinable()) g_serviceActionWorker.join();
                 const bool restore = type == L"restore-startup-item" || type == L"restore-scheduled-task";
                 const bool scheduledTask = type == L"disable-scheduled-task" || type == L"restore-scheduled-task";
                 g_startupActionWorker = std::thread([targetWindow, requestId, itemId, restore, scheduledTask]() {
