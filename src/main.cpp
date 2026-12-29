@@ -564,8 +564,11 @@ namespace {
             std::unique_ptr<AppControlScanResult> result(reinterpret_cast<AppControlScanResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
                 const bool success = result->data.find(L"\"complete\":false") == std::wstring::npos;
-                aureon::LogEvent(success ? "info" : "warning", "app_control", "app_control.scan",
-                    success ? "Application Control diagnostic scan completed" : "Application Control diagnostic scan incomplete");
+                const bool hungPolling = result->responseType == L"hung-windows-result";
+                if (!hungPolling || !success) {
+                    aureon::LogEvent(success ? "info" : "warning", "app_control", "app_control.scan",
+                        success ? "Application Control resource diagnostic completed" : "Application Control diagnostic scan incomplete");
+                }
                 const std::wstring response = L"{\"type\":\"" + result->responseType + L"\",\"requestId\":\"" +
                     result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
                 g_webView->PostWebMessageAsJson(response.c_str());
