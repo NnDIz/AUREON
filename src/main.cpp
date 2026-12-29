@@ -333,6 +333,17 @@ namespace {
         return true;
     }
 
+    bool RestoreGlobalHotkeySet(const std::vector<GlobalHotkey>& previous)
+    {
+        for (const auto& entry : g_globalHotkeys) UnregisterHotKey(g_mainWindow, entry.id);
+        if (!RegisterGlobalHotkeySet(previous)) {
+            g_globalHotkeys.clear();
+            return false;
+        }
+        g_globalHotkeys = previous;
+        return true;
+    }
+
     bool ApplyGlobalHotkeys(const std::wstring& json, std::wstring& error)
     {
         std::vector<GlobalHotkey> candidate;
@@ -818,10 +829,10 @@ namespace {
             const bool isHotkeySetting = key == L"hotkeys.custom";
             std::wstring hotkeyError;
             bool hotkeysApplied = false;
-            std::wstring previousHotkeys;
+            std::vector<GlobalHotkey> previousRegisteredHotkeys;
             if (isHotkeySetting) {
                 if (g_databaseReady) {
-                    previousHotkeys = ReadJsonString(Utf8ToWide(aureon::ReadSettingsJson()), L"hotkeys.custom");
+                    previousRegisteredHotkeys = g_globalHotkeys;
                     hotkeysApplied = ApplyGlobalHotkeys(value, hotkeyError);
                 } else {
                     hotkeyError = L"settings_database_unavailable";
@@ -838,9 +849,8 @@ namespace {
                     L"\",\"value\":\"" + EscapeJsonString(value) + L"\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             } else {
-                if (isHotkeySetting && hotkeysApplied && !previousHotkeys.empty()) {
-                    std::wstring rollbackError;
-                    if (!ApplyGlobalHotkeys(previousHotkeys, rollbackError))
+                if (isHotkeySetting && hotkeysApplied) {
+                    if (!RestoreGlobalHotkeySet(previousRegisteredHotkeys))
                         aureon::LogEvent("error", "hotkeys", "hotkeys.rollback_failed", "Previous global shortcut registrations could not be fully restored");
                 }
                 aureon::LogEvent("warning", isHotkeySetting ? "hotkeys" : "settings",
