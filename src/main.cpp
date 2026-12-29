@@ -18,6 +18,7 @@
 #include "task_scheduler_manager.h"
 #include "service_manager.h"
 #include "app_control.h"
+#include "file_manager.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -35,6 +36,8 @@ namespace {
     constexpr UINT WM_APP_SERVICE_SCAN_RESULT = WM_APP + 0x35;
     constexpr UINT WM_APP_SERVICE_ACTION_RESULT = WM_APP + 0x36;
     constexpr UINT WM_APP_APP_CONTROL_SCAN_RESULT = WM_APP + 0x37;
+    constexpr UINT WM_APP_FILE_SCAN_RESULT = WM_APP + 0x38;
+    constexpr UINT WM_APP_FILE_ACTION_RESULT = WM_APP + 0x39;
     struct ProcessScanResult { std::wstring requestId; std::wstring data; };
     struct ProcessActionResult { std::wstring requestId; std::wstring data; };
     struct StartupScanResult { std::wstring requestId; std::wstring data; };
@@ -42,6 +45,8 @@ namespace {
     struct ServiceScanResult { std::wstring requestId; std::wstring data; };
     struct ServiceActionResult { std::wstring requestId; std::wstring data; };
     struct AppControlScanResult { std::wstring requestId; std::wstring responseType; std::wstring data; };
+    struct FileBrowserResult { std::wstring requestId; std::wstring data; };
+    struct FileActionResult { std::wstring requestId; std::wstring data; };
     std::thread g_processWorker;
     std::thread g_actionWorker;
     std::thread g_startupWorker;
@@ -50,6 +55,8 @@ namespace {
     std::thread g_serviceActionWorker;
     std::thread g_hungScanWorker;
     std::thread g_resourceScanWorker;
+    std::thread g_fileScanWorker;
+    std::thread g_fileActionWorker;
     std::atomic<bool> g_shuttingDown{ false };
 
     std::wstring ToFileUrl(const std::filesystem::path& path)
@@ -205,7 +212,7 @@ namespace {
         if (FAILED(args->get_WebMessageAsJson(&raw)) || !raw) return S_OK;
         const std::wstring message(raw);
         CoTaskMemFree(raw);
-        if (message.empty() || message.size() > 1024) return S_OK;
+        if (message.empty() || message.size() > 65536) return S_OK;
 
         const auto type = ReadJsonString(message, L"type");
         if (type == L"ui-ready") {
@@ -223,7 +230,8 @@ namespace {
             type != L"start-service" && type != L"stop-service" &&
             type != L"restart-service" && type != L"set-service-startup" &&
             type != L"restore-service-startup" && type != L"get-hung-windows" &&
-            type != L"find-resource-users" && type != L"close-process") return S_OK;
+            type != L"find-resource-users" && type != L"close-process" &&
+            type != L"get-file-browser" && type != L"delete-file") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -272,6 +280,75 @@ namespace {
             } catch (...) {
                 const std::wstring response = L"{\"type\":\"service-action-result\",\"requestId\":\"" +
                     requestId + L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+            return S_OK;
+        }
+
+        if (type == L"get-file-browser") {
+            const auto requestedPath = ReadJsonString(message, L"path");
+            if (requestedPath.size() > 32760 || requestedPath.find(L'\0') != std::wstring::npos) {
+                const std::wstring response = L"{\"type\":\"file-browser-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":true,\"data\":{\"complete\":false,\"error\":\"invalid_path\",\"entries\":[],\"drives\":[]}}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                if (g_fileScanWorker.joinable()) g_fileScanWorker.join();
+                g_fileScanWorker = std::thread([targetWindow, requestId, requestedPath]() {
+                    auto result = std::make_unique<FileBrowserResult>();
+                    result->requestId = requestId;
+                    try {
+                        result->data = Utf8ToWide(aureon::BuildFileBrowserJson(requestedPath));
+                        if (result->data.empty()) result->data = L"{\"complete\":false,\"error\":\"collection_failed\",\"entries\":[],\"drives\":[]}";
+                    } catch (...) {
+                        result->data = L"{\"complete\":false,\"error\":\"collection_failed\",\"entries\":[],\"drives\":[]}";
+                    }
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_FILE_SCAN_RESULT, 0, reinterpret_cast<LPARAM>(rawResult)))
+                        delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring response = L"{\"type\":\"file-browser-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"could_not_start_scan\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+            return S_OK;
+        }
+
+        if (type == L"delete-file") {
+            const auto requestedPath = ReadJsonString(message, L"path");
+            if (requestedPath.empty() || requestedPath.size() > 32760 ||
+                requestedPath.find(L'\0') != std::wstring::npos || !ReadJsonBoolean(message, L"confirmed")) {
+                const std::wstring response = L"{\"type\":\"file-delete-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"invalid_action_request\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                if (g_fileActionWorker.joinable()) g_fileActionWorker.join();
+                g_fileActionWorker = std::thread([targetWindow, requestId, requestedPath]() {
+                    auto result = std::make_unique<FileActionResult>();
+                    result->requestId = requestId;
+                    try {
+                        result->data = Utf8ToWide(aureon::DeleteFileToRecycleBinJson(requestedPath));
+                        if (result->data.empty()) result->data = L"{\"status\":\"operation_failed\",\"win32Error\":0}";
+                    } catch (...) {
+                        result->data = L"{\"status\":\"operation_failed\",\"win32Error\":0}";
+                    }
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_FILE_ACTION_RESULT, 0, reinterpret_cast<LPARAM>(rawResult)))
+                        delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring response = L"{\"type\":\"file-delete-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }
             return S_OK;
@@ -575,6 +652,28 @@ namespace {
             }
             return 0;
         }
+        case WM_APP_FILE_SCAN_RESULT: {
+            std::unique_ptr<FileBrowserResult> result(reinterpret_cast<FileBrowserResult*>(lParam));
+            if (result && g_webView && !g_shuttingDown.load()) {
+                const std::wstring response = L"{\"type\":\"file-browser-result\",\"requestId\":\"" +
+                    result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
+                g_webView->PostWebMessageAsJson(response.c_str());
+            }
+            return 0;
+        }
+        case WM_APP_FILE_ACTION_RESULT: {
+            std::unique_ptr<FileActionResult> result(reinterpret_cast<FileActionResult*>(lParam));
+            if (result && g_webView && !g_shuttingDown.load()) {
+                const auto status = ReadJsonString(result->data, L"status");
+                const bool success = status == L"deleted_to_recycle_bin";
+                aureon::LogEvent(success ? "info" : "warning", "files", "file.delete.result",
+                    success ? "File moved to Recycle Bin" : "File deletion failed; lock diagnostics were requested");
+                const std::wstring response = L"{\"type\":\"file-delete-result\",\"requestId\":\"" +
+                    result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
+                g_webView->PostWebMessageAsJson(response.c_str());
+            }
+            return 0;
+        }
         case WM_APP_STARTUP_ACTION_RESULT: {
             std::unique_ptr<StartupActionResult> result(reinterpret_cast<StartupActionResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
@@ -645,9 +744,11 @@ namespace {
             if (g_serviceActionWorker.joinable()) g_serviceActionWorker.join();
             if (g_hungScanWorker.joinable()) g_hungScanWorker.join();
             if (g_resourceScanWorker.joinable()) g_resourceScanWorker.join();
+            if (g_fileScanWorker.joinable()) g_fileScanWorker.join();
+            if (g_fileActionWorker.joinable()) g_fileActionWorker.join();
             {
                 MSG pending{};
-                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_APP_CONTROL_SCAN_RESULT, PM_REMOVE)) {
+                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_FILE_ACTION_RESULT, PM_REMOVE)) {
                     if (pending.message == WM_APP_PROCESS_RESULT)
                         delete reinterpret_cast<ProcessScanResult*>(pending.lParam);
                     else if (pending.message == WM_APP_ACTION_RESULT)
@@ -662,6 +763,10 @@ namespace {
                         delete reinterpret_cast<ServiceActionResult*>(pending.lParam);
                     else if (pending.message == WM_APP_APP_CONTROL_SCAN_RESULT)
                         delete reinterpret_cast<AppControlScanResult*>(pending.lParam);
+                    else if (pending.message == WM_APP_FILE_SCAN_RESULT)
+                        delete reinterpret_cast<FileBrowserResult*>(pending.lParam);
+                    else if (pending.message == WM_APP_FILE_ACTION_RESULT)
+                        delete reinterpret_cast<FileActionResult*>(pending.lParam);
                 }
             }
             aureon::LogEvent("info", "application", "application.closed", "AUREON window closed");
