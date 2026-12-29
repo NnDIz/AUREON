@@ -244,13 +244,26 @@ namespace {
             }
             return 0;
         }
+        case WM_APP_ACTION_RESULT: {
+            std::unique_ptr<ProcessActionResult> result(reinterpret_cast<ProcessActionResult*>(lParam));
+            if (result && g_webView && !g_shuttingDown.load()) {
+                const std::wstring response = L"{\"type\":\"process-action-result\",\"requestId\":\"" +
+                    result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
+                g_webView->PostWebMessageAsJson(response.c_str());
+            }
+            return 0;
+        }
         case WM_DESTROY:
             g_shuttingDown.store(true);
             if (g_processWorker.joinable()) g_processWorker.join();
+            if (g_actionWorker.joinable()) g_actionWorker.join();
             {
                 MSG pending{};
-                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_PROCESS_RESULT, PM_REMOVE)) {
-                    delete reinterpret_cast<ProcessScanResult*>(pending.lParam);
+                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_ACTION_RESULT, PM_REMOVE)) {
+                    if (pending.message == WM_APP_PROCESS_RESULT)
+                        delete reinterpret_cast<ProcessScanResult*>(pending.lParam);
+                    else if (pending.message == WM_APP_ACTION_RESULT)
+                        delete reinterpret_cast<ProcessActionResult*>(pending.lParam);
                 }
             }
             aureon::LogEvent("info", "application", "application.closed", "AUREON window closed");
