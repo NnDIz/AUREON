@@ -158,6 +158,7 @@
   const search = document.getElementById("nav-search");
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
+  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null };
   let toastTimer;
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
@@ -1531,6 +1532,100 @@
       '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасные границы</strong><p>Доступны блокировка, сон, гибернация, выключение и перезагрузка, а также переключение между установленными схемами питания. Выключение и перезагрузка передаются Windows без принудительного закрытия приложений. Таймеры сна, яркость, настройки батареи, напряжение процессора и разгон пока не меняются. Изменения применяются средствами Windows и могут зависеть от производителя устройства и системных политик.</p></div></section>';
   }
 
+
+  function requestVault(action, extra = {}) {
+    if (!window.chrome?.webview || !bridgeState.connected) {
+      vaultState.error = "Нативный системный мост AUREON не подключён.";
+      renderVault();
+      return;
+    }
+    const requestId = (window.crypto?.randomUUID) ? crypto.randomUUID() : "vault-" + Date.now();
+    vaultState.requestId = requestId;
+    vaultState.loading = true;
+    vaultState.error = null;
+    renderVault();
+    window.chrome.webview.postMessage({ type: "vault-" + action, requestId, ...extra });
+  }
+
+  function vaultErrorText(code) {
+    const errors = {
+      storage_unavailable: "Не удалось открыть отдельную базу Vault.",
+      already_initialized: "Хранилище уже создано.",
+      random_generation_failed: "Windows не смогла создать криптографический ключ.",
+      key_protection_failed: "Не удалось защитить ключ средствами Windows.",
+      not_initialized: "Сначала создайте хранилище.",
+      account_protection_failed: "Windows не смогла разблокировать ключ этой учётной записью.",
+      locked: "Сначала разблокируйте хранилище.",
+      invalid_payload: "Данные записи слишком велики или некорректны.",
+      encryption_failed: "Не удалось зашифровать запись.",
+      authentication_failed: "Проверка подлинности записи не пройдена. Данные не показаны.",
+      corrupt_record: "Запись повреждена.",
+      confirmation_required: "Для удаления требуется отдельное подтверждение."
+    };
+    return errors[code] || ("Операция не выполнена: " + (code || "неизвестная ошибка"));
+  }
+
+  function renderVault() {
+    const s = vaultState.status;
+    const unavailable = !bridgeState.connected;
+    const initialized = Boolean(s?.initialized);
+    const unlocked = Boolean(s?.unlocked);
+    const header = '<section class="workspace-intro"><div class="workspace-icon">▣</div><div class="workspace-copy"><div class="eyebrow">ЛОКАЛЬНОЕ ХРАНИЛИЩЕ / SECURITY</div><h2>AUREON Vault</h2><p>Учётные данные хранятся в отдельной зашифрованной базе на этом компьютере. Секреты не записываются в настройки или журналы AUREON.</p></div><span class="workspace-status">' +
+      (unavailable ? "Мост недоступен" : (unlocked ? "Разблокировано" : (initialized ? "Заблокировано" : "Не настроено"))) + '</span></section>';
+    if (unavailable) {
+      content.innerHTML = header + '<section class="vault-panel"><h3>Нужен нативный компонент Windows</h3><p>Открой AUREON как настольное приложение. В браузерном режиме доступ к системному хранилищу закрыт.</p></section>';
+      return;
+    }
+    if (vaultState.loading && !s) {
+      content.innerHTML = header + '<section class="vault-panel"><p>Проверка защищённого хранилища…</p></section>';
+      return;
+    }
+    if (!s || s.ok === false) {
+      content.innerHTML = header + '<section class="vault-panel"><h3>Состояние Vault неизвестно</h3><p>' + esc(vaultState.error || "Не удалось проверить хранилище.") + '</p><button class="vault-primary" id="vault-refresh">Повторить проверку</button></section>';
+      return;
+    }
+    if (!initialized) {
+      content.innerHTML = header +
+        '<section class="vault-panel vault-setup"><div class="vault-mark">◇</div><div><div class="eyebrow">ПЕРВИЧНАЯ НАСТРОЙКА</div><h3>Создай локальное хранилище</h3><p>Будет сгенерирован случайный ключ AES-256. Windows защитит его с помощью DPAPI в рамках текущей учётной записи. Файл базы будет находиться в профиле пользователя.</p><p class="vault-warning">Важно: это пока не Windows Hello. Биометрическая проверка и дополнительное подтверждение ещё не подключены. Доступ защищён учётной записью Windows.</p><button class="vault-primary" id="vault-initialize" ' + (vaultState.loading ? "disabled" : "") + '>Создать защищённое хранилище</button></div></section>';
+      return;
+    }
+    if (!unlocked) {
+      content.innerHTML = header +
+        '<section class="vault-panel vault-setup"><div class="vault-mark">◈</div><div><div class="eyebrow">ХРАНИЛИЩЕ ЗАБЛОКИРОВАНО</div><h3>Разблокировка через Windows</h3><p>Ключ зашифрован DPAPI и доступен только в текущем профиле Windows. После разблокировки записи будут расшифровываться только по запросу приложения.</p><p class="vault-warning">Windows Hello пока не подключён. Не считай этот этап биометрической защитой.</p><button class="vault-primary" id="vault-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Разблокировать</button></div></section>';
+      return;
+    }
+    const entries = vaultState.entries.map(entry => {
+      const p = entry.payload || {};
+      const title = p.title || "Без названия";
+      const username = p.username || "";
+      const visible = vaultState.revealId === entry.id;
+      return '<article class="vault-entry"><div class="vault-entry-main"><span class="vault-entry-icon">▤</span><div><strong>' + esc(title) + '</strong><small>' + esc(username || p.url || "Личная запись") + '</small></div></div><div class="vault-entry-actions"><button data-vault-reveal="' + esc(entry.id) + '" title="Показать или скрыть пароль">' + (visible ? "Скрыть" : "Показать") + '</button><button data-vault-copy="' + esc(entry.id) + '" title="Копировать пароль">Копировать</button><button class="vault-danger" data-vault-delete="' + esc(entry.id) + '" title="Удалить запись">Удалить</button></div>' +
+        (visible ? '<div class="vault-secret"><span>' + esc(p.password || "") + '</span><small>' + esc(p.url || "") + '</small></div>' : '') + '</article>';
+    }).join("");
+    content.innerHTML = header +
+      '<section class="vault-toolbar"><div><div class="eyebrow">ЗАЩИЩЁННЫЕ ЗАПИСИ</div><h3>' + vaultState.entries.length + ' записей</h3></div><button class="vault-lock" id="vault-lock">Заблокировать</button></section>' +
+      '<section class="vault-panel"><div class="vault-entry-list">' + (entries || '<div class="vault-empty">Пока нет записей. Добавь первый логин или защищённую заметку.</div>') + '</div></section>' +
+      '<section class="vault-panel"><div class="eyebrow">НОВАЯ ЗАПИСЬ</div><h3>Добавить учётные данные</h3><div class="vault-form-grid">' +
+      '<label>Название<input id="vault-title" maxlength="120" placeholder="Например, Почта"></label>' +
+      '<label>Сайт<input id="vault-url" maxlength="500" placeholder="https://example.com"></label>' +
+      '<label>Логин<input id="vault-username" maxlength="500" autocomplete="off"></label>' +
+      '<label>Пароль<div class="vault-password-row"><input id="vault-password" maxlength="2048" type="password" autocomplete="new-password"><button type="button" id="vault-generate">Сгенерировать</button></div></label>' +
+      '<label class="vault-full">Заметка<textarea id="vault-note" maxlength="8000" rows="3" placeholder="Дополнительная информация"></textarea></label>' +
+      '</div><div class="vault-form-footer"><span>Все поля записи шифруются целиком.</span><button class="vault-primary" id="vault-save" ' + (vaultState.loading ? "disabled" : "") + '>Сохранить запись</button></div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Текущий уровень защиты</strong><p>AES-256-GCM + DPAPI (текущая учётная запись Windows). Windows Hello, мастер-пароль с Argon2id, восстановление и браузерное расширение пока не реализованы. Не используй этот ранний модуль как единственное хранилище критически важных секретов.</p></div></section>';
+  }
+
+  function refreshVaultStatus() { requestVault("status"); }
+  function generateVaultPassword() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*()-_=+";
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    let result = "";
+    for (const byte of bytes) result += alphabet[byte % alphabet.length];
+    const field = document.getElementById("vault-password");
+    if (field) { field.value = result; field.type = "text"; field.focus(); }
+  }
+
   function renderWorkspace(name) {
     const meta = descriptions[name] || ["Рабочее пространство AUREON", "Раздел будет развиваться как независимый модуль единого центра управления.", ["Обзор","Инструменты","Настройки","История"]];
     const status = statusByWorkspace[name] || "Планируется";
@@ -1576,6 +1671,7 @@
     else if (name === "Горячие клавиши") renderHotkeysManager();
     else if (name === "Персонализация") { renderPersonalization(); requestWallpaper(); }
     else if (name === "Питание") { renderPowerManager(); requestPowerPlans(); requestBatteryStatus(); }
+    else if (name === "AUREON Vault") { renderVault(); refreshVaultStatus(); }
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
