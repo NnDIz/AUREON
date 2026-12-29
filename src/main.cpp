@@ -204,7 +204,7 @@ namespace {
             const auto startupType = ReadJsonString(message, L"startupType");
             if (!ValidServiceToken(serviceId) || !ReadJsonBoolean(message, L"confirmed") ||
                 (type == L"set-service-startup" &&
-                 startupType != L"automatic" && startupType != L"manual" && startupType != L"disabled")) {
+                 startupType != L"automatic" && startupType != L"automatic-delayed" && startupType != L"manual" && startupType != L"disabled")) {
                 const std::wstring response = L"{\"type\":\"service-action-result\",\"requestId\":\"" +
                     requestId + L"\",\"ok\":false,\"error\":\"invalid_action_request\"}";
                 sender->PostWebMessageAsJson(response.c_str());
