@@ -1670,6 +1670,16 @@
 
   function selectWorkspace(name) {
     if (!allItems.some(item => item[0] === name)) return;
+    if (activeWorkspace === "AUREON Vault" && name !== "AUREON Vault" && vaultState.status?.unlocked && window.chrome?.webview) {
+      clearTimeout(vaultIdleTimer);
+      vaultState.entries = [];
+      vaultState.revealId = null;
+      vaultState.pendingEntryAction = null;
+      const lockRequestId = (window.crypto?.randomUUID) ? crypto.randomUUID() : "vault-lock-" + Date.now();
+      vaultState.requestId = lockRequestId;
+      window.chrome.webview.postMessage({ type: "vault-lock", requestId: lockRequestId });
+      vaultState.status.unlocked = false;
+    }
     activeWorkspace = name;
     pageTitle.textContent = name;
     breadcrumb.textContent = name === "Главная" ? "ОБЗОР" : name.toLocaleUpperCase("ru");
