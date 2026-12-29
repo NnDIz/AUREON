@@ -1867,7 +1867,6 @@
       copyVaultSecret(password)
         .then(() => { entry.payload = null; vaultState.revealId = null; renderVault(); toast("Пароль скопирован. AUREON попробует очистить буфер через 30 секунд, если он не изменится."); })
         .catch(() => toast("Не удалось скопировать пароль. Проверь разрешения буфера обмена."));
-      else toast("Буфер обмена недоступен в этом режиме.");
       return;
     }
     const removeVault = event.target.closest("[data-vault-delete]");
