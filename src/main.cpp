@@ -2,6 +2,7 @@
 #define _UNICODE
 
 #include <windows.h>
+#include <commdlg.h>
 #include <wrl.h>
 #include <WebView2.h>
 #include <filesystem>
@@ -13,6 +14,10 @@
 #include <cwchar>
 #include <vector>
 #include <algorithm>
+#include <winrt/base.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Security.Credentials.UI.h>
+#include <userconsentverifierinterop.h>
 #include "system_info.h"
 #include "database.h"
 #include "process_monitor.h"
@@ -23,6 +28,7 @@
 #include "file_manager.h"
 #include "personalization_manager.h"
 #include "power_manager.h"
+#include "vault.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -42,6 +48,8 @@ namespace {
     constexpr UINT WM_APP_APP_CONTROL_SCAN_RESULT = WM_APP + 0x37;
     constexpr UINT WM_APP_FILE_SCAN_RESULT = WM_APP + 0x38;
     constexpr UINT WM_APP_FILE_ACTION_RESULT = WM_APP + 0x39;
+    constexpr UINT WM_APP_VAULT_HELLO_RESULT = WM_APP + 0x3A;
+    struct VaultHelloResult { std::wstring requestId; std::wstring status; bool verified = false; };
     struct ProcessScanResult { std::wstring requestId; std::wstring data; };
     struct ProcessActionResult { std::wstring requestId; std::wstring data; };
     struct StartupScanResult { std::wstring requestId; std::wstring data; };
@@ -61,6 +69,9 @@ namespace {
     std::thread g_resourceScanWorker;
     std::thread g_fileScanWorker;
     std::thread g_fileActionWorker;
+    std::thread g_vaultHelloWorker;
+    std::atomic<bool> g_vaultHelloInFlight{ false };
+    std::atomic<ULONGLONG> g_vaultHelloVerifiedUntil{ 0 };
     std::atomic<bool> g_shuttingDown{ false };
     struct GlobalHotkey { int id = 0; UINT modifiers = 0; UINT virtualKey = 0; std::wstring combo; std::wstring action; };
     std::vector<GlobalHotkey> g_globalHotkeys;
@@ -410,7 +421,8 @@ namespace {
 
         LPWSTR raw = nullptr;
         if (FAILED(args->get_WebMessageAsJson(&raw)) || !raw) return S_OK;
-        const std::wstring message(raw);
+        std::wstring message(raw);
+        SecureZeroMemory(raw, wcslen(raw) * sizeof(wchar_t));
         CoTaskMemFree(raw);
         if (message.empty() || message.size() > 65536) return S_OK;
 
@@ -442,11 +454,138 @@ namespace {
             type != L"get-file-browser" && type != L"delete-file" &&
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
             type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
-            type != L"get-battery-status") return S_OK;
+            type != L"get-battery-status" &&
+            type != L"vault-status" && type != L"vault-initialize" &&
+            type != L"vault-unlock" && type != L"vault-hello" &&
+            type != L"vault-confirm-unlock" && type != L"vault-lock" &&
+            type != L"vault-list" && type != L"vault-get" &&
+            type != L"vault-save" && type != L"vault-delete" &&
+            type != L"vault-recovery-create" && type != L"vault-recovery-unlock" &&
+            type != L"vault-recovery-rotate" && type != L"vault-backup-export" && type != L"vault-backup-restore" && type != L"vault-backup-verify") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
             SendError(requestId, L"Invalid request identifier");
+            return S_OK;
+        }
+
+        if (type == L"vault-hello") {
+            if (g_vaultHelloInFlight.exchange(true)) {
+                const std::wstring response = L"{\"type\":\"vault-hello-result\",\"requestId\":\"" + requestId + L"\",\"ok\":false,\"status\":\"verification_busy\"}";
+                sender->PostWebMessageAsJson(response.c_str()); return S_OK;
+            }
+            g_vaultHelloVerifiedUntil.store(0);
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) { g_vaultHelloInFlight.store(false); return S_OK; }
+            try {
+                if (g_vaultHelloWorker.joinable()) g_vaultHelloWorker.join();
+                g_vaultHelloWorker = std::thread([targetWindow, requestId]() {
+                    auto result = std::make_unique<VaultHelloResult>(); result->requestId = requestId;
+                    try {
+                        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+                        using namespace winrt::Windows::Security::Credentials::UI;
+                        const auto availability = UserConsentVerifier::CheckAvailabilityAsync().get();
+                        if (availability != UserConsentVerifierAvailability::Available) {
+                            switch (availability) {
+                            case UserConsentVerifierAvailability::DeviceNotPresent: result->status = L"hello_device_missing"; break;
+                            case UserConsentVerifierAvailability::NotConfiguredForUser: result->status = L"hello_not_configured"; break;
+                            case UserConsentVerifierAvailability::DisabledByPolicy: result->status = L"hello_disabled_by_policy"; break;
+                            default: result->status = L"hello_unavailable"; break;
+                            }
+                        } else {
+                            auto factory = winrt::get_activation_factory<UserConsentVerifier, IUserConsentVerifierInterop>();
+                            const winrt::hstring prompt(L"Подтвердите вход в AUREON Vault");
+                            auto operation = winrt::capture<winrt::Windows::Foundation::IAsyncOperation<UserConsentVerificationResult>>(
+                                factory, &IUserConsentVerifierInterop::RequestVerificationForWindowAsync,
+                                targetWindow, reinterpret_cast<HSTRING>(winrt::get_abi(prompt)));
+                            const auto consent = operation.get();
+                            if (consent == UserConsentVerificationResult::Verified) { result->verified = true; result->status = L"verified"; }
+                            else if (consent == UserConsentVerificationResult::Canceled) result->status = L"cancelled";
+                            else if (consent == UserConsentVerificationResult::RetriesExhausted) result->status = L"retries_exhausted";
+                            else if (consent == UserConsentVerificationResult::DeviceBusy) result->status = L"hello_device_busy";
+                            else if (consent == UserConsentVerificationResult::DeviceNotPresent) result->status = L"hello_device_missing";
+                            else if (consent == UserConsentVerificationResult::NotConfiguredForUser) result->status = L"hello_not_configured";
+                            else if (consent == UserConsentVerificationResult::DisabledByPolicy) result->status = L"hello_disabled_by_policy";
+                            else result->status = L"verification_failed";
+                        }
+                        winrt::uninit_apartment();
+                    } catch (const winrt::hresult_error&) { result->status = L"hello_api_error"; }
+                    catch (...) { result->status = L"verification_failed"; }
+                    g_vaultHelloInFlight.store(false);
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_VAULT_HELLO_RESULT, 0, reinterpret_cast<LPARAM>(rawResult))) delete rawResult;
+                });
+            } catch (...) {
+                g_vaultHelloInFlight.store(false);
+                const std::wstring response = L"{\"type\":\"vault-hello-result\",\"requestId\":\"" + requestId + L"\",\"ok\":false,\"status\":\"could_not_start_verification\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+            return S_OK;
+        }
+        if (type.rfind(L"vault-", 0) == 0) {
+            std::wstring data;
+            if (type == L"vault-status") data = aureon::vault::StatusJson();
+            else if (type == L"vault-initialize") {
+                data = aureon::vault::Initialize();
+                if (data.find(L"\"ok\":true") != std::wstring::npos) {
+                    aureon::vault::Lock(); data = L"{\"ok\":true,\"initialized\":true,\"unlocked\":false}";
+                }
+            }
+            else if (type == L"vault-unlock") data = L"{\"ok\":false,\"error\":\"hello_required\"}";
+            else if (type == L"vault-recovery-create") data = aureon::vault::CreateRecoveryCode();
+            else if (type == L"vault-recovery-rotate") {
+                if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
+                else data = aureon::vault::RotateRecoveryCode();
+            }
+            else if (type == L"vault-backup-export" || type == L"vault-backup-restore" || type == L"vault-backup-verify") {
+                auto recoveryCode = ReadJsonString(message, L"recoveryCode");
+                if (type != L"vault-backup-verify" && !ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
+                else {
+                    wchar_t selectedPath[32768]{};
+                    static const wchar_t filter[] = L"AUREON Vault backup (*.auvault)\0*.auvault\0All files (*.*)\0*.*\0\0";
+                    OPENFILENAMEW dialog{}; dialog.lStructSize = sizeof(dialog); dialog.hwndOwner = g_mainWindow;
+                    dialog.lpstrFilter = filter; dialog.lpstrFile = selectedPath; dialog.nMaxFile = static_cast<DWORD>(_countof(selectedPath));
+                    dialog.lpstrDefExt = L"auvault"; dialog.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+                    const BOOL chosen = type == L"vault-backup-export"
+                        ? GetSaveFileNameW(&dialog)
+                        : (dialog.Flags |= OFN_FILEMUSTEXIST, GetOpenFileNameW(&dialog));
+                    if (!chosen) data = L"{\"ok\":false,\"error\":\"dialog_cancelled\"}";
+                    else if (type == L"vault-backup-export") data = aureon::vault::CreateBackup(selectedPath, recoveryCode);
+                    else if (type == L"vault-backup-restore") data = aureon::vault::RestoreBackup(selectedPath, recoveryCode);
+                    else data = aureon::vault::ValidateBackup(selectedPath, recoveryCode);
+                }
+                if (!recoveryCode.empty()) SecureZeroMemory(recoveryCode.data(), recoveryCode.size() * sizeof(wchar_t));
+            }
+            else if (type == L"vault-recovery-unlock") {
+                auto recoveryCode = ReadJsonString(message, L"recoveryCode");
+                data = aureon::vault::Recover(recoveryCode);
+                if (!recoveryCode.empty()) SecureZeroMemory(recoveryCode.data(), recoveryCode.size() * sizeof(wchar_t));
+            }
+            else if (type == L"vault-confirm-unlock") {
+                const ULONGLONG until = g_vaultHelloVerifiedUntil.exchange(0);
+                if (!until || GetTickCount64() > until) data = L"{\"ok\":false,\"error\":\"hello_confirmation_expired\"}";
+                else data = aureon::vault::Unlock();
+            }
+            else if (type == L"vault-lock") {
+                g_vaultHelloVerifiedUntil.store(0); aureon::vault::Lock();
+                data = L"{\"ok\":true,\"locked\":true}";
+            } else if (type == L"vault-list") data = aureon::vault::ListJson();
+            else if (type == L"vault-get") data = aureon::vault::GetJson(ReadJsonString(message, L"id"));
+            else if (type == L"vault-save") {
+                auto payload = ReadJsonString(message, L"payload");
+                data = aureon::vault::Save(ReadJsonString(message, L"id"), payload);
+                if (!payload.empty()) SecureZeroMemory(payload.data(), payload.size() * sizeof(wchar_t));
+            } else if (type == L"vault-delete") {
+                if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
+                else data = aureon::vault::Remove(ReadJsonString(message, L"id"));
+            }
+            std::wstring response = L"{\"type\":\"vault-result\",\"requestId\":\"" +
+                requestId + L"\",\"action\":\"" + type + L"\",\"data\":" + data + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
+            if (!data.empty()) SecureZeroMemory(data.data(), data.size() * sizeof(wchar_t));
+            if (!response.empty()) SecureZeroMemory(response.data(), response.size() * sizeof(wchar_t));
+            if (!message.empty()) SecureZeroMemory(message.data(), message.size() * sizeof(wchar_t));
             return S_OK;
         }
 
@@ -1034,6 +1173,17 @@ namespace {
             }
             return 0;
         }
+        case WM_APP_VAULT_HELLO_RESULT: {
+            std::unique_ptr<VaultHelloResult> result(reinterpret_cast<VaultHelloResult*>(lParam));
+            if (result && g_webView && !g_shuttingDown.load()) {
+                if (result->verified) g_vaultHelloVerifiedUntil.store(GetTickCount64() + 45000);
+                const std::wstring response = L"{\"type\":\"vault-hello-result\",\"requestId\":\"" + result->requestId +
+                    L"\",\"ok\":" + (result->verified ? L"true" : L"false") + L",\"verified\":" +
+                    (result->verified ? L"true" : L"false") + L",\"status\":\"" + result->status + L"\"}";
+                g_webView->PostWebMessageAsJson(response.c_str());
+            }
+            return 0;
+        }
         case WM_APP_FILE_ACTION_RESULT: {
             std::unique_ptr<FileActionResult> result(reinterpret_cast<FileActionResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
@@ -1121,9 +1271,10 @@ namespace {
             if (g_resourceScanWorker.joinable()) g_resourceScanWorker.join();
             if (g_fileScanWorker.joinable()) g_fileScanWorker.join();
             if (g_fileActionWorker.joinable()) g_fileActionWorker.join();
+            if (g_vaultHelloWorker.joinable()) g_vaultHelloWorker.join();
             {
                 MSG pending{};
-                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_FILE_ACTION_RESULT, PM_REMOVE)) {
+                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_VAULT_HELLO_RESULT, PM_REMOVE)) {
                     if (pending.message == WM_APP_PROCESS_RESULT)
                         delete reinterpret_cast<ProcessScanResult*>(pending.lParam);
                     else if (pending.message == WM_APP_ACTION_RESULT)
@@ -1142,11 +1293,14 @@ namespace {
                         delete reinterpret_cast<FileBrowserResult*>(pending.lParam);
                     else if (pending.message == WM_APP_FILE_ACTION_RESULT)
                         delete reinterpret_cast<FileActionResult*>(pending.lParam);
+                    else if (pending.message == WM_APP_VAULT_HELLO_RESULT)
+                        delete reinterpret_cast<VaultHelloResult*>(pending.lParam);
                 }
             }
             aureon::LogEvent("info", "application", "application.closed", "AUREON window closed");
             g_webView.Reset();
             g_controller.Reset();
+            aureon::vault::Shutdown();
             aureon::CloseDatabase();
             PostQuitMessage(0);
             return 0;

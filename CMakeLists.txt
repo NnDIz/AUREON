@@ -55,6 +55,8 @@ endif()
 add_library(sqlite3 STATIC "${SQLITE3_AMALGAMATION_DIR}/sqlite3.c")
 target_include_directories(sqlite3 PUBLIC "${SQLITE3_AMALGAMATION_DIR}")
 target_compile_definitions(sqlite3 PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_OMIT_LOAD_EXTENSION=1 SQLITE_DQS=0)
+target_compile_definitions(sqlite3 PRIVATE SQLITE_ENABLE_DESERIALIZE=1)
+target_compile_definitions(sqlite3 INTERFACE SQLITE_ENABLE_DESERIALIZE=1)
 
 add_executable(aureon WIN32
     src/main.cpp
@@ -68,6 +70,7 @@ add_executable(aureon WIN32
     src/file_manager.cpp
     src/personalization_manager.cpp
     src/power_manager.cpp
+    src/vault.cpp
 )
 target_include_directories(aureon PRIVATE "${WEBVIEW2_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(aureon PRIVATE
@@ -77,6 +80,8 @@ target_link_libraries(aureon PRIVATE
     oleaut32
     taskschd
     bcrypt
+    crypt32
+    windowsapp
     user32
     advapi32
     psapi
@@ -93,3 +98,16 @@ add_custom_command(TARGET aureon POST_BUILD
         "$<TARGET_FILE_DIR:aureon>/ui"
     COMMENT "Copying AUREON web interface"
 )
+
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(aureon_vault_tests
+        tests/vault_tests.cpp
+        src/vault.cpp
+    )
+    target_include_directories(aureon_vault_tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${SQLITE3_AMALGAMATION_DIR}")
+    target_compile_definitions(aureon_vault_tests PRIVATE AUREON_VAULT_TESTING=1)
+    target_link_libraries(aureon_vault_tests PRIVATE sqlite3 bcrypt crypt32 ole32 shell32 uuid)
+    add_test(NAME aureon_vault_tests COMMAND aureon_vault_tests)
+endif()

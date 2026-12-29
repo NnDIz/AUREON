@@ -144,7 +144,7 @@
     "Персонализация": "Подключено · Windows",
     "Питание": "Подключено · Windows",
     "Питание": "Подключено · Windows",
-    "AUREON Vault": "Спецификация",
+    "AUREON Vault": "Ранний модуль · AES-GCM + DPAPI + Hello",
     "Конвертер": "Спецификация",
     "Службы Windows": "Подключено · Windows",
     "Файловый менеджер": "Подключено · Windows",
@@ -158,6 +158,7 @@
   const search = document.getElementById("nav-search");
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
+  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null, pendingEntryAction: null, helloVerified: false, recoveryCode: null, editingId: null, editPayload: null };
   let toastTimer;
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
@@ -1531,6 +1532,197 @@
       '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасные границы</strong><p>Доступны блокировка, сон, гибернация, выключение и перезагрузка, а также переключение между установленными схемами питания. Выключение и перезагрузка передаются Windows без принудительного закрытия приложений. Таймеры сна, яркость, настройки батареи, напряжение процессора и разгон пока не меняются. Изменения применяются средствами Windows и могут зависеть от производителя устройства и системных политик.</p></div></section>';
   }
 
+
+  function requestVault(action, extra = {}) {
+    if (!window.chrome?.webview || !bridgeState.connected) {
+      vaultState.error = "Нативный системный мост AUREON не подключён.";
+      renderVault();
+      return;
+    }
+    const requestId = (window.crypto?.randomUUID) ? crypto.randomUUID() : "vault-" + Date.now();
+    vaultState.requestId = requestId;
+    vaultState.loading = true;
+    vaultState.error = null;
+    renderVault();
+    window.chrome.webview.postMessage({ type: "vault-" + action, requestId, ...extra });
+  }
+
+  function vaultErrorText(code) {
+    const errors = {
+      storage_unavailable: "Не удалось открыть отдельную базу Vault.",
+      already_initialized: "Хранилище уже создано.",
+      random_generation_failed: "Windows не смогла создать криптографический ключ.",
+      key_protection_failed: "Не удалось защитить ключ средствами Windows.",
+      not_initialized: "Сначала создайте хранилище.",
+      account_protection_failed: "Windows не смогла разблокировать ключ этой учётной записью.",
+      hello_required: "Сначала пройди проверку Windows Hello.",
+      hello_confirmation_expired: "Время подтверждения истекло. Пройди Windows Hello ещё раз.",
+      locked: "Сначала разблокируйте хранилище.",
+      invalid_payload: "Данные записи слишком велики или некорректны.",
+      encryption_failed: "Не удалось зашифровать запись.",
+      authentication_failed: "Проверка подлинности записи не пройдена. Данные не показаны.",
+      corrupt_record: "Запись повреждена.",
+      confirmation_required: "Для удаления требуется отдельное подтверждение.",
+      recovery_already_configured: "Recovery-код уже настроен. Старый код нельзя показать повторно.",
+      recovery_setup_failed: "Не удалось создать криптографическую обёртку recovery-ключа.",
+      recovery_storage_failed: "Не удалось сохранить recovery-обёртку в базе.",
+      recovery_not_configured: "Для этого Vault ещё не создан recovery-код.",
+      invalid_recovery_code: "Введи recovery-код из 64 шестнадцатеричных символов.",
+      unsupported_recovery_format: "Формат recovery-обёртки не поддерживается.",
+      recovery_authentication_failed: "Recovery-код неверен или данные восстановления повреждены.",
+      recovery_rewrap_failed: "Не удалось защитить восстановленный ключ текущей учётной записью Windows.",
+      recovery_code_invalid: "Recovery-код неверен или не соответствует текущему Vault.",
+      recovery_rotation_failed: "Не удалось подготовить новый recovery-код.",
+      backup_source_invalid: "Не удалось прочитать базу Vault для резервирования.",
+      backup_snapshot_failed: "Не удалось получить согласованный снимок базы Vault. Повтори попытку позже.",
+      backup_source_corrupt: "В исходной базе обнаружена повреждённая или не прошедшая проверку запись. Резервная копия не создана.",
+      backup_key_derivation_failed: "Не удалось подготовить ключ резервной копии.",
+      backup_encryption_failed: "Не удалось зашифровать резервную копию.",
+      backup_write_failed: "Не удалось создать файл. Выбери новое имя: существующие backup-файлы не перезаписываются.",
+      backup_file_invalid: "Файл резервной копии отсутствует, пуст или превышает допустимый размер.",
+      backup_format_unsupported: "Версия или формат резервной копии не поддерживается.",
+      backup_length_invalid: "Размеры данных в резервной копии некорректны.",
+      backup_authentication_failed: "Неверный recovery-код или резервная копия повреждена.",
+      backup_stage_failed: "Не удалось подготовить восстановление.",
+      backup_validation_failed: "База внутри backup не прошла проверку целостности или recovery-проверку.",
+      backup_database_size_invalid: "Размер или заголовок базы внутри резервной копии некорректен.",
+      backup_database_open_failed: "Не удалось открыть базу внутри резервной копии.",
+      backup_database_deserialize_failed: "Не удалось прочитать структуру базы резервной копии.",
+      backup_database_integrity_failed: "База внутри резервной копии повреждена.",
+      backup_database_schema_invalid: "Структура базы резервной копии не соответствует AUREON Vault.",
+      backup_recovery_wrapper_invalid: "В резервной копии отсутствуют корректные данные восстановления.",
+      backup_recovery_authentication_failed: "Recovery-код не подходит к данным восстановления внутри копии.",
+      backup_record_authentication_failed: "Одна или несколько зашифрованных записей не прошли проверку подлинности.",
+      backup_verify_success: "Резервная копия проверена: формат, целостность базы и зашифрованные записи корректны.",
+      backup_verify_failed: "Проверка резервной копии не пройдена.",
+      backup_replace_failed: "Не удалось безопасно заменить текущую базу. Прежняя база повторно открыта.",
+      backup_replace_failed_reopen_failed: "Замена не удалась, и прежнюю базу не удалось открыть автоматически. Файл восстановления сохранён рядом с базой Vault.",
+      backup_rollback_reopen_failed: "Не удалось открыть ни восстановленную, ни прежнюю базу. Не удаляй файлы .restore.*.rollback и обратись за восстановлением.",
+      backup_reopen_failed_rolled_back: "Новая база не открылась. Предыдущая база восстановлена.",
+      storage_checkpoint_failed: "Не удалось завершить запись базы перед резервированием.",
+      storage_close_failed: "Не удалось безопасно закрыть базу Vault перед восстановлением.",
+      storage_flush_failed: "Не удалось сбросить изменения базы на диск.",
+      dialog_cancelled: "Операция отменена."
+    };
+    return errors[code] || ("Операция не выполнена: " + (code || "неизвестная ошибка"));
+  }
+
+  function renderVault() {
+    const s = vaultState.status;
+    const unavailable = !bridgeState.connected;
+    const initialized = Boolean(s?.initialized);
+    const unlocked = Boolean(s?.unlocked);
+    const header = '<section class="workspace-intro"><div class="workspace-icon">▣</div><div class="workspace-copy"><div class="eyebrow">ЛОКАЛЬНОЕ ХРАНИЛИЩЕ / SECURITY</div><h2>AUREON Vault</h2><p>Учётные данные хранятся в отдельной зашифрованной базе на этом компьютере. Секреты не записываются в настройки или журналы AUREON.</p></div><span class="workspace-status">' +
+      (unavailable ? "Мост недоступен" : (unlocked ? "Разблокировано" : (initialized ? "Заблокировано" : "Не настроено"))) + '</span></section>';
+    if (unavailable) {
+      content.innerHTML = header + '<section class="vault-panel"><h3>Нужен нативный компонент Windows</h3><p>Открой AUREON как настольное приложение. В браузерном режиме доступ к системному хранилищу закрыт.</p></section>';
+      return;
+    }
+    if (vaultState.loading && !s) {
+      content.innerHTML = header + '<section class="vault-panel"><p>Проверка защищённого хранилища…</p></section>';
+      return;
+    }
+    if (!s || s.ok === false) {
+      content.innerHTML = header + '<section class="vault-panel"><h3>Состояние Vault неизвестно</h3><p>' + esc(vaultState.error || "Не удалось проверить хранилище.") + '</p><button class="vault-primary" id="vault-refresh">Повторить проверку</button></section>';
+      return;
+    }
+    if (!initialized) {
+      content.innerHTML = header +
+        '<section class="vault-panel vault-setup"><div class="vault-mark">◇</div><div><div class="eyebrow">ПЕРВИЧНАЯ НАСТРОЙКА</div><h3>Создай локальное хранилище</h3><p>Будет сгенерирован случайный ключ AES-256. Windows защитит его с помощью DPAPI в рамках текущей учётной записи. Файл базы будет находиться в профиле пользователя.</p><p class="vault-warning">После создания хранилище будет заблокировано. Для каждого входа потребуется проверка Windows Hello и отдельное подтверждение в AUREON. Windows может использовать PIN вместо биометрии.</p><button class="vault-primary" id="vault-initialize" ' + (vaultState.loading ? "disabled" : "") + '>Создать защищённое хранилище</button></div></section>';
+      return;
+    }
+    if (!unlocked) {
+      content.innerHTML = header +
+        '<section class="vault-panel vault-setup"><div class="vault-mark">◈</div><div><div class="eyebrow">ДВУХЭТАПНАЯ РАЗБЛОКИРОВКА</div><h3>' + (vaultState.helloVerified ? "Проверка Windows Hello пройдена" : "Подтверди личность") + '</h3><p>Сначала Windows проверит пользователя через Windows Hello. После успешной проверки появится отдельная кнопка подтверждения. Только второе действие откроет ключ Vault.</p><p class="vault-warning">Windows может использовать настроенный PIN вместо биометрии. Это проверка пользователя устройством, а не гарантия именно отпечатка или лица.</p>' + (vaultState.helloVerified ? '<button class="vault-primary" id="vault-confirm-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Подтвердить и открыть Vault</button>' : '<button class="vault-primary" id="vault-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Проверить через Windows Hello</button>') + '</div></section>' +
+        (s.recovery_configured ? '<section class="vault-panel vault-setup"><div class="eyebrow">АВАРИЙНОЕ ВОССТАНОВЛЕНИЕ</div><h3>Войти с recovery-кодом</h3><p>Используй 64-символьный код, сохранённый при настройке. Он позволяет восстановить доступ, если DPAPI больше не может расшифровать ключ.</p><label class="vault-full">Recovery-код<input id="vault-recovery-input" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="64 символа A–F и 0–9"></label><button class="vault-primary" id="vault-recovery-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Восстановить доступ</button></section>' : '');
+      return;
+    }
+    const entries = vaultState.entries.map(entry => {
+      const p = entry.payload || {};
+      const title = p.title || "Защищённая запись";
+      const username = p.username || (p.url || "Нажми «Показать», чтобы расшифровать");
+      const visible = vaultState.revealId === entry.id;
+      return '<article class="vault-entry"><div class="vault-entry-main"><span class="vault-entry-icon">▤</span><div><strong>' + esc(title) + '</strong><small>' + esc(username || p.url || "Личная запись") + '</small></div></div><div class="vault-entry-actions"><button data-vault-reveal="' + esc(entry.id) + '" title="Показать или скрыть пароль">' + (visible ? "Скрыть" : "Показать") + '</button><button data-vault-edit="' + esc(entry.id) + '" title="Изменить запись">Изменить</button><button data-vault-copy="' + esc(entry.id) + '" title="Копировать пароль">Копировать</button><button class="vault-danger" data-vault-delete="' + esc(entry.id) + '" title="Удалить запись">Удалить</button></div>' +
+        (visible ? '<div class="vault-secret"><span>' + esc(p.password || p.note || "") + '</span><small>' + esc(p.url || "") + '</small></div>' : '') + '</article>';
+    }).join("");
+    content.innerHTML = header +
+      '<section class="vault-toolbar"><div><div class="eyebrow">ЗАЩИЩЁННЫЕ ЗАПИСИ</div><h3>' + vaultState.entries.length + ' записей</h3></div><button class="vault-lock" id="vault-lock">Заблокировать</button></section>' +
+      '<section class="vault-panel"><div class="eyebrow">ВОССТАНОВЛЕНИЕ ДОСТУПА</div>' +
+      (vaultState.recoveryCode ? '<h3>Сохрани recovery-код отдельно</h3><p class="vault-warning">Он показывается только сейчас. Если потеряешь его и доступ к старой учётной записи Windows, восстановить данные будет невозможно.</p><div class="vault-recovery-code">' + esc(vaultState.recoveryCode) + '</div><label class="vault-full">Повтори recovery-код для подтверждения сохранения<input id="vault-recovery-confirm" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Введи все 64 символа"></label><div class="vault-form-footer"><button id="vault-recovery-copy">Копировать код</button><button class="vault-primary" id="vault-recovery-saved" disabled>Подтвердить сохранение</button></div>' :
+      (s.recovery_configured ? '<h3>Recovery-код настроен</h3><p>Код не хранится в базе и не может быть показан повторно. Храни его офлайн отдельно от компьютера.</p>' : '<h3>Создай аварийный ключ восстановления</h3><p>Случайный 256-битный код позволит восстановить Vault после потери DPAPI-доступа. Запиши его и храни отдельно от компьютера.</p><button class="vault-primary" id="vault-recovery-create" ' + (vaultState.loading ? "disabled" : "") + '>Создать recovery-код</button>')) + '</section>' +
+      '<section class="vault-panel"><div class="eyebrow">BACKUP / RESTORE</div><h3>Зашифрованные резервные копии</h3><p>Копия шифруется отдельным ключом, производным от recovery-кода. Для восстановления нужен тот же код. Существующие backup-файлы не перезаписываются.</p><label class="vault-full">Recovery-код для резервирования и восстановления<input id="vault-backup-code" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="64 символа A–F и 0–9"></label><div class="vault-form-footer"><button id="vault-backup-export" ' + (vaultState.loading ? "disabled" : "") + '>Создать backup</button><button id="vault-backup-verify" ' + (vaultState.loading ? "disabled" : "") + '>Проверить backup</button><button id="vault-backup-restore" class="vault-primary" ' + (vaultState.loading ? "disabled" : "") + '>Восстановить из backup</button></div><p class="vault-warning">Восстановление заменяет текущее содержимое Vault. Сначала создай отдельную резервную копию текущей базы.</p><div class="vault-form-footer"><span>Старые backup-файлы останутся привязаны к прежнему recovery-коду.</span><button id="vault-recovery-rotate" ' + (vaultState.loading ? "disabled" : "") + '>Сменить recovery-код</button></div></section>' +
+      '<section class="vault-panel"><div class="vault-entry-list">' + (entries || '<div class="vault-empty">Пока нет записей. Добавь первый логин или защищённую заметку.</div>') + '</div></section>' +
+      '<section class="vault-panel"><div class="eyebrow">' + (vaultState.editingId ? "РЕДАКТИРОВАНИЕ" : "НОВАЯ ЗАПИСЬ") + '</div><h3>' + (vaultState.editingId ? "Изменить запись" : "Добавить учётные данные") + '</h3><div class="vault-form-grid">' + '<label>Тип записи<select id="vault-entry-type"><option value="login">Учётные данные сайта</option><option value="secure_note">Защищённая заметка</option></select></label>' +
+      '<label>Название<input id="vault-title" maxlength="120" placeholder="Например, Почта"></label>' +
+      '<label>Сайт<input id="vault-url" maxlength="500" placeholder="https://example.com"></label>' +
+      '<label>Логин<input id="vault-username" maxlength="500" autocomplete="off"></label>' +
+      '<label>Пароль<div class="vault-password-row"><input id="vault-password" maxlength="2048" type="password" autocomplete="new-password"><button type="button" id="vault-generate">Сгенерировать</button></div></label>' +
+      '<label class="vault-full">Заметка<textarea id="vault-note" maxlength="8000" rows="3" placeholder="Дополнительная информация"></textarea></label>' +
+      '</div><div class="vault-form-footer"><span>Все поля записи шифруются целиком.</span><button id="vault-cancel-edit">Очистить форму</button><button class="vault-primary" id="vault-save" ' + (vaultState.loading ? "disabled" : "") + '>Сохранить запись</button></div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Текущий уровень защиты</strong><p>AES-256-GCM + DPAPI, Windows Hello с отдельным подтверждением, recovery-код, зашифрованный backup с проверкой перед восстановлением. Windows может принять PIN вместо биометрии. Мастер-пароль с Argon2id и браузерное расширение пока не реализованы. Это ранний модуль без независимого аудита безопасности; не используй его как единственное хранилище критически важных секретов.</p></div></section>';
+  }
+
+  let vaultIdleTimer = null;
+  function scheduleVaultAutoLock() {
+    clearTimeout(vaultIdleTimer);
+    if (activeWorkspace !== "AUREON Vault" || !vaultState.status?.unlocked || vaultState.recoveryCode) return;
+    vaultIdleTimer = setTimeout(() => {
+      if (activeWorkspace === "AUREON Vault" && vaultState.status?.unlocked) {
+        vaultState.entries = []; vaultState.revealId = null; requestVault("lock");
+      }
+    }, 300000);
+  }
+  ["pointerdown", "keydown", "touchstart"].forEach(name => document.addEventListener(name, () => scheduleVaultAutoLock(), { passive: true }));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && activeWorkspace === "AUREON Vault" && vaultState.status?.unlocked) {
+      clearTimeout(vaultIdleTimer); clearVaultClipboardIfOwned();
+      vaultState.entries = []; vaultState.revealId = null; requestVault("lock");
+    }
+  });
+  function refreshVaultStatus() { requestVault("status"); }
+  let vaultClipboardTimer = null;
+  let vaultCopiedValue = null;
+  async function copyVaultSecret(value) {
+    if (!navigator.clipboard?.writeText) throw new Error("clipboard_unavailable");
+    await navigator.clipboard.writeText(value);
+    vaultCopiedValue = value;
+    clearTimeout(vaultClipboardTimer);
+    vaultClipboardTimer = setTimeout(async () => {
+      try {
+        if (vaultCopiedValue && navigator.clipboard?.readText && await navigator.clipboard.readText() === vaultCopiedValue)
+          await navigator.clipboard.writeText("");
+      } catch {}
+      vaultCopiedValue = null;
+      vaultClipboardTimer = null;
+    }, 30000);
+  }
+  async function clearVaultClipboardIfOwned() {
+    const copiedValue = vaultCopiedValue;
+    clearTimeout(vaultClipboardTimer);
+    vaultClipboardTimer = null;
+    vaultCopiedValue = null;
+    if (!copiedValue || !navigator.clipboard?.readText || !navigator.clipboard?.writeText) return;
+    try {
+      if (await navigator.clipboard.readText() === copiedValue) await navigator.clipboard.writeText("");
+    } catch {}
+  }
+
+  function generateVaultPassword() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*()-_=+";
+    const limit = Math.floor(256 / alphabet.length) * alphabet.length;
+    let result = "";
+    while (result.length < 24) {
+      const bytes = new Uint8Array(48);
+      crypto.getRandomValues(bytes);
+      for (const byte of bytes) {
+        if (byte < limit) result += alphabet[byte % alphabet.length];
+        if (result.length === 24) break;
+      }
+    }
+    const field = document.getElementById("vault-password");
+    if (field) { field.value = result; field.type = "text"; field.focus(); }
+  }
+
   function renderWorkspace(name) {
     const meta = descriptions[name] || ["Рабочее пространство AUREON", "Раздел будет развиваться как независимый модуль единого центра управления.", ["Обзор","Инструменты","Настройки","История"]];
     const status = statusByWorkspace[name] || "Планируется";
@@ -1559,6 +1751,19 @@
 
   function selectWorkspace(name) {
     if (!allItems.some(item => item[0] === name)) return;
+    if (activeWorkspace === "AUREON Vault" && name !== "AUREON Vault" && vaultState.status?.unlocked && window.chrome?.webview) {
+      clearTimeout(vaultIdleTimer);
+      vaultState.entries = [];
+      vaultState.revealId = null;
+      vaultState.recoveryCode = null;
+      vaultState.pendingEntryAction = null;
+      vaultState.editingId = null;
+      vaultState.editPayload = null;
+      const lockRequestId = (window.crypto?.randomUUID) ? crypto.randomUUID() : "vault-lock-" + Date.now();
+      vaultState.requestId = lockRequestId;
+      window.chrome.webview.postMessage({ type: "vault-lock", requestId: lockRequestId });
+      vaultState.status.unlocked = false;
+    }
     activeWorkspace = name;
     pageTitle.textContent = name;
     breadcrumb.textContent = name === "Главная" ? "ОБЗОР" : name.toLocaleUpperCase("ru");
@@ -1576,6 +1781,7 @@
     else if (name === "Горячие клавиши") renderHotkeysManager();
     else if (name === "Персонализация") { renderPersonalization(); requestWallpaper(); }
     else if (name === "Питание") { renderPowerManager(); requestPowerPlans(); requestBatteryStatus(); }
+    else if (name === "AUREON Vault") { renderVault(); refreshVaultStatus(); }
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
@@ -1589,8 +1795,125 @@
   });
   content.addEventListener("input", event => {
     if (event.target.id === "hotkey-filter") filterHotkeyCatalog();
+    if (event.target.id === "vault-recovery-confirm") {
+      const button = document.getElementById("vault-recovery-saved");
+      if (button) button.disabled = event.target.value !== vaultState.recoveryCode;
+    }
   });
   document.addEventListener("click", event => {
+    if (event.target.closest("#vault-refresh")) { refreshVaultStatus(); return; }
+    if (event.target.closest("#vault-initialize")) {
+      if (window.confirm("Создать локальное хранилище? Ключ будет защищён учётной записью Windows.")) requestVault("initialize");
+      return;
+    }
+    if (event.target.closest("#vault-recovery-create")) {
+      if (window.confirm("Создать recovery-код? Он будет показан один раз. Сохрани его офлайн отдельно от компьютера.")) requestVault("recovery-create");
+      return;
+    }
+    if (event.target.closest("#vault-recovery-unlock")) {
+      const field = document.getElementById("vault-recovery-input");
+      const recoveryCode = field?.value.trim() || "";
+      if (!/^[0-9a-fA-F]{64}$/.test(recoveryCode)) { toast("Нужен recovery-код из 64 символов A–F и 0–9."); return; }
+      requestVault("recovery-unlock", { recoveryCode });
+      if (field) field.value = "";
+      return;
+    }
+    if (event.target.closest("#vault-recovery-copy")) {
+      if (vaultState.recoveryCode) {
+        copyVaultSecret(vaultState.recoveryCode)
+          .then(() => toast("Recovery-код скопирован. Буфер будет очищен через 30 секунд, если его содержимое не изменится."))
+          .catch(() => toast("Не удалось скопировать код."));
+      }
+      return;
+    }
+    if (event.target.closest("#vault-recovery-saved")) {
+      const confirmation = document.getElementById("vault-recovery-confirm")?.value || "";
+      if (!vaultState.recoveryCode || confirmation !== vaultState.recoveryCode) { toast("Код не совпадает. Введи его полностью."); return; }
+      vaultState.recoveryCode = null; renderVault(); scheduleVaultAutoLock(); toast("Recovery-код подтверждён и скрыт.");
+      return;
+    }
+    if (event.target.closest("#vault-backup-export")) {
+      const field = document.getElementById("vault-backup-code");
+      const code = field?.value.trim() || "";
+      if (!/^[0-9a-fA-F]{64}$/.test(code)) { toast("Введи корректный recovery-код из 64 символов."); return; }
+      if (!window.confirm("Создать зашифрованную резервную копию Vault в выбранном файле?")) return;
+      requestVault("backup-export", { recoveryCode: code, confirmed: true });
+      if (field) field.value = "";
+      return;
+    }
+    if (event.target.closest("#vault-backup-verify")) {
+      const field = document.getElementById("vault-backup-code");
+      const code = field?.value.trim() || "";
+      if (!/^[0-9a-fA-F]{64}$/.test(code)) { toast("Введи корректный recovery-код из 64 символов."); return; }
+      requestVault("backup-verify", { recoveryCode: code, confirmed: true });
+      if (field) field.value = "";
+      return;
+    }
+    if (event.target.closest("#vault-backup-restore")) {
+      const field = document.getElementById("vault-backup-code");
+      const code = field?.value.trim() || "";
+      if (!/^[0-9a-fA-F]{64}$/.test(code)) { toast("Введи корректный recovery-код из 64 символов."); return; }
+      if (!window.confirm("Восстановление заменит текущую базу Vault. Продолжить только если у тебя есть backup текущего состояния?")) return;
+      requestVault("backup-restore", { recoveryCode: code, confirmed: true });
+      if (field) field.value = "";
+      return;
+    }
+    if (event.target.closest("#vault-recovery-rotate")) {
+      if (!window.confirm("Сменить recovery-код? Старые backup-файлы останутся зашифрованы прежним кодом. Новый код будет показан один раз.")) return;
+      requestVault("recovery-rotate", { confirmed: true });
+      return;
+    }
+    if (event.target.closest("#vault-unlock")) { vaultState.helloVerified = false; requestVault("hello"); return; }
+    if (event.target.closest("#vault-confirm-unlock")) { requestVault("confirm-unlock"); return; }
+    if (event.target.closest("#vault-lock")) {
+      if (window.confirm("Заблокировать Vault и очистить расшифрованные данные из интерфейса?")) requestVault("lock");
+      return;
+    }
+    if (event.target.closest("#vault-generate")) { generateVaultPassword(); return; }
+    if (event.target.closest("#vault-cancel-edit")) {
+      vaultState.editingId = null; vaultState.editPayload = null;
+      ["vault-title","vault-username","vault-password","vault-url","vault-note"].forEach(id => { const field = document.getElementById(id); if (field) field.value = ""; });
+      renderVault(); return;
+    }
+    if (event.target.closest("#vault-save")) {
+      const title = document.getElementById("vault-title")?.value.trim() || "";
+      const username = document.getElementById("vault-username")?.value || "";
+      const password = document.getElementById("vault-password")?.value || "";
+      const url = document.getElementById("vault-url")?.value.trim() || "";
+      const note = document.getElementById("vault-note")?.value || "";
+      const type = document.getElementById("vault-entry-type")?.value || "login";
+      if (!title || (type === "login" && !password) || (type === "secure_note" && !note.trim())) { toast(type === "login" ? "Укажи название и пароль." : "Укажи название и текст заметки."); return; }
+      requestVault("save", { id: vaultState.editingId || "", payload: JSON.stringify({ type, title, username, password, url, note }) });
+      return;
+    }
+    const edit = event.target.closest("[data-vault-edit]");
+    if (edit) { const id = edit.dataset.vaultEdit; vaultState.pendingEntryAction = { type: "edit", id }; requestVault("get", { id }); return; }
+    const reveal = event.target.closest("[data-vault-reveal]");
+    if (reveal) {
+      const id = reveal.dataset.vaultReveal;
+      if (vaultState.revealId === id) { vaultState.revealId = null; renderVault(); return; }
+      const entry = vaultState.entries.find(item => item.id === id);
+      vaultState.entries.forEach(item => { if (item.id !== id) item.payload = null; });
+      if (entry?.payload) { vaultState.revealId = id; renderVault(); }
+      else { vaultState.pendingEntryAction = { type: "reveal", id }; requestVault("get", { id }); }
+      return;
+    }
+    const copy = event.target.closest("[data-vault-copy]");
+    if (copy) {
+      const entry = vaultState.entries.find(item => item.id === copy.dataset.vaultCopy);
+      if (!entry?.payload) { vaultState.pendingEntryAction = { type: "copy", id: copy.dataset.vaultCopy }; requestVault("get", { id: copy.dataset.vaultCopy }); return; }
+      const password = entry?.payload?.password;
+      if (!password) { toast("В записи нет пароля."); return; }
+      copyVaultSecret(password)
+        .then(() => { entry.payload = null; vaultState.revealId = null; renderVault(); toast("Пароль скопирован. AUREON попробует очистить буфер через 30 секунд, если он не изменится."); })
+        .catch(() => toast("Не удалось скопировать пароль. Проверь разрешения буфера обмена."));
+      return;
+    }
+    const removeVault = event.target.closest("[data-vault-delete]");
+    if (removeVault) {
+      if (window.confirm("Удалить запись без возможности восстановления?")) requestVault("delete", { id: removeVault.dataset.vaultDelete, confirmed: true });
+      return;
+    }
     if (event.target.closest("#wallpaper-refresh")) { requestWallpaper(); return; }
     if (event.target.closest("#wallpaper-pick")) { requestWallpaperPicker(); return; }
     if (event.target.closest("#wallpaper-apply")) { applySelectedWallpaper(); return; }
@@ -1683,6 +2006,154 @@
   if (window.chrome && window.chrome.webview) {
     window.chrome.webview.addEventListener("message", event => {
       const message = event.data || {};
+      if (message.type === "vault-hello-result" && message.requestId === vaultState.requestId) {
+        vaultState.requestId = null; vaultState.loading = false;
+        vaultState.helloVerified = message.verified === true;
+        const helloMessages = {
+          hello_device_missing: "На устройстве не найдено подходящее средство Windows Hello.",
+          hello_not_configured: "Windows Hello не настроен для этой учётной записи Windows.",
+          hello_disabled_by_policy: "Проверка Windows Hello отключена системной политикой.",
+          hello_device_busy: "Устройство проверки занято. Повтори попытку позже.",
+          retries_exhausted: "Windows заблокировала повторные попытки проверки. Попробуй позже.",
+          cancelled: "Проверка отменена.", verification_busy: "Проверка уже выполняется.",
+          hello_api_error: "Windows не смогла запустить проверку пользователя.",
+          could_not_start_verification: "Не удалось запустить проверку Windows Hello."
+        };
+        vaultState.error = message.verified ? null : (helloMessages[message.status] || "Проверка Windows Hello не пройдена.");
+        if (message.verified) toast("Windows Hello подтверждён. Теперь нажми отдельную кнопку подтверждения.");
+        else toast(vaultState.error);
+        renderVault(); return;
+      }
+      if (message.type === "vault-result" && message.requestId === vaultState.requestId) {
+        vaultState.requestId = null;
+        vaultState.loading = false;
+        const action = String(message.action || "").replace("vault-", "");
+        const data = message.data || {};
+        if (action === "status") {
+          vaultState.status = data;
+          vaultState.error = data.ok ? null : vaultErrorText(data.error);
+          if (data.ok && data.unlocked) { scheduleVaultAutoLock(); requestVault("list"); }
+          else { clearTimeout(vaultIdleTimer); vaultState.entries = []; vaultState.revealId = null; renderVault(); }
+        } else if (action === "initialize") {
+          if (data.ok) {
+            vaultState.status = { ok: true, initialized: true, unlocked: false, protection: "windows-account" };
+            vaultState.helloVerified = false; vaultState.error = null;
+            toast("Хранилище создано. Для входа пройди Windows Hello."); renderVault();
+          } else { vaultState.error = vaultErrorText(data.error); refreshVaultStatus(); }
+        } else if (action === "unlock" || action === "confirm-unlock" || action === "recovery-unlock") {
+          if (data.ok) {
+            vaultState.status = { ok: true, initialized: true, unlocked: true, recovery_configured: true, protection: "windows-account" };
+            vaultState.helloVerified = false; vaultState.error = null;
+            toast(action === "recovery-unlock" ? "Доступ восстановлен. Ключ повторно защищён текущей учётной записью Windows." : "Vault разблокирован после двухэтапного подтверждения.");
+            requestVault("list");
+          } else { vaultState.helloVerified = false; vaultState.error = vaultErrorText(data.error); refreshVaultStatus(); }
+        } else if (action === "backup-export") {
+          if (data.ok) toast("Зашифрованная резервная копия создана.");
+          else { vaultState.error = vaultErrorText(data.error); toast(vaultState.error); }
+          renderVault();
+        } else if (action === "backup-verify") {
+          if (data.ok && data.verified) toast("Резервная копия проверена: данные можно восстановить.");
+          else { vaultState.error = vaultErrorText(data.error || "backup_verify_failed"); toast(vaultState.error); }
+          renderVault();
+        } else if (action === "backup-restore") {
+          if (data.ok) {
+            vaultState.status = { ok: true, initialized: true, unlocked: true, recovery_configured: true, protection: "windows-account" };
+            vaultState.entries = []; vaultState.revealId = null; vaultState.error = null;
+            toast("Резервная копия проверена и восстановлена.");
+            requestVault("list");
+          } else { vaultState.status.unlocked = false; vaultState.entries = []; vaultState.revealId = null; vaultState.error = vaultErrorText(data.error); toast(vaultState.error); refreshVaultStatus(); }
+        } else if (action === "recovery-rotate") {
+          if (data.ok && typeof data.recovery_code === "string") {
+            vaultState.recoveryCode = data.recovery_code;
+            vaultState.status.recovery_configured = true;
+            vaultState.error = null;
+            toast("Новый recovery-код создан. Сохрани его отдельно.");
+          } else { vaultState.error = vaultErrorText(data.error); }
+          renderVault();
+        } else if (action === "recovery-create") {
+          if (data.ok && typeof data.recovery_code === "string") {
+            vaultState.recoveryCode = data.recovery_code;
+            vaultState.status.recovery_configured = true;
+            vaultState.error = null; toast("Recovery-код создан. Сохрани его сейчас — повторно показать его нельзя.");
+          } else { vaultState.error = vaultErrorText(data.error); }
+          renderVault();
+        } else if (action === "list") {
+          if (data.ok && Array.isArray(data.entries)) {
+            vaultState.entries = data.entries.filter(item => item && typeof item.id === "string").map(item => ({ id: item.id, payload: null }));
+            vaultState.error = null;
+          } else {
+            vaultState.entries = [];
+            vaultState.error = vaultErrorText(data.error);
+          }
+          renderVault();
+        } else if (action === "get") {
+          if (data.ok && typeof data.id === "string") {
+            const entry = vaultState.entries.find(item => item.id === data.id);
+            if (entry) {
+              vaultState.entries.forEach(item => { if (item.id !== data.id) item.payload = null; });
+              try { entry.payload = JSON.parse(data.payload || "{}"); }
+              catch { entry.payload = { title: "Запись не удалось прочитать" }; }
+            }
+            const pending = vaultState.pendingEntryAction;
+            vaultState.pendingEntryAction = null;
+            if (pending && pending.id === data.id && pending.type === "reveal") vaultState.revealId = data.id;
+            if (pending && pending.id === data.id && pending.type === "edit" && entry?.payload) {
+              vaultState.editingId = data.id; vaultState.revealId = null; vaultState.editPayload = entry.payload;
+            }
+            if (pending && pending.id === data.id && pending.type === "copy") {
+              const password = entry?.payload?.password || "";
+              if (password)
+                copyVaultSecret(password).then(() => {
+                  if (entry) entry.payload = null;
+                  vaultState.revealId = null;
+                  renderVault();
+                  toast("Пароль скопирован. AUREON попробует очистить буфер через 30 секунд, если он не изменится.");
+                }).catch(() => toast("Не удалось скопировать пароль."));
+              else toast(password ? "Буфер обмена недоступен." : "В записи нет пароля.");
+            }
+          } else {
+            vaultState.error = vaultErrorText(data.error);
+            vaultState.pendingEntryAction = null;
+          }
+          renderVault();
+          if (vaultState.editPayload) {
+            const payload = vaultState.editPayload; vaultState.editPayload = null;
+            const setField = (id, value) => { const field = document.getElementById(id); if (field) field.value = value || ""; };
+            setField("vault-entry-type", payload.type === "secure_note" ? "secure_note" : "login");
+            setField("vault-title", payload.title); setField("vault-username", payload.username);
+            setField("vault-password", payload.password); setField("vault-url", payload.url); setField("vault-note", payload.note);
+            const titleField = document.getElementById("vault-title"); if (titleField) titleField.focus();
+          }
+        } else if (action === "save" || action === "delete") {
+          if (data.ok) {
+            vaultState.revealId = null;
+            if (action === "save") { vaultState.editingId = null; ["vault-title","vault-username","vault-password","vault-url","vault-note"].forEach(id => { const field = document.getElementById(id); if (field) field.value = ""; }); }
+            toast(action === "save" ? "Запись зашифрована и сохранена." : "Запись удалена.");
+            requestVault("list");
+          } else {
+            vaultState.error = vaultErrorText(data.error);
+            toast(vaultState.error);
+            renderVault();
+          }
+        } else if (action === "lock") {
+          if (data.ok) {
+            vaultState.status = { ok: true, initialized: true, unlocked: false, protection: "windows-account" };
+            vaultState.helloVerified = false;
+            clearTimeout(vaultIdleTimer);
+            clearVaultClipboardIfOwned();
+            vaultState.recoveryCode = null;
+            vaultState.entries = [];
+            vaultState.revealId = null;
+            vaultState.pendingEntryAction = null;
+            vaultState.editingId = null;
+            vaultState.editPayload = null;
+            ["vault-title","vault-username","vault-password","vault-url","vault-note","vault-backup-code","vault-recovery-input","vault-recovery-confirm"].forEach(id => { const field = document.getElementById(id); if (field) field.value = ""; });
+            toast("Vault заблокирован.");
+          } else vaultState.error = vaultErrorText(data.error);
+          if (activeWorkspace === "AUREON Vault") renderVault();
+        }
+        return;
+      }
       if (message.type === "global-hotkey-action") {
         if (customHotkeyActions.some(item => item[0] === message.action)) dispatchHotkeyAction(message.action);
       } else if (message.type === "power-action-result" && message.requestId === bridgeState.powerCommandRequestId) {
@@ -1774,6 +2245,7 @@
         if (activeWorkspace === "Файловый менеджер") requestFileBrowser(bridgeState.filePath);
         if (activeWorkspace === "Персонализация") requestWallpaper();
         if (activeWorkspace === "Питание") { requestPowerPlans(); requestBatteryStatus(); }
+        if (activeWorkspace === "AUREON Vault") refreshVaultStatus();
       } else if (message.type === "settings-result" && message.requestId === bridgeState.settingsRequestId) {
         if (message.ok && message.data && typeof message.data === "object") {
           const firstLoad = !bridgeState.settingsLoaded;
