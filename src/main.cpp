@@ -14,6 +14,7 @@
 #include "system_info.h"
 #include "database.h"
 #include "process_monitor.h"
+#include "startup_manager.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -26,10 +27,13 @@ namespace {
     HWND g_mainWindow = nullptr;
     constexpr UINT WM_APP_PROCESS_RESULT = WM_APP + 0x31;
     constexpr UINT WM_APP_ACTION_RESULT = WM_APP + 0x32;
+    constexpr UINT WM_APP_STARTUP_RESULT = WM_APP + 0x33;
     struct ProcessScanResult { std::wstring requestId; std::wstring data; };
     struct ProcessActionResult { std::wstring requestId; std::wstring data; };
+    struct StartupScanResult { std::wstring requestId; std::wstring data; };
     std::thread g_processWorker;
     std::thread g_actionWorker;
+    std::thread g_startupWorker;
     std::atomic<bool> g_shuttingDown{ false };
 
     std::wstring ToFileUrl(const std::filesystem::path& path)
@@ -151,6 +155,32 @@ namespace {
             return S_OK;
         }
 
+        if (type == L"get-startup-items") {
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                if (g_startupWorker.joinable()) g_startupWorker.join();
+                g_startupWorker = std::thread([targetWindow, requestId]() {
+                    auto result = std::make_unique<StartupScanResult>();
+                    result->requestId = requestId;
+                    try {
+                        result->data = Utf8ToWide(aureon::BuildStartupItemsJson());
+                        if (result->data.empty()) result->data = L"{\\"items\\":[],\\"complete\\":false,\\"error\\":\\"collection_failed\\"}";
+                    } catch (...) {
+                        result->data = L"{\\"items\\":[],\\"complete\\":false,\\"error\\":\\"collection_failed\\"}";
+                    }
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_STARTUP_RESULT, 0, reinterpret_cast<LPARAM>(rawResult))) delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring response = L"{\\"type\\":\\"startup-list-result\\",\\"requestId\\":\\"" +
+                    requestId + L"\\",\\"ok\\":false,\\"error\\":\\"Could not start startup scan\\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+            return S_OK;
+        }
+
         if (type == L"terminate-process") {
             const auto pidText = ReadJsonString(message, L"pid");
             const auto creationText = ReadJsonString(message, L"creationTime");
@@ -168,6 +198,7 @@ namespace {
             if (!targetWindow || g_shuttingDown.load()) return S_OK;
             try {
                 if (g_actionWorker.joinable()) g_actionWorker.join();
+            if (g_startupWorker.joinable()) g_startupWorker.join();
                 const DWORD targetPid = static_cast<DWORD>(pidValue);
                 g_actionWorker = std::thread([targetWindow, requestId, targetPid, creationValue]() {
                     auto result = std::make_unique<ProcessActionResult>();
@@ -257,6 +288,15 @@ namespace {
             }
             return 0;
         }
+        case WM_APP_STARTUP_RESULT: {
+            std::unique_ptr<StartupScanResult> result(reinterpret_cast<StartupScanResult*>(lParam));
+            if (result && g_webView && !g_shuttingDown.load()) {
+                const std::wstring response = L"{\\"type\\":\\"startup-list-result\\",\\"requestId\\":\\"" +
+                    result->requestId + L"\\",\\"ok\\":true,\\"data\\":" + result->data + L"}";
+                g_webView->PostWebMessageAsJson(response.c_str());
+            }
+            return 0;
+        }
         case WM_APP_ACTION_RESULT: {
             std::unique_ptr<ProcessActionResult> result(reinterpret_cast<ProcessActionResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
@@ -276,7 +316,7 @@ namespace {
             if (g_actionWorker.joinable()) g_actionWorker.join();
             {
                 MSG pending{};
-                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_ACTION_RESULT, PM_REMOVE)) {
+                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_STARTUP_RESULT, PM_REMOVE)) {
                     if (pending.message == WM_APP_PROCESS_RESULT)
                         delete reinterpret_cast<ProcessScanResult*>(pending.lParam);
                     else if (pending.message == WM_APP_ACTION_RESULT)
