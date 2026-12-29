@@ -1,6 +1,6 @@
 # AUREON Hotkeys — Product and Technical Specification
 
-**Status:** architecture planned; implementation not yet started.
+**Status:** partial implementation. The curated reference catalogue and persistent custom in-app navigation bindings are implemented; global hotkey registration and full profile management remain planned.
 
 ## Goal
 A central catalogue and manager for keyboard shortcuts from Windows, AUREON and registered applications, with clear descriptions and safe creation/editing of user-defined combinations.
@@ -80,3 +80,14 @@ No arbitrary command-line strings, scripts, PowerShell snippets or unrestricted 
 - No low-level keylogger or arbitrary command execution is introduced.
 - AUREON can start in safe mode with custom global shortcuts disabled.
 - Tests cover normalization, duplicate detection, conflict handling, registration failure, unregister-on-exit and action allow-list enforcement.
+
+
+## Current implementation (AUREON 0.12.0)
+
+The current UI includes a searchable, category-filtered reference list for Windows, File Explorer, text editing, browsers and AUREON. It is a curated reference, not a complete enumeration of all application shortcuts.
+
+Custom in-app bindings can be added and removed. The current action allow-list is limited to opening the AUREON home, focusing navigation search, and opening Performance, Startup Manager or File Manager. Bindings are persisted as a bounded JSON string in the existing \`app_settings\` table under \`hotkeys.custom\`.
+
+The current combination capture accepts Ctrl or Alt plus an alphanumeric key or F1–F12, optionally with Shift. Common browser/system shortcuts and the built-in Ctrl+K search shortcut are reserved. Duplicate custom combinations are rejected. Bindings only run while the AUREON window is active.
+
+Not yet implemented: global \`RegisterHotKey\` registration, OS-wide conflict detection, editable action catalogue, safe mode/emergency global disable, profiles and import/export. CI compilation is not a substitute for testing shortcut capture and dispatch in a running WebView2 window.
