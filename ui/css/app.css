@@ -61,3 +61,21 @@ button,input{font:inherit}.app-shell{min-height:100vh;display:grid;grid-template
 .startup-location{display:block;margin-top:5px;color:#857b91;font-size:9px;overflow-wrap:anywhere}
 .startup-command{max-width:440px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#a99eb5!important;font-size:10px!important}
 .startup-state{display:inline-flex;align-items:center;padding:5px 8px;border:1px solid #3c604c;border-radius:20px;color:#9bd3ad;background:#1a30251f;font-size:9px;white-space:nowrap}
+
+
+/* Startup manager reversible actions */
+.startup-table{min-width:1060px}
+.startup-table th:nth-child(1){width:17%}.startup-table th:nth-child(2){width:17%}.startup-table th:nth-child(3){width:11%}.startup-table th:nth-child(4){width:34%}.startup-table th:nth-child(5){width:10%}.startup-table th:nth-child(6){width:11%}
+.startup-action-button{border:1px solid rgba(177,130,220,.35);border-radius:7px;padding:7px 10px;background:rgba(121,77,157,.12);color:#d6b8ee;font-size:10px;white-space:nowrap;cursor:pointer;transition:background .18s,border-color .18s}
+.startup-action-button:hover:not(:disabled){background:rgba(144,93,185,.24);border-color:rgba(196,151,232,.65)}
+.startup-action-button:disabled{opacity:.45;cursor:wait}
+.startup-action-button.restore{border-color:rgba(105,174,132,.35);background:rgba(68,131,91,.12);color:#a7d8b6}
+.startup-action-muted{font-size:9px;color:#81788b}
+.startup-backups-section{margin-top:24px}
+.startup-backups-list{display:grid;gap:8px}
+.startup-backup-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border:1px solid #342b3e;border-radius:9px;background:#15121b}
+.startup-backup-row>div{display:grid;gap:4px;min-width:0}
+.startup-backup-row strong{font-size:11px;color:#e3d9eb}
+.startup-backup-row small{font-size:9px;color:#93899e}
+.startup-backups-empty{padding:18px;border:1px dashed #3a3043;border-radius:9px;color:#93899e;font-size:10px;text-align:center}
+@media(max-width:560px){.startup-backup-row{align-items:flex-start}.startup-backup-row .startup-action-button{padding:7px 8px}}
