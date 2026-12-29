@@ -106,3 +106,12 @@ At startup, saved global shortcuts are re-registered after the trusted WebView U
 Windows runtime tests are still required for actual cross-application delivery, conflicts, minimizing/restore behavior, and rollback under a real competing registration. The CI build alone does not establish those runtime behaviors.
 
 Not yet implemented: emergency disable/safe mode, profile import/export, global shortcuts for arbitrary applications, and a reliable OS-wide inventory of shortcuts owned by other processes.
+
+
+## Emergency disable and per-binding scope controls
+
+The workspace provides a per-binding switch between in-app and global scope. Promoting a binding to global scope requires confirmation; the native host remains authoritative for validation and registration conflicts.
+
+When at least one global binding exists, the workspace exposes **Disable all global shortcuts**. This changes every binding's scope to \`in-app\` and persists the new definition through the normal native settings transaction. The native host unregisters the previous global set before confirming the save. The shortcut definitions and their actions are retained, so users can later promote selected entries again.
+
+This is an application-level emergency control; it requires the AUREON UI and native bridge to be responsive. It is not a Windows-wide kill switch and does not work if the application is not running.
