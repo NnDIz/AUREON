@@ -300,7 +300,7 @@
     const hotkeyStatus = document.getElementById("hotkey-save-status");
     if (hotkeyStatus && key === "hotkeys.custom") hotkeyStatus.textContent = "Сохранение…";
     content.querySelectorAll("[data-setting-key]").forEach(field => { field.disabled = true; });
-    if (key === "hotkeys.custom") content.querySelectorAll("#hotkey-add,#hotkey-capture,#hotkey-action,[data-hotkey-remove]").forEach(field => { field.disabled = true; });
+    if (key === "hotkeys.custom") content.querySelectorAll("#hotkey-add,#hotkey-capture,#hotkey-action,#hotkey-scope,[data-hotkey-remove]").forEach(field => { field.disabled = true; });
     window.chrome.webview.postMessage({ type: "set-setting", requestId, key, value });
   }
 
@@ -337,7 +337,9 @@
       return parsed.filter(item => item && typeof item.id === "string" &&
         typeof item.combo === "string" &&
         /^(?=.*(?:Ctrl|Alt))(?:(?:Ctrl|Alt|Shift)\+){1,3}(?:[A-Z0-9]|F(?:[1-9]|1[0-2]))$/.test(item.combo) &&
-        customHotkeyActions.some(action => action[0] === item.action));
+        (!item.scope || item.scope === "in-app" || item.scope === "global") &&
+        customHotkeyActions.some(action => action[0] === item.action))
+        .map(item => ({ ...item, scope: item.scope || "in-app" }));
     } catch (_) {
       return [];
     }
@@ -351,7 +353,7 @@
       '<option value="' + esc(value) + '">' + esc(label) + '</option>').join("");
     const rows = custom.length ? custom.map(item => {
       const label = customHotkeyActions.find(action => action[0] === item.action)?.[1] || item.action;
-      return '<article class="custom-hotkey-row"><kbd>' + esc(item.combo) + '</kbd><span>' + esc(label) + '</span><button type="button" class="hotkey-remove" data-hotkey-remove="' + esc(item.id) + '" ' + (busy || !available ? "disabled" : "") + '>Удалить</button></article>';
+      return '<article class="custom-hotkey-row"><kbd>' + esc(item.combo) + '</kbd><span>' + esc(label) + '</span><small class="hotkey-scope-tag">' + (item.scope === "global" ? "Глобально" : "В AUREON") + '</small><button type="button" class="hotkey-remove" data-hotkey-remove="' + esc(item.id) + '" ' + (busy || !available ? "disabled" : "") + '>Удалить</button></article>';
     }).join("") : '<div class="hotkey-empty">Пока нет собственных сочетаний. Добавь первое ниже.</div>';
     const catalogRows = hotkeyCatalog.map((item, index) => {
       const searchText = (item[1] + " " + item[2] + " " + item[0]).toLocaleLowerCase("ru");
@@ -362,8 +364,9 @@
       '<div class="custom-hotkey-list">' + rows + '</div>' +
       '<div class="hotkey-add-form"><label class="hotkey-field"><span>Сочетание клавиш</span><input id="hotkey-capture" type="text" readonly placeholder="Нажми комбинацию" ' + (!available || busy ? "disabled" : "") + '></label>' +
       '<label class="hotkey-field"><span>Действие</span><select id="hotkey-action" ' + (!available || busy ? "disabled" : "") + '>' + actionOptions + '</select></label>' +
+      '<label class="hotkey-field"><span>Область действия</span><select id="hotkey-scope" ' + (!available || busy ? "disabled" : "") + '><option value="in-app">Только в AUREON</option><option value="global">Глобально в Windows</option></select></label>' +
       '<button type="button" id="hotkey-add" class="hotkey-add-button" ' + (!available || busy ? "disabled" : "") + '>Добавить сочетание</button></div>' +
-      '<p class="hotkey-hint">Работают внутри окна AUREON. Для добавления требуется Ctrl или Alt; системные и глобальные сочетания не перехватываются.</p>' +
+      '<p class="hotkey-hint">Глобальные сочетания работают, даже когда AUREON свёрнут, пока приложение запущено. Требуется Ctrl или Alt; системные комбинации защищены. Если Windows или другое приложение уже заняло сочетание, AUREON сообщит об ошибке и сохранит предыдущую конфигурацию.</p>' +
       '<p class="hotkey-save-status" id="hotkey-save-status">' + (bridgeState.settingsError ? esc(bridgeState.settingsError) : (bridgeState.settingSaveRequestId ? "Сохранение…" : (available ? "Все сочетания сохранены локально." : "Подключи системный мост и локальную базу настроек."))) + '</p></section>' +
       '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">СПРАВОЧНИК</div><h2>Сочетания Windows и приложений</h2></div><span class="section-hint hotkey-catalog-count">' + hotkeyCatalog.length + ' сочетаний</span></div>' +
       '<div class="hotkey-filter-bar"><input id="hotkey-filter" type="search" placeholder="Поиск по клавише или описанию…"><select id="hotkey-category"><option value="">Все категории</option><option>Windows</option><option>Проводник</option><option>Текст</option><option>Браузер</option><option>AUREON</option></select></div>' +
@@ -408,6 +411,14 @@
     return true;
   }
 
+  function dispatchHotkeyAction(action) {
+    if (action === "open-home") selectWorkspace("Главная");
+    else if (action === "open-search") { search.focus(); search.select(); }
+    else if (action === "open-performance") selectWorkspace("Производительность");
+    else if (action === "open-startup") selectWorkspace("Автозагрузка");
+    else if (action === "open-files") selectWorkspace("Файловый менеджер");
+  }
+
   function runCustomHotkey(event) {
     if (!bridgeState.settingsLoaded) return false;
     const target = event.target;
@@ -420,14 +431,10 @@
     if (event.altKey) modifiers.push("Alt");
     if (event.shiftKey) modifiers.push("Shift");
     const combo = modifiers.join("+") + "+" + key;
-    const match = getCustomHotkeys().find(item => item.combo === combo);
+    const match = getCustomHotkeys().find(item => item.combo === combo && item.scope === "in-app");
     if (!match) return false;
     event.preventDefault();
-    if (match.action === "open-home") selectWorkspace("Главная");
-    else if (match.action === "open-search") { search.focus(); search.select(); }
-    else if (match.action === "open-performance") selectWorkspace("Производительность");
-    else if (match.action === "open-startup") selectWorkspace("Автозагрузка");
-    else if (match.action === "open-files") selectWorkspace("Файловый менеджер");
+    dispatchHotkeyAction(match.action);
     return true;
   }
 
@@ -1416,6 +1423,7 @@
       const capture = document.getElementById("hotkey-capture");
       const combo = capture?.dataset.combo || "";
       const action = document.getElementById("hotkey-action")?.value || "";
+      const scope = document.getElementById("hotkey-scope")?.value || "in-app";
       const custom = getCustomHotkeys();
       if (!combo) { toast("Сначала нажми сочетание клавиш."); return; }
       const reserved = new Set(["Ctrl+K","Alt+F4","Ctrl+Shift+Esc","Ctrl+Alt+Delete","Ctrl+W","Ctrl+R","Ctrl+T","Ctrl+L","Ctrl+F","Ctrl+S","Ctrl+P","Ctrl+O","Ctrl+N","Ctrl+Shift+N","Ctrl+Shift+T","Ctrl+Tab","Ctrl+Shift+Tab","Ctrl+C","Ctrl+V","Ctrl+X","Ctrl+Z","Ctrl+Y","Ctrl+A","Ctrl+D","Ctrl+H","Ctrl+J","Ctrl+Shift+S","Ctrl+Shift+Delete"]);
@@ -1423,9 +1431,9 @@
         toast("Это сочетание уже используется или зарезервировано.");
         return;
       }
-      if (!customHotkeyActions.some(item => item[0] === action)) return;
+      if (!customHotkeyActions.some(item => item[0] === action) || !["in-app", "global"].includes(scope)) return;
       const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
-      saveCustomHotkeys([...custom, { id, combo, action }]);
+      saveCustomHotkeys([...custom, { id, combo, action, scope }]);
       return;
     }
     const remove = event.target.closest("[data-hotkey-remove]");
@@ -1468,7 +1476,9 @@
   if (window.chrome && window.chrome.webview) {
     window.chrome.webview.addEventListener("message", event => {
       const message = event.data || {};
-      if (message.type === "bridge-status") {
+      if (message.type === "global-hotkey-action") {
+        if (customHotkeyActions.some(item => item[0] === message.action)) dispatchHotkeyAction(message.action);
+      } else if (message.type === "bridge-status") {
         updateBridgeStatus(Boolean(message.connected), Boolean(message.databaseReady));
         requestSystemInfo();
         requestRecentEvents();
