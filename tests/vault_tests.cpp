@@ -118,6 +118,8 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     Check(oldCode.size()==64, "create backup recovery code");
     const auto backup = root / L"first.auvault";
     Check(aureon::vault::CreateBackup(backup.wstring(),oldCode).find(L"\"ok\":true")!=std::wstring::npos, "create encrypted backup");
+    Check(aureon::vault::ValidateBackup(backup.wstring(),oldCode).find(L"\"verified\":true")!=std::wstring::npos, "verify encrypted backup without restoring");
+    Check(aureon::vault::ValidateBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "verify rejects wrong recovery code");
     Check(!ContainsBytes(backup,"backup-round-trip-secret"), "backup does not contain plaintext credential");
     Check(aureon::vault::RestoreBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "wrong code cannot restore backup");
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "failed restore leaves live vault untouched");
@@ -125,10 +127,12 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     fs::copy_file(backup,damaged);
     { std::fstream file(damaged,std::ios::in|std::ios::out|std::ios::binary); file.seekg(-1,std::ios::end); char byte=0; file.read(&byte,1); byte ^= 0x01; file.seekp(-1,std::ios::end); file.write(&byte,1); file.flush(); }
     Check(aureon::vault::RestoreBackup(damaged.wstring(),oldCode).find(L"backup_authentication_failed")!=std::wstring::npos, "modified backup fails authentication");
+    Check(aureon::vault::ValidateBackup(damaged.wstring(),oldCode).find(L"backup_authentication_failed")!=std::wstring::npos, "verify detects modified backup");
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "tampered backup cannot damage live vault");
     const auto truncated = root / L"truncated.auvault";
     fs::copy_file(backup,truncated); fs::resize_file(truncated,fs::file_size(truncated)-1);
     Check(aureon::vault::RestoreBackup(truncated.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "truncated backup is rejected");
+    Check(aureon::vault::ValidateBackup(truncated.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "verify rejects truncated backup");
     const auto appended = root / L"appended.auvault";
     fs::copy_file(backup,appended); { std::ofstream out(appended,std::ios::binary|std::ios::app); out.put('X'); }
     Check(aureon::vault::RestoreBackup(appended.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "backup with trailing bytes is rejected");
