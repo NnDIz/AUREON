@@ -6,6 +6,10 @@ A modular, local-first Windows desktop application for system management, person
 
 > **Status: pre-alpha; Windows runtime validation pending.** The native WebView2 host includes Windows system inventory, a local SQLite event journal, process monitoring and guarded process termination, startup inventory and reversible startup controls, Task Scheduler inventory and reversible task controls, Windows Services inventory and guarded service controls, an Application Control workspace for persistent hung-window detection and Restart Manager file-use diagnostics, a partial native File Manager with drive browsing, single-file Recycle Bin deletion and automatic lock diagnostics, and a local Settings workspace with validated SQLite-backed preferences for accent, density, animation, startup workspace and in-app notifications. These modules are compiled and packaged by Windows x64 CI, but their real-world service and system-operation test matrix has not yet been completed on a Windows desktop. Other management workspaces remain planned or are UI/specification prototypes; this is not yet a tested end-user release.
 
+## Local Settings
+
+See [docs/SETTINGS.md](docs/SETTINGS.md) for the SQLite-backed application preferences and their validation boundaries.
+
 ## Windows Services
 
 See [docs/SERVICE_MANAGER.md](docs/SERVICE_MANAGER.md) for the service inventory, controls, backup and safety boundaries.
