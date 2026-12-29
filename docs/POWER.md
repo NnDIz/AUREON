@@ -2,17 +2,26 @@
 
 ## Scope
 
-The Power workspace reads the power schemes currently installed in Windows and identifies the active scheme. It allows the user to switch to one of the enumerated schemes through the Windows Power API.
+The Power workspace reads the power schemes currently installed in Windows and identifies the active scheme. It allows the user to switch to one of the enumerated schemes through the Windows Power API. It also exposes explicit lock, sleep, hibernate, shutdown and restart actions.
 
 ## Native APIs
 
-- \`PowerEnumerate\` with \`ACCESS_SCHEME\` to enumerate installed schemes.
-- \`PowerGetActiveScheme\` to identify the active scheme.
-- \`PowerReadFriendlyName\` to read each scheme's localized display name.
-- \`PowerSetActiveScheme\` to switch to a selected scheme.
-- No \`powercfg.exe\`, shell command, PowerShell, registry editing or arbitrary command execution is used.
+- `PowerEnumerate` with `ACCESS_SCHEME` to enumerate installed schemes.
+- `PowerGetActiveScheme` to identify the active scheme.
+- `PowerReadFriendlyName` to read each scheme's localized display name.
+- `PowerSetActiveScheme` to switch to a selected scheme.
+- `LockWorkStation` to lock the current interactive session.
+- `SetSuspendState` for sleep and hibernation, without force-critical or disable-wake flags.
+- `ExitWindowsEx` for shutdown and restart, with `SeShutdownPrivilege` enabled only for the call.
+- No `powercfg.exe`, shell command, PowerShell, registry editing or arbitrary command execution is used.
 
 The native host validates the requested GUID and confirms it belongs to the current enumerated set before changing the active plan. The UI requires explicit confirmation. Results are returned with a specific status and generic local audit events; no unrelated system settings are modified.
+
+## Confirmed power actions
+
+Every direct action requires an explicit UI confirmation and a native `confirmed: true` flag. The native action allow-list contains only `lock`, `sleep`, `hibernate`, `shutdown` and `restart`. Shutdown and restart do not use `EWX_FORCE` or `EWX_FORCEIFHUNG`; Windows is allowed to ask applications to close normally and may reject or delay the request when applications have unsaved work. The shutdown privilege is restored after the request.
+
+The UI reports when a command has been accepted by Windows, not that shutdown or restart has necessarily completed. A sleep/hibernation response may arrive only after the computer wakes. Shutdown/restart can close AUREON before a final response is displayed.
 
 ## Current limitations
 
@@ -26,11 +35,11 @@ The native host validates the requested GUID and confirms it belongs to the curr
 ## Confirmed power actions
 
 The workspace also exposes five direct actions:
-- Lock the current Windows session with \`LockWorkStation\`.
-- Enter sleep or hibernation with \`SetSuspendState\`, without force-critical or disable-wake flags.
-- Request shutdown or restart with \`ExitWindowsEx\` and the required \`SeShutdownPrivilege\` enabled only for the call.
+- Lock the current Windows session with `LockWorkStation`.
+- Enter sleep or hibernation with `SetSuspendState`, without force-critical or disable-wake flags.
+- Request shutdown or restart with `ExitWindowsEx` and the required `SeShutdownPrivilege` enabled only for the call.
 
-Every action requires a visible UI confirmation and a native \`confirmed: true\` flag. The native action allow-list contains only \`lock\`, \`sleep\`, \`hibernate\`, \`shutdown\` and \`restart\`. Shutdown and restart do not use \`EWX_FORCE\` or \`EWX_FORCEIFHUNG\`; Windows is allowed to ask applications to close normally and may reject or delay the request when applications have unsaved work.
+Every action requires a visible UI confirmation and a native `confirmed: true` flag. The native action allow-list contains only `lock`, `sleep`, `hibernate`, `shutdown` and `restart`. Shutdown and restart do not use `EWX_FORCE` or `EWX_FORCEIFHUNG`; Windows is allowed to ask applications to close normally and may reject or delay the request when applications have unsaved work.
 
 The privilege state is restored after the shutdown/restart request. A generic audit event records success or failure without logging document names or other application data.
 
