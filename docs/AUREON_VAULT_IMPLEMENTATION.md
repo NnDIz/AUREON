@@ -2,7 +2,7 @@
 
 > Implementation snapshot (2026-12-29): the native baseline includes AES-256-GCM record encryption, DPAPI current-user key wrapping, a dedicated SQLite file, and a WebView2 request bridge. Unlock now requires a Windows user-verification prompt followed by a separate in-app confirmation within 45 seconds. The Windows verification runs on a worker thread and is owned by the desktop window. This is still an early development implementation, not a security-audited release. Windows Hello may use the configured Windows PIN; the API proves user verification, not biometric-only identity.
 
-Status: foundation specification. This document is not a claim that Vault is implemented or security-audited.
+Status: early implementation in progress. This document describes intended behavior and current implementation; passing CI is not a security audit or release approval.
 
 ## Product scope
 
