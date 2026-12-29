@@ -394,6 +394,7 @@ void AppendBackupJson(std::wstringstream& json, bool& first, const BackupEntry& 
         << L"\"source\":\"Планировщик заданий · " << JsonEscape(item.trigger) << L"\","
         << L"\"location\":\"" << JsonEscape(item.path) << L"\","
         << L"\"command\":\"" << JsonEscape(item.command) << L"\","
+        << L"\"kind\":\"task\","
         << L"\"canRestore\":" << (item.canRestore ? L"true" : L"false") << L"}";
 }
 
