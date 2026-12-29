@@ -638,8 +638,12 @@ std::string DisableStartupItem(const std::wstring& token)
     const auto backupPath = backupDirectory / item.path.filename();
     if (!StoreFolderBackup(item, backupPath)) return WideToUtf8(Result(L"backup_failed"));
     if (!MoveFileExW(item.path.c_str(), backupPath.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH)) {
+        const DWORD moveError = GetLastError();
         DeleteBackupKey(token);
-        return WideToUtf8(Result(GetLastError() == ERROR_ACCESS_DENIED ? L"access_denied" : L"file_move_failed"));
+        std::error_code cleanupError;
+        std::filesystem::remove(backupPath, cleanupError);
+        std::filesystem::remove(backupDirectory, cleanupError);
+        return WideToUtf8(Result(moveError == ERROR_ACCESS_DENIED ? L"access_denied" : L"file_move_failed"));
     }
     return WideToUtf8(Result(L"disabled"));
 }
