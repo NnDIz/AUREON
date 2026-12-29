@@ -2,6 +2,7 @@
 #define _UNICODE
 
 #include <windows.h>
+#include <commdlg.h>
 #include <wrl.h>
 #include <WebView2.h>
 #include <filesystem>
@@ -459,7 +460,8 @@ namespace {
             type != L"vault-confirm-unlock" && type != L"vault-lock" &&
             type != L"vault-list" && type != L"vault-get" &&
             type != L"vault-save" && type != L"vault-delete" &&
-            type != L"vault-recovery-create" && type != L"vault-recovery-unlock") return S_OK;
+            type != L"vault-recovery-create" && type != L"vault-recovery-unlock" &&
+            type != L"vault-recovery-rotate" && type != L"vault-backup-export" && type != L"vault-backup-restore") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -532,6 +534,28 @@ namespace {
             }
             else if (type == L"vault-unlock") data = L"{\"ok\":false,\"error\":\"hello_required\"}";
             else if (type == L"vault-recovery-create") data = aureon::vault::CreateRecoveryCode();
+            else if (type == L"vault-recovery-rotate") {
+                if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
+                else data = aureon::vault::RotateRecoveryCode();
+            }
+            else if (type == L"vault-backup-export" || type == L"vault-backup-restore") {
+                auto recoveryCode = ReadJsonString(message, L"recoveryCode");
+                if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
+                else {
+                    wchar_t selectedPath[32768]{};
+                    static const wchar_t filter[] = L"AUREON Vault backup (*.auvault)\0*.auvault\0All files (*.*)\0*.*\0\0";
+                    OPENFILENAMEW dialog{}; dialog.lStructSize = sizeof(dialog); dialog.hwndOwner = g_mainWindow;
+                    dialog.lpstrFilter = filter; dialog.lpstrFile = selectedPath; dialog.nMaxFile = static_cast<DWORD>(std::size(selectedPath));
+                    dialog.lpstrDefExt = L"auvault"; dialog.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+                    const BOOL chosen = type == L"vault-backup-export"
+                        ? GetSaveFileNameW(&dialog)
+                        : (dialog.Flags |= OFN_FILEMUSTEXIST, GetOpenFileNameW(&dialog));
+                    if (!chosen) data = L"{\"ok\":false,\"error\":\"dialog_cancelled\"}";
+                    else if (type == L"vault-backup-export") data = aureon::vault::CreateBackup(selectedPath, recoveryCode);
+                    else data = aureon::vault::RestoreBackup(selectedPath, recoveryCode);
+                }
+                if (!recoveryCode.empty()) SecureZeroMemory(recoveryCode.data(), recoveryCode.size() * sizeof(wchar_t));
+            }
             else if (type == L"vault-recovery-unlock") {
                 auto recoveryCode = ReadJsonString(message, L"recoveryCode");
                 data = aureon::vault::Recover(recoveryCode);
