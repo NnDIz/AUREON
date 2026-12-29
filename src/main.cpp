@@ -11,6 +11,8 @@
 #include <memory>
 #include <cwctype>
 #include <cwchar>
+#include <vector>
+#include <algorithm>
 #include "system_info.h"
 #include "database.h"
 #include "process_monitor.h"
@@ -58,6 +60,8 @@ namespace {
     std::thread g_fileScanWorker;
     std::thread g_fileActionWorker;
     std::atomic<bool> g_shuttingDown{ false };
+    struct GlobalHotkey { int id = 0; UINT modifiers = 0; UINT virtualKey = 0; std::wstring combo; std::wstring action; };
+    std::vector<GlobalHotkey> g_globalHotkeys;
 
     std::wstring ToFileUrl(const std::filesystem::path& path)
     {
@@ -179,6 +183,145 @@ namespace {
         while (pos < json.size() && iswspace(json[pos])) ++pos;
         return json.compare(pos, 4, L"true") == 0 &&
             (pos + 4 == json.size() || json[pos + 4] == L',' || json[pos + 4] == L'}');
+    }
+
+    bool ParseHotkeyCombination(const std::wstring& combo, UINT& modifiers, UINT& virtualKey)
+    {
+        modifiers = MOD_NOREPEAT;
+        virtualKey = 0;
+        if (combo.empty() || combo.size() > 40) return false;
+        size_t start = 0;
+        bool hasControlOrAlt = false;
+        bool hasKey = false;
+        int modifierCount = 0;
+        while (start < combo.size()) {
+            const size_t end = combo.find(L'+', start);
+            const std::wstring part = combo.substr(start, end == std::wstring::npos ? std::wstring::npos : end - start);
+            if (part.empty()) return false;
+            if (part == L"Ctrl" && !(modifiers & MOD_CONTROL)) {
+                modifiers |= MOD_CONTROL; hasControlOrAlt = true; ++modifierCount;
+            } else if (part == L"Alt" && !(modifiers & MOD_ALT)) {
+                modifiers |= MOD_ALT; hasControlOrAlt = true; ++modifierCount;
+            } else if (part == L"Shift" && !(modifiers & MOD_SHIFT)) {
+                modifiers |= MOD_SHIFT; ++modifierCount;
+            } else {
+                if (hasKey || end != std::wstring::npos) return false;
+                if (part.size() == 1) {
+                    const wchar_t ch = part[0];
+                    if (ch >= L'A' && ch <= L'Z') virtualKey = static_cast<UINT>(ch);
+                    else if (ch >= L'0' && ch <= L'9') virtualKey = static_cast<UINT>(ch);
+                    else return false;
+                } else if (part.size() >= 2 && part[0] == L'F') {
+                    wchar_t* tail = nullptr;
+                    const long number = std::wcstol(part.c_str() + 1, &tail, 10);
+                    if (!tail || *tail != L'\0' || number < 1 || number > 12) return false;
+                    virtualKey = VK_F1 + static_cast<UINT>(number - 1);
+                } else return false;
+                hasKey = true;
+            }
+            if (end == std::wstring::npos) break;
+            start = end + 1;
+        }
+        return hasKey && hasControlOrAlt && modifierCount <= 3 && virtualKey != 0;
+    }
+
+    bool IsReservedGlobalHotkey(const std::wstring& combo)
+    {
+        static const std::vector<std::wstring> reserved = {
+            L"Alt+F4", L"Ctrl+Alt+Delete", L"Ctrl+Shift+Esc", L"Win+L",
+            L"Win+D", L"Win+E", L"Win+I", L"Win+R", L"Win+Tab",
+            L"Ctrl+K", L"Ctrl+W", L"Ctrl+T", L"Ctrl+Shift+T",
+            L"Ctrl+Tab", L"Ctrl+Shift+Tab", L"Ctrl+R", L"Ctrl+L",
+            L"Ctrl+F", L"Ctrl+S", L"Ctrl+N", L"Ctrl+O"
+        };
+        return std::find(reserved.begin(), reserved.end(), combo) != reserved.end();
+    }
+
+    bool BuildGlobalHotkeyList(const std::wstring& json, std::vector<GlobalHotkey>& output)
+    {
+        output.clear();
+        if (json.size() > 8192 || json.empty() || json.front() != L'[' || json.back() != L']') return false;
+        size_t pos = 1;
+        while (pos + 1 < json.size()) {
+            while (pos < json.size() && (iswspace(json[pos]) || json[pos] == L',')) ++pos;
+            if (pos >= json.size() || json[pos] == L']') break;
+            if (json[pos] != L'{') return false;
+            const size_t objectStart = pos;
+            int depth = 0;
+            bool inString = false;
+            bool escaped = false;
+            for (; pos < json.size(); ++pos) {
+                const wchar_t ch = json[pos];
+                if (inString) {
+                    if (escaped) escaped = false;
+                    else if (ch == L'\\') escaped = true;
+                    else if (ch == L'"') inString = false;
+                    continue;
+                }
+                if (ch == L'"') inString = true;
+                else if (ch == L'{') ++depth;
+                else if (ch == L'}' && --depth == 0) { ++pos; break; }
+            }
+            if (depth != 0 || inString) return false;
+            const std::wstring item = json.substr(objectStart, pos - objectStart);
+            const auto scope = ReadJsonString(item, L"scope");
+            if (scope.empty() || scope == L"in-app") continue;
+            if (scope != L"global") return false;
+            const auto combo = ReadJsonString(item, L"combo");
+            const auto action = ReadJsonString(item, L"action");
+            static const std::vector<std::wstring> allowedActions = {
+                L"open-home", L"open-search", L"open-performance", L"open-startup", L"open-files"
+            };
+            UINT modifiers = 0, virtualKey = 0;
+            if (!ParseHotkeyCombination(combo, modifiers, virtualKey) ||
+                IsReservedGlobalHotkey(combo) ||
+                std::find(allowedActions.begin(), allowedActions.end(), action) == allowedActions.end())
+                return false;
+            if (std::any_of(output.begin(), output.end(), [&](const GlobalHotkey& entry) {
+                return entry.combo == combo;
+            })) return false;
+            if (output.size() >= 32) return false;
+            GlobalHotkey entry;
+            entry.id = 0xA400 + static_cast<int>(output.size());
+            entry.modifiers = modifiers;
+            entry.virtualKey = virtualKey;
+            entry.combo = combo;
+            entry.action = action;
+            output.push_back(std::move(entry));
+        }
+        return true;
+    }
+
+    bool RegisterGlobalHotkeySet(const std::vector<GlobalHotkey>& entries)
+    {
+        std::vector<int> registered;
+        for (const auto& entry : entries) {
+            if (!RegisterHotKey(g_mainWindow, entry.id, entry.modifiers, entry.virtualKey)) {
+                for (const int id : registered) UnregisterHotKey(g_mainWindow, id);
+                return false;
+            }
+            registered.push_back(entry.id);
+        }
+        return true;
+    }
+
+    bool ApplyGlobalHotkeys(const std::wstring& json, std::wstring& error)
+    {
+        std::vector<GlobalHotkey> candidate;
+        if (!BuildGlobalHotkeyList(json, candidate)) {
+            error = L"invalid_hotkey_definition";
+            return false;
+        }
+        const auto previous = g_globalHotkeys;
+        for (const auto& entry : previous) UnregisterHotKey(g_mainWindow, entry.id);
+        if (!RegisterGlobalHotkeySet(candidate)) {
+            RegisterGlobalHotkeySet(previous);
+            error = L"global_hotkey_conflict";
+            return false;
+        }
+        g_globalHotkeys = std::move(candidate);
+        error.clear();
+        return true;
     }
 
     bool ValidStartupToken(const std::wstring& value)
