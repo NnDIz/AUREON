@@ -1398,7 +1398,7 @@
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
-    window.scrollTo({top: 0, behavior: "smooth"});
+    window.scrollTo({top: 0, behavior: document.body.classList.contains("reduce-motion") ? "auto" : "smooth"});
   }
 
   content.addEventListener("change", event => {
