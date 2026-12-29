@@ -69,7 +69,8 @@ namespace {
             L"System", L"Registry", L"smss.exe", L"csrss.exe", L"wininit.exe",
             L"winlogon.exe", L"services.exe", L"lsass.exe", L"svchost.exe",
             L"fontdrvhost.exe", L"dwm.exe", L"Memory Compression", L"Secure System",
-            L"Idle", L"MsMpEng.exe", L"NisSrv.exe", L"SecurityHealthService.exe"
+            L"Idle", L"MsMpEng.exe", L"NisSrv.exe", L"SecurityHealthService.exe",
+            L"explorer.exe"
         };
         for (const auto* item : protectedNames) if (_wcsicmp(name.c_str(), item) == 0) return true;
         return false;
