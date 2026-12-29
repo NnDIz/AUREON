@@ -1684,10 +1684,16 @@
 
   function generateVaultPassword() {
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*()-_=+";
-    const bytes = new Uint8Array(24);
-    crypto.getRandomValues(bytes);
+    const limit = Math.floor(256 / alphabet.length) * alphabet.length;
     let result = "";
-    for (const byte of bytes) result += alphabet[byte % alphabet.length];
+    while (result.length < 24) {
+      const bytes = new Uint8Array(48);
+      crypto.getRandomValues(bytes);
+      for (const byte of bytes) {
+        if (byte < limit) result += alphabet[byte % alphabet.length];
+        if (result.length === 24) break;
+      }
+    }
     const field = document.getElementById("vault-password");
     if (field) { field.value = result; field.type = "text"; field.focus(); }
   }
