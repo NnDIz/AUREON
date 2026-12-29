@@ -545,7 +545,7 @@ namespace {
                     wchar_t selectedPath[32768]{};
                     static const wchar_t filter[] = L"AUREON Vault backup (*.auvault)\0*.auvault\0All files (*.*)\0*.*\0\0";
                     OPENFILENAMEW dialog{}; dialog.lStructSize = sizeof(dialog); dialog.hwndOwner = g_mainWindow;
-                    dialog.lpstrFilter = filter; dialog.lpstrFile = selectedPath; dialog.nMaxFile = static_cast<DWORD>(std::size(selectedPath));
+                    dialog.lpstrFilter = filter; dialog.lpstrFile = selectedPath; dialog.nMaxFile = static_cast<DWORD>(_countof(selectedPath));
                     dialog.lpstrDefExt = L"auvault"; dialog.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
                     const BOOL chosen = type == L"vault-backup-export"
                         ? GetSaveFileNameW(&dialog)
