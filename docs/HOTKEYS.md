@@ -32,7 +32,7 @@ A central catalogue and manager for keyboard shortcuts from Windows, AUREON and 
 A shortcut is not shown as active until Windows registration succeeds. Failed registration must preserve the previous working configuration.
 
 ## Native implementation
-- C++ Windows service uses RegisterHotKey / UnregisterHotKey for supported global combinations, with a message loop owned by the application host or a dedicated worker.
+- The current implementation registers global combinations with RegisterHotKey / UnregisterHotKey against the AUREON main window and handles WM_HOTKEY in the host window message loop.
 - Use WM_HOTKEY to dispatch a stable action ID to the internal action router.
 - In-app shortcuts use the UI event layer and must not register globally.
 - Do not use low-level keyboard hooks or record arbitrary keystrokes for ordinary shortcut handling.
@@ -66,7 +66,7 @@ No arbitrary command-line strings, scripts, PowerShell snippets or unrestricted 
 - id: stable random identifier.
 - label and description: user-facing text.
 - key_chord: normalized modifier/key representation.
-- scope: global or aureon.
+- scope: global or in-app.
 - action_id: allow-listed action identifier.
 - source: windows_catalogue, aureon, application or custom.
 - enabled, registration_state, last_error.
@@ -82,15 +82,15 @@ No arbitrary command-line strings, scripts, PowerShell snippets or unrestricted 
 - Tests cover normalization, duplicate detection, conflict handling, registration failure, unregister-on-exit and action allow-list enforcement.
 
 
-## Current implementation (AUREON 0.12.0)
+## Current implementation (AUREON 0.13.0)
 
 The current UI includes a searchable, category-filtered reference list for Windows, File Explorer, text editing, browsers and AUREON. It is a curated reference, not a complete enumeration of all application shortcuts.
 
-Custom in-app bindings can be added and removed. The current action allow-list is limited to opening the AUREON home, focusing navigation search, and opening Performance, Startup Manager or File Manager. Bindings are persisted as a bounded JSON string in the existing `app_settings` table under `hotkeys.custom`.
+Custom in-app and global bindings can be added and removed. The current action allow-list is limited to opening the AUREON home, focusing navigation search, and opening Performance, Startup Manager or File Manager. Bindings are persisted as a bounded JSON string in the existing `app_settings` table under `hotkeys.custom`.
 
-The current combination capture accepts Ctrl or Alt plus an alphanumeric key or F1–F12, optionally with Shift. Common browser/system shortcuts and the built-in Ctrl+K search shortcut are reserved. Duplicate custom combinations are rejected. Bindings only run while the AUREON window is active.
+The current combination capture accepts Ctrl or Alt plus an alphanumeric key or F1–F12, optionally with Shift. Common browser/system shortcuts and the built-in Ctrl+K search shortcut are reserved. Duplicate custom combinations are rejected. In-app bindings run while the AUREON window is active. Global bindings use Windows `RegisterHotKey`, remain active while AUREON is running, and bring the AUREON window to the foreground before dispatching one of the allow-listed navigation actions. The native host caps global bindings at 32 and attempts to restore the previous set if registration or persistence fails.
 
-Not yet implemented: global `RegisterHotKey` registration, OS-wide conflict detection, editable action catalogue, safe mode/emergency global disable, profiles and import/export. CI compilation is not a substitute for testing shortcut capture and dispatch in a running WebView2 window.
+Not yet implemented: OS-wide conflict enumeration, editable action catalogue, safe mode/emergency global disable, profiles and import/export. CI compilation is not a substitute for testing shortcut capture and dispatch in a running WebView2 window.
 
 
 ## Native global registration (AUREON 0.13.0)
