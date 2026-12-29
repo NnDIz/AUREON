@@ -247,6 +247,10 @@ namespace {
         case WM_APP_ACTION_RESULT: {
             std::unique_ptr<ProcessActionResult> result(reinterpret_cast<ProcessActionResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
+                const auto actionStatus = ReadJsonString(result->data, L"status");
+                const bool actionSucceeded = actionStatus == L"graceful_closed" || actionStatus == L"force_terminated";
+                aureon::LogEvent(actionSucceeded ? "info" : "warning", "process", "process.action.result",
+                    actionSucceeded ? "Process close action succeeded" : "Process close action did not complete successfully");
                 const std::wstring response = L"{\"type\":\"process-action-result\",\"requestId\":\"" +
                     result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
                 g_webView->PostWebMessageAsJson(response.c_str());
