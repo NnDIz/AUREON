@@ -52,3 +52,12 @@ button,input{font:inherit}.app-shell{min-height:100vh;display:grid;grid-template
 .process-terminate:hover:not(:disabled){background:#482536;border-color:#a45c79}
 .process-terminate:disabled{opacity:.45;cursor:not-allowed}
 .process-action-muted{font-size:10px;color:#786f81}
+
+
+/* Startup manager */
+.startup-table{min-width:920px;table-layout:fixed}
+.startup-table th:nth-child(1){width:18%}.startup-table th:nth-child(2){width:18%}.startup-table th:nth-child(3){width:12%}.startup-table th:nth-child(4){width:40%}.startup-table th:nth-child(5){width:12%}
+.startup-table td{vertical-align:top}
+.startup-location{display:block;margin-top:5px;color:#857b91;font-size:9px;overflow-wrap:anywhere}
+.startup-command{max-width:440px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#a99eb5!important;font-size:10px!important}
+.startup-state{display:inline-flex;align-items:center;padding:5px 8px;border:1px solid #3c604c;border-radius:20px;color:#9bd3ad;background:#1a30251f;font-size:9px;white-space:nowrap}
