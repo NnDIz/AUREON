@@ -599,7 +599,14 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
         static_cast<ULONG>(length),container.data(),41,plain.data(),written)&&written==length;
     Wipe(container.data(),container.size());Wipe(backupKey.data(),32);
     if(!decrypted){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_authentication_failed");}
-    if(g_db){sqlite3_wal_checkpoint_v2(g_db,nullptr,SQLITE_CHECKPOINT_TRUNCATE,nullptr,nullptr);sqlite3_close(g_db);g_db=nullptr;}
+    if(g_db){
+        if(sqlite3_db_cacheflush(g_db)!=SQLITE_OK){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"storage_flush_failed");}
+        if(sqlite3_wal_checkpoint_v2(g_db,nullptr,SQLITE_CHECKPOINT_TRUNCATE,nullptr,nullptr)!=SQLITE_OK){
+            Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"storage_checkpoint_failed");
+        }
+        if(sqlite3_close(g_db)!=SQLITE_OK){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"storage_close_failed");}
+        g_db=nullptr;
+    }
     Wipe(g_key.data(),g_key.size());g_unlocked=false;
     std::filesystem::path temp=livePath;temp+=L".restore.tmp";
     std::filesystem::path rollback=livePath;rollback+=L".restore.rollback";
