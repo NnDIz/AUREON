@@ -1665,6 +1665,23 @@
     }
   });
   function refreshVaultStatus() { requestVault("status"); }
+  let vaultClipboardTimer = null;
+  let vaultCopiedValue = null;
+  async function copyVaultSecret(value) {
+    if (!navigator.clipboard?.writeText) throw new Error("clipboard_unavailable");
+    await navigator.clipboard.writeText(value);
+    vaultCopiedValue = value;
+    clearTimeout(vaultClipboardTimer);
+    vaultClipboardTimer = setTimeout(async () => {
+      try {
+        if (vaultCopiedValue && navigator.clipboard?.readText && await navigator.clipboard.readText() === vaultCopiedValue)
+          await navigator.clipboard.writeText("");
+      } catch {}
+      vaultCopiedValue = null;
+      vaultClipboardTimer = null;
+    }, 30000);
+  }
+
   function generateVaultPassword() {
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*()-_=+";
     const bytes = new Uint8Array(24);
@@ -1839,8 +1856,9 @@
       if (!entry?.payload) { vaultState.pendingEntryAction = { type: "copy", id: copy.dataset.vaultCopy }; requestVault("get", { id: copy.dataset.vaultCopy }); return; }
       const password = entry?.payload?.password;
       if (!password) { toast("В записи нет пароля."); return; }
-      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(password)
-        .then(() => { entry.payload = null; vaultState.revealId = null; renderVault(); toast("Пароль скопирован. Очисти буфер обмена после использования."); }).catch(() => toast("Windows не разрешила доступ к буферу обмена."));
+      copyVaultSecret(password)
+        .then(() => { entry.payload = null; vaultState.revealId = null; renderVault(); toast("Пароль скопирован. AUREON попробует очистить буфер через 30 секунд, если он не изменится."); })
+        .catch(() => toast("Не удалось скопировать пароль. Проверь разрешения буфера обмена."));
       else toast("Буфер обмена недоступен в этом режиме.");
       return;
     }
@@ -2033,12 +2051,12 @@
             }
             if (pending && pending.id === data.id && pending.type === "copy") {
               const password = entry?.payload?.password || "";
-              if (password && navigator.clipboard?.writeText)
-                navigator.clipboard.writeText(password).then(() => {
+              if (password)
+                copyVaultSecret(password).then(() => {
                   if (entry) entry.payload = null;
                   vaultState.revealId = null;
                   renderVault();
-                  toast("Пароль скопирован. Очисти буфер обмена после использования.");
+                  toast("Пароль скопирован. AUREON попробует очистить буфер через 30 секунд, если он не изменится.");
                 }).catch(() => toast("Не удалось скопировать пароль."));
               else toast(password ? "Буфер обмена недоступен." : "В записи нет пароля.");
             }
