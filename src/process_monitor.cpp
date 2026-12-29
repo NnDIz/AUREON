@@ -169,7 +169,7 @@ namespace {
         auto* context = reinterpret_cast<CloseWindowContext*>(parameter);
         DWORD ownerPid = 0;
         GetWindowThreadProcessId(window, &ownerPid);
-        if (ownerPid == context->pid && IsWindowVisible(window)) {
+        if (ownerPid == context->pid) {
             PostMessageW(window, WM_CLOSE, 0, 0);
         }
         return TRUE;
