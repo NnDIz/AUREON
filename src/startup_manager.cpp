@@ -2,6 +2,7 @@
 #define _UNICODE
 
 #include "startup_manager.h"
+#include "task_scheduler_manager.h"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -588,7 +589,8 @@ std::string BuildStartupItemsJson()
     for (const auto& item : registryItems) AppendRegistryJson(json, first, item);
     for (const auto& item : folderItems) AppendFolderJson(json, first, item);
     json << L"],\"backups\":" << BuildBackupsJson()
-         << L",\"complete\":true,\"scope\":\"registry_run_and_startup_folders\"}";
+         << L",\"scheduledTasks\":" << Utf8ToWide(BuildScheduledStartupTasksJson())
+         << L",\"complete\":true,\"scope\":\"registry_run_startup_folders_and_task_scheduler\"}";
     return WideToUtf8(json.str());
 }
 
