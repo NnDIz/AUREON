@@ -17,6 +17,9 @@
 #include <memory>
 #include <cstring>
 #include <cwctype>
+#include <fstream>
+#include <limits>
+#include <cstdint>
 
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "crypt32.lib")
@@ -27,6 +30,8 @@ namespace {
     constexpr ULONG kNonceBytes = 12;
     constexpr ULONG kTagBytes = 16;
     constexpr size_t kMaxPayloadBytes = 128 * 1024;
+    constexpr size_t kMaxBackupBytes = 256ull * 1024ull * 1024ull;
+    constexpr size_t kBackupHeaderBytes = 41;
     sqlite3* g_db = nullptr;
     std::mutex g_mutex;
 #ifdef AUREON_VAULT_TESTING
@@ -219,7 +224,7 @@ namespace {
     }
 
     bool AesGcmEncrypt(const BYTE* keyBytes, const BYTE* plain, ULONG plainSize, const BYTE* aad, ULONG aadSize,
-        std::vector<BYTE>& nonce, std::vector<BYTE>& tag, std::vector<BYTE>& cipher) {
+        std::vector<BYTE>& nonce, std::vector<BYTE>& tag, std::vector<BYTE>& cipher, const BYTE* fixedNonce = nullptr) {
         BCRYPT_ALG_HANDLE alg = nullptr; BCRYPT_KEY_HANDLE key = nullptr;
         DWORD objectSize = 0, got = 0; std::vector<BYTE> object; ULONG written = 0; bool ok = false;
         if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_AES_ALGORITHM, nullptr, 0) < 0) return false;
@@ -228,7 +233,8 @@ namespace {
         object.resize(objectSize);
         if (BCryptGenerateSymmetricKey(alg, &key, object.data(), objectSize, const_cast<PUCHAR>(keyBytes), 32, 0) < 0) goto done;
         nonce.resize(12); tag.resize(16); cipher.resize(plainSize + 16);
-        if (BCryptGenRandom(nullptr, nonce.data(), 12, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) goto done;
+        if (fixedNonce) memcpy(nonce.data(), fixedNonce, 12);
+        else if (BCryptGenRandom(nullptr, nonce.data(), 12, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) goto done;
         {
             BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO auth; BCRYPT_INIT_AUTH_MODE_INFO(auth);
             auth.pbNonce = nonce.data(); auth.cbNonce = 12; auth.pbAuthData = const_cast<PUCHAR>(aad); auth.cbAuthData = aadSize;
