@@ -42,7 +42,8 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [ ] Read-only Windows power-plan inventory and active-plan identification (implemented; Windows runtime validation pending)
 - [ ] Confirmed switching among installed power plans through PowerSetActiveScheme (implemented; Windows runtime validation pending)
 - [ ] Confirmed lock, sleep, hibernate, shutdown and restart actions (implemented; Windows runtime validation pending)
-- Sleep timers and battery configuration (not implemented)
+- [ ] Read-only battery and AC-line status through GetSystemPowerStatus (implemented; Windows runtime validation pending)
+- Sleep/display timers and battery configuration (not implemented)
 - Hardware telemetry with capability detection
 
 **Exit criteria:** supported actions work on Windows 10/11 and are audited.
