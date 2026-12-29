@@ -688,6 +688,8 @@ std::string RestoreStartupItem(const std::wstring& token)
             raw.empty() ? nullptr : raw.data(), static_cast<DWORD>(raw.size()));
         RegCloseKey(target);
         if (setStatus != ERROR_SUCCESS) return WideToUtf8(Result(setStatus == ERROR_ACCESS_DENIED ? L"access_denied" : L"restore_failed"));
+        const LONG flushStatus = RegFlushKey(target);
+        if (flushStatus != ERROR_SUCCESS) return WideToUtf8(Result(L"restore_flush_failed"));
         DeleteBackupKey(token);
         return WideToUtf8(Result(L"restored"));
     }
