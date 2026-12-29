@@ -540,7 +540,7 @@ namespace {
             }
             else if (type == L"vault-backup-export" || type == L"vault-backup-restore" || type == L"vault-backup-verify") {
                 auto recoveryCode = ReadJsonString(message, L"recoveryCode");
-                if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
+                if (type != L"vault-backup-verify" && !ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
                 else {
                     wchar_t selectedPath[32768]{};
                     static const wchar_t filter[] = L"AUREON Vault backup (*.auvault)\0*.auvault\0All files (*.*)\0*.*\0\0";
