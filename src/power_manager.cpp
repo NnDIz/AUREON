@@ -1,0 +1,139 @@
+#include "power_manager.h"
+
+#include <powrprof.h>
+#include <objbase.h>
+#include <vector>
+#include <string>
+#include <algorithm>
+
+namespace aureon {
+namespace {
+    std::wstring EscapeJson(const std::wstring& value)
+    {
+        std::wstring result;
+        result.reserve(value.size() + 16);
+        for (const wchar_t ch : value) {
+            switch (ch) {
+            case L'"': result += L"\\\""; break;
+            case L'\\': result += L"\\\\"; break;
+            case L'\b': result += L"\\b"; break;
+            case L'\f': result += L"\\f"; break;
+            case L'\n': result += L"\\n"; break;
+            case L'\r': result += L"\\r"; break;
+            case L'\t': result += L"\\t"; break;
+            default:
+                if (ch < 0x20) {
+                    wchar_t buffer[7]{};
+                    swprintf_s(buffer, L"\\u%04x", static_cast<unsigned int>(ch));
+                    result += buffer;
+                } else result += ch;
+            }
+        }
+        return result;
+    }
+
+    std::string WideToUtf8(const std::wstring& value)
+    {
+        if (value.empty()) return {};
+        const int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+            value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+        if (length <= 0) return {};
+        std::string output(static_cast<size_t>(length), '\0');
+        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+            value.data(), static_cast<int>(value.size()), output.data(), length, nullptr, nullptr);
+        return output;
+    }
+
+    std::wstring GuidToString(const GUID& guid)
+    {
+        wchar_t buffer[40]{};
+        if (!StringFromGUID2(guid, buffer, static_cast<int>(std::size(buffer)))) return {};
+        return buffer;
+    }
+
+    std::wstring ReadPlanName(const GUID& guid)
+    {
+        DWORD size = 0;
+        DWORD status = PowerReadFriendlyName(nullptr, &guid, nullptr, nullptr, nullptr, &size);
+        if (status != ERROR_MORE_DATA && status != ERROR_SUCCESS) return L"План питания";
+        if (size < sizeof(wchar_t) || size > 65536) return L"План питания";
+        std::vector<UCHAR> buffer(size + sizeof(wchar_t), 0);
+        status = PowerReadFriendlyName(nullptr, &guid, nullptr, nullptr, buffer.data(), &size);
+        if (status != ERROR_SUCCESS) return L"План питания";
+        return std::wstring(reinterpret_cast<const wchar_t*>(buffer.data()));
+    }
+
+    bool EnumeratePlans(std::vector<PowerPlan>& plans, std::wstring& error)
+    {
+        plans.clear();
+        error.clear();
+        GUID active{};
+        GUID* activePointer = nullptr;
+        if (PowerGetActiveScheme(nullptr, &activePointer) == ERROR_SUCCESS && activePointer) {
+            active = *activePointer;
+            LocalFree(activePointer);
+            activePointer = nullptr;
+        } else {
+            error = L"active_plan_unavailable";
+        }
+
+        for (ULONG index = 0; index < 64; ++index) {
+            GUID guid{};
+            DWORD size = sizeof(guid);
+            const DWORD status = PowerEnumerate(nullptr, nullptr, nullptr, ACCESS_SCHEME,
+                index, reinterpret_cast<UCHAR*>(&guid), &size);
+            if (status == ERROR_NO_MORE_ITEMS) break;
+            if (status != ERROR_SUCCESS || size != sizeof(guid)) {
+                if (plans.empty()) error = L"enumeration_failed";
+                break;
+            }
+            PowerPlan plan;
+            plan.id = GuidToString(guid);
+            plan.name = ReadPlanName(guid);
+            plan.active = IsEqualGUID(guid, active) != 0;
+            plans.push_back(std::move(plan));
+        }
+        if (plans.empty() && error.empty()) error = L"no_power_plans";
+        return !plans.empty();
+    }
+}
+
+std::string BuildPowerPlansJson()
+{
+    std::vector<PowerPlan> plans;
+    std::wstring error;
+    const bool ok = EnumeratePlans(plans, error);
+    std::wstring json = L"{\"complete\":" + std::wstring(ok ? L"true" : L"false") +
+        L",\"error\":\"" + EscapeJson(error) + L"\",\"plans\":[";
+    for (size_t i = 0; i < plans.size(); ++i) {
+        if (i) json += L",";
+        json += L"{\"id\":\"" + EscapeJson(plans[i].id) +
+            L"\",\"name\":\"" + EscapeJson(plans[i].name) +
+            L"\",\"active\":" + (plans[i].active ? L"true" : L"false") + L"}";
+    }
+    json += L"]}";
+    return WideToUtf8(json);
+}
+
+std::string SetActivePowerPlanJson(const std::wstring& planId)
+{
+    if (planId.size() != 38 || planId.front() != L'{' || planId.back() != L'}')
+        return "{\"status\":\"invalid_plan_id\"}";
+
+    GUID requested{};
+    if (FAILED(CLSIDFromString(planId.c_str(), &requested)))
+        return "{\"status\":\"invalid_plan_id\"}";
+
+    std::vector<PowerPlan> plans;
+    std::wstring error;
+    if (!EnumeratePlans(plans, error)) return "{\"status\":\"enumeration_failed\"}";
+    const auto found = std::find_if(plans.begin(), plans.end(),
+        [&](const PowerPlan& plan) { return plan.id == planId; });
+    if (found == plans.end()) return "{\"status\":\"plan_not_found\"}";
+    if (found->active) return "{\"status\":\"already_active\"}";
+
+    const DWORD status = PowerSetActiveScheme(nullptr, &requested);
+    if (status != ERROR_SUCCESS) return "{\"status\":\"access_denied_or_failed\"}";
+    return "{\"status\":\"changed\"}";
+}
+}
