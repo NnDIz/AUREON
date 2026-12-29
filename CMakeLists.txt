@@ -62,12 +62,14 @@ add_executable(aureon WIN32
     src/database.cpp
     src/process_monitor.cpp
     src/startup_manager.cpp
+    src/task_scheduler_manager.cpp
 )
 target_include_directories(aureon PRIVATE "${WEBVIEW2_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(aureon PRIVATE
     "${WEBVIEW2_LOADER_LIB}"
     sqlite3
     ole32
+    oleaut32
     user32
     advapi32
     psapi
