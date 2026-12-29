@@ -1807,8 +1807,10 @@
       return;
     }
     if (event.target.closest("#vault-recovery-copy")) {
-      if (vaultState.recoveryCode && navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(vaultState.recoveryCode).then(() => toast("Recovery-код скопирован. Удали его из буфера обмена после сохранения.")).catch(() => toast("Не удалось скопировать код."));
+      if (vaultState.recoveryCode) {
+        copyVaultSecret(vaultState.recoveryCode)
+          .then(() => toast("Recovery-код скопирован. Буфер будет очищен через 30 секунд, если его содержимое не изменится."))
+          .catch(() => toast("Не удалось скопировать код."));
       }
       return;
     }
