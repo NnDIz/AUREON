@@ -118,6 +118,11 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     const auto backup = root / L"first.auvault";
     Check(aureon::vault::CreateBackup(backup.wstring(), oldCode).find(L"\"ok\":true") != std::wstring::npos, "create encrypted backup");
     Check(!ContainsBytes(backup, "backup-round-trip-secret"), "backup does not contain plaintext credential");
+    const auto originalBackupSize = fs::file_size(backup);
+    Check(aureon::vault::CreateBackup(backup.wstring(), oldCode).find(L"backup_write_failed") != std::wstring::npos, "existing backup is never overwritten");
+    Check(fs::file_size(backup) == originalBackupSize &&
+        aureon::vault::ValidateBackup(backup.wstring(), oldCode).find(L"\"verified\":true") != std::wstring::npos,
+        "existing backup remains intact after overwrite refusal");
     const auto interruptedBackup = root / L"interrupted.auvault";
     aureon::vault::SetTestBackupWriteFailure(true);
     Check(aureon::vault::CreateBackup(interruptedBackup.wstring(), oldCode).find(L"backup_write_failed") != std::wstring::npos, "interrupted backup write is reported");
