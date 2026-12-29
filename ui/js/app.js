@@ -1649,7 +1649,7 @@
       const message = event.data || {};
       if (message.type === "global-hotkey-action") {
         if (customHotkeyActions.some(item => item[0] === message.action)) dispatchHotkeyAction(message.action);
- (message.type === "power-plans-result" && message.requestId === bridgeState.powerRequestId) {      } else if (message.type === "power-action-result" && message.requestId === bridgeState.powerCommandRequestId) {
+      } else if (message.type === "power-action-result" && message.requestId === bridgeState.powerCommandRequestId) {
         bridgeState.powerCommandRequestId = null;
         if (message.ok) {
           toast("Windows приняла команду.");
@@ -1664,7 +1664,7 @@
           };
           toast(errors[message.error] || "Не удалось выполнить действие питания.");
         }
-
+      } else if (message.type === "power-plans-result" && message.requestId === bridgeState.powerRequestId) {
         bridgeState.powerRequestId = null;
         bridgeState.powerLoading = false;
         if (message.ok && message.data && message.data.complete && Array.isArray(message.data.plans)) {
