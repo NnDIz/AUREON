@@ -79,7 +79,7 @@ static void TestWrappedKeyTamperingFailsClosed() {
 static std::wstring RecoveryCode(const std::wstring& result) {
     const auto at = result.find(L"\"recovery_code\":\"");
     if (at == std::wstring::npos) return L"";
-    const auto start = at + 16;
+    const auto start = at + 17;
     const auto end = result.find(L'"', start);
     return end == std::wstring::npos ? L"" : result.substr(start, end - start);
 }
