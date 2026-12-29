@@ -561,6 +561,11 @@ namespace {
         sqlite3_close(snapshot);
         return NormalizeBackupDatabaseHeader(image.data(),image.size());
     }
+    void DeleteSQLiteSidecars(const std::filesystem::path& path) {
+        const std::wstring base=path.wstring();
+        DeleteFileW((base+L"-wal").c_str());
+        DeleteFileW((base+L"-shm").c_str());
+    }
     bool ReadBoundedFile(const std::filesystem::path& path,std::vector<BYTE>& bytes,size_t maximum) {
         std::error_code ec;const auto size=std::filesystem::file_size(path,ec);
         if(ec||size==0||size>maximum)return false;
@@ -837,7 +842,7 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
     Wipe(plain.data(),plain.size());
     if(!staged){Wipe(recovery.data(),32);Wipe(previousKey.data(),32);return Error(L"backup_stage_failed");}
     if(!ValidateAndRewrapBackupDatabase(temp,recovery,candidate)){
-        DeleteFileW(temp.c_str());Wipe(recovery.data(),32);Wipe(candidate.data(),32);
+        DeleteFileW(temp.c_str());DeleteSQLiteSidecars(temp);Wipe(recovery.data(),32);Wipe(candidate.data(),32);
         Wipe(previousKey.data(),32);return Error(L"backup_validation_failed");
     }
     Wipe(recovery.data(),32);
@@ -845,7 +850,7 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
     if(g_db){
         if(sqlite3_db_cacheflush(g_db)!=SQLITE_OK||
            sqlite3_wal_checkpoint_v2(g_db,nullptr,SQLITE_CHECKPOINT_TRUNCATE,nullptr,nullptr)!=SQLITE_OK){
-            DeleteFileW(temp.c_str());Wipe(candidate.data(),32);Wipe(previousKey.data(),32);
+            DeleteFileW(temp.c_str());DeleteSQLiteSidecars(temp);Wipe(candidate.data(),32);Wipe(previousKey.data(),32);
             return Error(L"storage_flush_failed");
         }
         if(sqlite3_close(g_db)!=SQLITE_OK){
@@ -870,7 +875,7 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
     }
 
     if(!replaced){
-        DeleteFileW(temp.c_str());
+        DeleteFileW(temp.c_str());DeleteSQLiteSidecars(temp);DeleteSQLiteSidecars(temp);
         const bool reopened=OpenDb();
         if(reopened&&wasUnlocked){g_key=previousKey;g_unlocked=true;}
         else {Wipe(g_key.data(),g_key.size());g_unlocked=false;}
@@ -878,6 +883,7 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
         return Error(reopened?L"backup_replace_failed":L"backup_replace_failed_reopen_failed");
     }
 
+    DeleteSQLiteSidecars(temp);
     bool reopenedNewDatabase=false;
 #ifdef AUREON_VAULT_TESTING
     if(g_testFailRestoreReopen){g_testFailRestoreReopen=false;reopenedNewDatabase=false;}
