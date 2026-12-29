@@ -621,6 +621,12 @@ namespace {
             goto done;
         }
         {
+            int defensive=0,trustedSchema=1;
+            if(sqlite3_db_config(db,SQLITE_DBCONFIG_DEFENSIVE,1,&defensive)!=SQLITE_OK||defensive!=1||
+               sqlite3_db_config(db,SQLITE_DBCONFIG_TRUSTED_SCHEMA,0,&trustedSchema)!=SQLITE_OK||trustedSchema!=0){
+                if(failure)*failure=L"backup_database_deserialize_failed";
+                goto done;
+            }
             // Integrity checking may use SQLite's temp database for sorting. Keep that
             // entirely in memory: backup verification must not depend on disk temp paths.
             if(sqlite3_exec(db,"PRAGMA temp_store=MEMORY;",nullptr,nullptr,nullptr)!=SQLITE_OK){
