@@ -587,8 +587,16 @@ namespace {
         sqlite3* db=nullptr;
         if(sqlite3_open(":memory:",&db)!=SQLITE_OK){if(db)sqlite3_close(db);if(failure)*failure=L"backup_database_open_failed";return false;}
         bool ok=false;
-        if(sqlite3_deserialize(db,"main",const_cast<unsigned char*>(image.data()),
-            static_cast<sqlite3_int64>(image.size()),static_cast<sqlite3_int64>(image.size()),SQLITE_DESERIALIZE_READONLY)!=SQLITE_OK){if(failure)*failure=L"backup_database_deserialize_failed";goto done;}
+        auto* deserialized=static_cast<unsigned char*>(sqlite3_malloc64(static_cast<sqlite3_uint64>(image.size())));
+        if(!deserialized){if(failure)*failure=L"backup_database_deserialize_failed";goto done;}
+        memcpy(deserialized,image.data(),image.size());
+        if(sqlite3_deserialize(db,"main",deserialized,
+            static_cast<sqlite3_int64>(image.size()),static_cast<sqlite3_int64>(image.size()),
+            SQLITE_DESERIALIZE_FREEONCLOSE|SQLITE_DESERIALIZE_RESIZEABLE)!=SQLITE_OK){
+            sqlite3_free(deserialized);
+            if(failure)*failure=L"backup_database_deserialize_failed";
+            goto done;
+        }
         {
             sqlite3_stmt* check=nullptr;
             if(sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr)!=SQLITE_OK){if(failure)*failure=L"backup_database_integrity_failed";goto done;}
