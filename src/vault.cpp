@@ -543,6 +543,7 @@ namespace {
     bool ValidateAndRewrapBackupDatabase(const std::filesystem::path& path,const std::array<BYTE,32>& recovery,std::array<BYTE,32>& dataKey) {
         sqlite3* db=nullptr;if(sqlite3_open16(path.c_str(),&db)!=SQLITE_OK){if(db)sqlite3_close(db);return false;}
         bool ok=false;sqlite3_stmt* check=nullptr;
+        if(sqlite3_exec(db,"PRAGMA temp_store=MEMORY;",nullptr,nullptr,nullptr)!=SQLITE_OK)goto done;
         if(sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr)!=SQLITE_OK)goto done;
         if(sqlite3_step(check)!=SQLITE_ROW){sqlite3_finalize(check);check=nullptr;goto done;}
         {
