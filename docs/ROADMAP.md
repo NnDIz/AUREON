@@ -44,6 +44,11 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 **Exit criteria:** supported actions work on Windows 10/11 and are audited.
 
 ## Phase 3 — Maintenance and diagnostics
+- [ ] Native File Manager: drive inventory and bounded directory browsing (implemented; Windows runtime tests pending)
+- [ ] File metadata, local-folder filtering and file selection (implemented; Windows runtime tests pending)
+- [ ] Single-file move to Recycle Bin with confirmation and protected-system-path checks (implemented; Windows runtime tests pending)
+- [ ] Automatic Restart Manager diagnosis after failed deletion, blocker display and explicit retry (implemented; Windows runtime tests pending)
+- [ ] Folder creation, rename, copy/move, recursive search, multi-select and folder deletion (not implemented)
 - Disk inventory and treemap
 - Safe cleanup plan / preview / execution
 - Cleanup history
@@ -51,7 +56,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - Application inventory
 - Network diagnostics
 
-**Exit criteria:** read-only analysis is separated from destructive operations; cleanup is testable and reversible where possible.
+**Exit criteria:** read-only analysis is separated from destructive operations; file deletion is confirmed and routed to the Recycle Bin; lock attribution is clearly described as incomplete; Windows runtime tests pass.
 
 ## Phase 4 — AUREON Vault
 - [ ] Vault credential model and encrypted SQLite storage
