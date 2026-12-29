@@ -382,6 +382,7 @@ namespace {
             if (g_processWorker.joinable()) g_processWorker.join();
             if (g_actionWorker.joinable()) g_actionWorker.join();
             if (g_startupWorker.joinable()) g_startupWorker.join();
+            if (g_startupActionWorker.joinable()) g_startupActionWorker.join();
             {
                 MSG pending{};
                 while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_STARTUP_ACTION_RESULT, PM_REMOVE)) {
