@@ -553,7 +553,7 @@ namespace {
                     if (!chosen) data = L"{\"ok\":false,\"error\":\"dialog_cancelled\"}";
                     else if (type == L"vault-backup-export") data = aureon::vault::CreateBackup(selectedPath, recoveryCode);
                     else if (type == L"vault-backup-restore") data = aureon::vault::RestoreBackup(selectedPath, recoveryCode);
-                    else data = aureon::vault::VerifyBackup(selectedPath, recoveryCode);
+                    else data = aureon::vault::ValidateBackup(selectedPath, recoveryCode);
                 }
                 if (!recoveryCode.empty()) SecureZeroMemory(recoveryCode.data(), recoveryCode.size() * sizeof(wchar_t));
             }
