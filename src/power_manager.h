@@ -11,6 +11,7 @@ namespace aureon {
     };
 
     std::string BuildPowerPlansJson();
+    std::string BuildBatteryStatusJson();
     std::string SetActivePowerPlanJson(const std::wstring& planId);
     bool ExecutePowerAction(const std::wstring& action, std::wstring& error);
 }
