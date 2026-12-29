@@ -15,7 +15,8 @@ The Settings workspace manages application preferences only. It does not change 
 ## Storage and validation
 
 - Preferences use the existing \`app_settings\` table in \`%LOCALAPPDATA%\\AUREON\\aureon.db\`.
-- Reads return known keys with safe defaults if no saved value exists.
+- Reads return known keys with safe defaults if no saved value exists, including `hotkeys.custom` as an empty JSON array string.
+- Custom in-app shortcut definitions are stored as a bounded JSON string (maximum 8 KiB) and parsed defensively by the UI.
 - Writes use parameterized SQLite statements and an explicit native allow-list of keys and values.
 - Unknown keys, unsupported values, empty values and oversized values are rejected by the native layer.
 - No setting is applied until the native layer confirms that it was saved.
