@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 namespace fs = std::filesystem;
 static int failures = 0;
@@ -15,9 +16,9 @@ static void Check(bool condition, const char* message) {
 static fs::path NewRoot(const wchar_t* label) {
     GUID id{}; CoCreateGuid(&id); wchar_t guid[40]{}; StringFromGUID2(id, guid, 40);
     fs::path root = fs::temp_directory_path() / L"AUREON-Vault-Tests" / label / guid;
-    fs::create_directories(root); SetEnvironmentVariableW(L"LOCALAPPDATA", root.c_str()); return root;
+    fs::create_directories(root); aureon::vault::SetTestRoot(root.wstring()); return root;
 }
-static fs::path DbPath(const fs::path& root) { return root / L"AUREON" / L"Vault" / L"vault.db"; }
+static fs::path DbPath(const fs::path& root) { return root / L"vault.db"; }
 static bool ContainsBytes(const fs::path& path, const std::string& needle) {
     std::ifstream in(path, std::ios::binary); if (!in) return false;
     const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -58,7 +59,9 @@ static void TestCiphertextTamperingFailsClosed() {
     Check(aureon::vault::Initialize().find(L"\"ok\":true") != std::wstring::npos, "initialize tamper test vault");
     const auto saved = aureon::vault::Save(L"", L"{\"password\":\"ciphertext-tamper-probe\"}");
     const auto id = SavedId(saved); aureon::vault::Shutdown();
-    const std::string sql = "UPDATE vault_entries SET ciphertext=zeroblob(length(ciphertext)) WHERE id='" + std::string(id.begin(), id.end()) + "'";
+    std::string id8; id8.reserve(id.size());
+    for (wchar_t ch : id) id8.push_back(static_cast<char>(ch));
+    const std::string sql = "UPDATE vault_entries SET ciphertext=zeroblob(length(ciphertext)) WHERE id='" + id8 + "'";
     Check(Sql(DbPath(root), sql.c_str()), "tamper ciphertext in isolated database");
     Check(aureon::vault::Unlock().find(L"\"ok\":true") != std::wstring::npos, "DPAPI key still unlocks after ciphertext tamper");
     Check(aureon::vault::GetJson(id).find(L"authentication_failed") != std::wstring::npos, "AES-GCM rejects modified ciphertext");
