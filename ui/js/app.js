@@ -158,7 +158,7 @@
   const search = document.getElementById("nav-search");
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
-  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null, pendingEntryAction: null, helloVerified: false, recoveryCode: null, editingId: null };
+  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null, pendingEntryAction: null, helloVerified: false, recoveryCode: null, editingId: null, editPayload: null };
   let toastTimer;
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
@@ -2029,13 +2029,7 @@
             vaultState.pendingEntryAction = null;
             if (pending && pending.id === data.id && pending.type === "reveal") vaultState.revealId = data.id;
             if (pending && pending.id === data.id && pending.type === "edit" && entry?.payload) {
-              vaultState.editingId = data.id; vaultState.revealId = null; renderVault();
-              const payload = entry.payload;
-              const setField = (id, value) => { const field = document.getElementById(id); if (field) field.value = value || ""; };
-              setField("vault-entry-type", payload.type === "secure_note" ? "secure_note" : "login");
-              setField("vault-title", payload.title); setField("vault-username", payload.username);
-              setField("vault-password", payload.password); setField("vault-url", payload.url); setField("vault-note", payload.note);
-              const titleField = document.getElementById("vault-title"); if (titleField) titleField.focus();
+              vaultState.editingId = data.id; vaultState.revealId = null; vaultState.editPayload = entry.payload;
             }
             if (pending && pending.id === data.id && pending.type === "copy") {
               const password = entry?.payload?.password || "";
@@ -2053,6 +2047,14 @@
             vaultState.pendingEntryAction = null;
           }
           renderVault();
+          if (vaultState.editPayload) {
+            const payload = vaultState.editPayload; vaultState.editPayload = null;
+            const setField = (id, value) => { const field = document.getElementById(id); if (field) field.value = value || ""; };
+            setField("vault-entry-type", payload.type === "secure_note" ? "secure_note" : "login");
+            setField("vault-title", payload.title); setField("vault-username", payload.username);
+            setField("vault-password", payload.password); setField("vault-url", payload.url); setField("vault-note", payload.note);
+            const titleField = document.getElementById("vault-title"); if (titleField) titleField.focus();
+          }
         } else if (action === "save" || action === "delete") {
           if (data.ok) {
             vaultState.revealId = null;
