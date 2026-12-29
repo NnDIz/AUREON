@@ -132,7 +132,7 @@ This feature is implemented on the feature branch but is not release-approved. T
 - Format: magic `AUVB`, version byte, 16-byte salt, 12-byte nonce, 8-byte little-endian ciphertext length, 16-byte GCM tag, ciphertext.
 - The 41-byte fixed header is authenticated as AES-GCM AAD.
 - Backup key derivation uses HKDF-SHA-256 with a distinct context, `AUREON Vault encrypted backup v1`, so it is not interchangeable with the recovery wrapping key.
-- A consistent snapshot is created with SQLite's online backup API into an in-memory database, including committed WAL content. The serialized image is encrypted in memory; no plaintext backup staging file is created.
+- A consistent snapshot is created with SQLite's online backup API into an in-memory database, including committed WAL content. The serialized image is encrypted in memory; export creates no plaintext staging file. Restore stages a temporary SQLite database image whose credential records remain AES-GCM-encrypted and whose data key is re-wrapped with the current Windows account's DPAPI.
 - The file is created with `CREATE_NEW`, write-through semantics, and is never silently overwritten.
 - Backup creation and verify-only validation authenticate every encrypted record. Restore validates the container bounds, format version, exact length, GCM authentication, SQLite integrity, required tables, recovery wrapper, and every record tag before replacing the live database. The previous database is retained as a rollback file until the restored database reopens successfully. The recovered data key is re-wrapped with the current Windows account's DPAPI.
 - The Windows bridge uses native file dialogs. The UI exposes separate create, verify-only, and restore actions. Verification decrypts only into process memory, checks SQLite integrity, validates the recovery wrapper, and authenticates each record without replacing the live database. The UI requires explicit confirmation for export/restore and asks for the recovery code; the native layer independently enforces confirmation and validates the code.
@@ -160,6 +160,6 @@ Do not merge or advertise Vault as release-ready until:
 - The latest Windows CI build and all Vault tests pass.
 - Backup/restore corruption and rollback tests pass on Windows.
 - Restore is verified on a clean Windows profile.
-- No plaintext credentials, recovery codes, or decrypted database images are written to disk, logs, or WebView storage.
+- No plaintext credentials, recovery codes, or decrypted credential payloads are written to disk, logs, or WebView storage. Restore may stage a SQLite image containing only encrypted record payloads and DPAPI-wrapped key metadata.
 - Backup inventory/history is intentionally excluded from release scope; the native file picker is the source of truth for user-selected backup files.
 - A security review confirms the crypto, key lifecycle, database snapshot, file replacement, and error paths.
