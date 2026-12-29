@@ -80,6 +80,19 @@ AUREON must not silently close applications, stop services or retry destructive 
 - Do not collect command-line arguments or unrelated process data unless strictly needed for a user-requested diagnostic.
 - Keep diagnostic history local and allow the user to clear it.
 
+## Initial implementation boundary
+
+The first process-control slice is being implemented in the existing «Производительность» process table, separate from the still-planned hung-window and file-lock workspace:
+
+- The process inventory includes the Windows process creation timestamp as an opaque decimal string. The UI sends it back with the PID so a reused PID cannot silently target a different process.
+- The native action reopens the process and rechecks its creation timestamp and executable identity before doing anything.
+- PID 0/4, AUREON itself, a deny-list of critical Windows/security process names, and processes reported critical by Windows are protected.
+- The first action is a non-blocking WM_CLOSE request to the process's top-level windows. A bounded wait follows.
+- If the process remains alive, force termination is available only after the user's explicit confirmation. The native operation runs on a worker thread and returns a structured Windows result.
+- Results are written to the local event journal without recording command lines or unrelated process data.
+
+This is not yet a full Application Control module: persistent hung-window detection, Windows Restart Manager file-lock attribution, service handling, and Windows integration tests remain outstanding. Access-denied and protected-process behavior depends on the permissions granted by Windows; AUREON does not bypass UAC or protection boundaries.
+
 ## Acceptance criteria
 - A test application with a deliberately unresponsive window is detected without freezing AUREON.
 - A responsive application performing a long task is not automatically classified as hung.
