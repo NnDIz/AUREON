@@ -1614,7 +1614,7 @@
       '<label>Пароль<div class="vault-password-row"><input id="vault-password" maxlength="2048" type="password" autocomplete="new-password"><button type="button" id="vault-generate">Сгенерировать</button></div></label>' +
       '<label class="vault-full">Заметка<textarea id="vault-note" maxlength="8000" rows="3" placeholder="Дополнительная информация"></textarea></label>' +
       '</div><div class="vault-form-footer"><span>Все поля записи шифруются целиком.</span><button class="vault-primary" id="vault-save" ' + (vaultState.loading ? "disabled" : "") + '>Сохранить запись</button></div></section>' +
-      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Текущий уровень защиты</strong><p>AES-256-GCM + DPAPI (текущая учётная запись Windows). Windows Hello, мастер-пароль с Argon2id, восстановление и браузерное расширение пока не реализованы. Не используй этот ранний модуль как единственное хранилище критически важных секретов.</p></div></section>';
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Текущий уровень защиты</strong><p>AES-256-GCM + DPAPI и дополнительная проверка пользователя Windows с отдельным подтверждением в приложении. Windows может принять PIN вместо биометрии. Мастер-пароль с Argon2id, восстановление и браузерное расширение ещё не реализованы. Не используй этот ранний модуль как единственное хранилище критически важных секретов.</p></div></section>';
   }
 
   let vaultIdleTimer = null;
