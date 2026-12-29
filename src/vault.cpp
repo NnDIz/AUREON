@@ -491,11 +491,13 @@ std::wstring CreateRecoveryCode() {
     blob.insert(blob.end(), salt.begin(), salt.end()); blob.insert(blob.end(), nonce.begin(), nonce.end());
     blob.insert(blob.end(), tag.begin(), tag.end()); blob.insert(blob.end(), cipher.begin(), cipher.end());
     const bool stored = StoreMetaValue("recovery_wrapper_v1", blob);
-    const std::string code = stored ? RecoveryCodeHex(recovery.data()) : std::string{};
+    std::string code = stored ? RecoveryCodeHex(recovery.data()) : std::string{};
     Wipe(recovery.data(), recovery.size()); Wipe(recoveryKey.data(), recoveryKey.size());
     Wipe(cipher.data(), cipher.size()); Wipe(blob.data(), blob.size());
-    if (!stored) return Error(L"recovery_storage_failed");
-    return L"{\"ok\":true,\"recovery_code\":\"" + ToWide(code) + L"\"}";
+    if (!stored) { Wipe(code.data(), code.size()); return Error(L"recovery_storage_failed"); }
+    std::wstring response = L"{\"ok\":true,\"recovery_code\":\"" + ToWide(code) + L"\"}";
+    Wipe(code.data(), code.size());
+    return response;
 }
 
 std::wstring Recover(const std::wstring& recoveryCode) {
