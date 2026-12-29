@@ -708,16 +708,6 @@
           task_already_disabled: "Задача уже отключена.",
           task_scheduler_unavailable: "Планировщик заданий Windows недоступен.",
           task_com_unavailable: "Не удалось инициализировать COM для Планировщика заданий.",
-          task_already_disabled: "Задача уже отключена.",
-          task_disable_failed: "Windows не смогла отключить задачу.",
-          task_state_unconfirmed: "Состояние задачи не подтверждено. Резервная копия сохранена.",
-          task_missing: "Задача больше не существует.",
-          task_definition_changed: "Определение задачи изменилось. Восстановление отменено.",
-          task_state_unavailable: "Не удалось проверить состояние задачи.",
-          task_restore_failed: "Windows не смогла восстановить задачу.",
-          task_restore_unconfirmed: "Windows не подтвердила включение задачи. Резервная копия сохранена.",
-          already_enabled: "Задача уже включена. Устаревшая резервная запись очищена.",
-          task_com_unavailable: "Не удалось инициализировать COM для Планировщика заданий.",
           task_disable_failed: "Windows не смогла отключить задачу.",
           task_state_unconfirmed: "Состояние задачи не подтверждено. Резервная копия сохранена.",
           task_missing: "Задача больше не существует.",
@@ -785,7 +775,7 @@
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
       }
     });
-    window.chrome.webview.postMessage({type: "ui-ready", version: "0.6.0"});
+    window.chrome.webview.postMessage({type: "ui-ready", version: "0.7.0"});
   }
   buildNavigation();
   selectWorkspace("Главная");
