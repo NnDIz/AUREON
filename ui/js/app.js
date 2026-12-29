@@ -95,7 +95,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupRequestId: null, startupLoading: false, startupError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -460,6 +460,71 @@
     });
     renderProcessRows(); if(bridgeState.connected) startProcessPolling();
   }
+  function requestStartupItems() {
+    if (!window.chrome || !window.chrome.webview) {
+      bridgeState.startupError = "Системный мост недоступен. Запустите настольную версию AUREON.";
+      renderStartupRows();
+      return;
+    }
+    const requestId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : "startup-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+    bridgeState.startupRequestId = requestId;
+    bridgeState.startupLoading = true;
+    bridgeState.startupError = null;
+    const status = document.getElementById("startup-status");
+    if (status) status.textContent = "Сканирование реестра и папок автозагрузки…";
+    window.chrome.webview.postMessage({ type: "get-startup-items", requestId });
+  }
+
+  function renderStartupRows() {
+    const host = document.getElementById("startup-table-body");
+    if (!host) return;
+    if (bridgeState.startupLoading) {
+      host.innerHTML = '<tr><td colspan="5" class="process-empty">Читаем записи автозагрузки Windows…</td></tr>';
+      return;
+    }
+    if (bridgeState.startupError) {
+      host.innerHTML = '<tr><td colspan="5" class="process-empty process-error">' + esc(bridgeState.startupError) + '</td></tr>';
+      return;
+    }
+    const filter = (document.getElementById("startup-search")?.value || "").trim().toLocaleLowerCase("ru");
+    const rows = bridgeState.startupItems.filter(item =>
+      [item.name, item.command, item.source, item.location, item.publisher]
+        .some(value => String(value || "").toLocaleLowerCase("ru").includes(filter)));
+    const count = document.getElementById("startup-count");
+    if (count) count.textContent = rows.length + " из " + bridgeState.startupItems.length + " записей";
+    host.innerHTML = rows.length ? rows.map(item => {
+      const command = String(item.command || "—");
+      return '<tr><td><strong>' + esc(item.name || "Без названия") + '</strong><small class="startup-location">' + esc(item.location || "") + '</small></td>' +
+        '<td>' + esc(item.source || "Источник не определён") + '</td>' +
+        '<td>' + esc(item.publisher || "Не проверен") + '</td>' +
+        '<td class="startup-command" title="' + esc(command) + '">' + esc(command) + '</td>' +
+        '<td><span class="startup-state enabled">Обнаружена</span></td></tr>';
+    }).join("") : '<tr><td colspan="5" class="process-empty">Записи не найдены.</td></tr>';
+    const status = document.getElementById("startup-status");
+    if (status) status.textContent = bridgeState.startupItems.length
+      ? "Сканирование завершено · " + bridgeState.startupItems.length + " записей"
+      : "В поддерживаемых источниках записей не найдено";
+  }
+
+  function renderStartupManager() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">↗</div><div class="workspace-copy"><div class="eyebrow">AUREON / WINDOWS CONTROL</div><h2>Автозагрузка Windows</h2><p>Просмотр программ, которые Windows запускает при входе пользователя или старте системы. Данные считываются напрямую из реестра и специальных папок автозагрузки.</p></div><span class="workspace-status">READ ONLY</span></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">ОБНАРУЖЕННЫЕ ЗАПИСИ</div><h2>Элементы автозапуска</h2></div><span class="section-hint" id="startup-count">Ожидаем данные…</span></div>' +
+      '<div class="process-toolbar"><input id="startup-search" type="search" placeholder="Поиск по названию, команде или источнику" aria-label="Поиск автозагрузки"><button id="startup-refresh" type="button">Обновить</button></div>' +
+      '<div class="process-table-wrap"><table class="process-table startup-table"><thead><tr><th>Элемент</th><th>Источник</th><th>Издатель</th><th>Команда / путь</th><th>Состояние</th></tr></thead><tbody id="startup-table-body"><tr><td colspan="5" class="process-empty">Подготовка сканирования…</td></tr></tbody></table></div>' +
+      '<div class="process-footnote"><span id="startup-status">Ожидаем подключение системного моста</span><span>Чтение без изменения настроек Windows</span></div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасный режим просмотра</strong><p>На этом этапе AUREON ничего не отключает и не удаляет. Издатель пока не проверяется криптографической подписью. Сейчас поддерживаются разделы реестра Run / RunOnce в 32- и 64-битных представлениях, а также пользовательская и общая папки Startup. Задачи Планировщика Windows будут добавлены отдельным адаптером.</p></div></section>';
+    document.getElementById("startup-search").addEventListener("input", renderStartupRows);
+    document.getElementById("startup-refresh").addEventListener("click", requestStartupItems);
+    renderStartupRows();
+    if (bridgeState.connected) requestStartupItems();
+    else {
+      const status = document.getElementById("startup-status");
+      if (status) status.textContent = "Ожидаем подключения системного моста";
+    }
+  }
+
   function renderWorkspace(name) {
     const meta = descriptions[name] || ["Рабочее пространство AUREON", "Раздел будет развиваться как независимый модуль единого центра управления.", ["Обзор","Инструменты","Настройки","История"]];
     const status = statusByWorkspace[name] || "Планируется";
@@ -537,12 +602,21 @@
         updateBridgeStatus(Boolean(message.connected), Boolean(message.databaseReady));
         requestSystemInfo();
         requestRecentEvents();
-        if (activeWorkspace === "Производительность") startProcessPolling();
+        if (activeWorkspace === "Производительность") startProcessPolling();\n        if (activeWorkspace === "Автозагрузка") requestStartupItems();
       } else if (message.type === "recent-events-result" && message.requestId === bridgeState.eventsRequestId) {
         if (message.ok && Array.isArray(message.data)) {
           bridgeState.recentEvents = message.data;
           renderRecentEvents();
         }
+      } else if (message.type === "startup-list-result" && message.requestId === bridgeState.startupRequestId) {
+        bridgeState.startupLoading = false;
+        if (message.ok && message.data && Array.isArray(message.data.items) && message.data.complete) {
+          bridgeState.startupItems = message.data.items;
+          bridgeState.startupError = null;
+        } else {
+          bridgeState.startupError = message.error || message.data?.error || "Не удалось получить список автозагрузки.";
+        }
+        renderStartupRows();
       } else if (message.type === "process-list-result" && message.requestId === bridgeState.processRequestId) {
         bridgeState.processRequestInFlight = false;
         if (message.ok && message.data && Array.isArray(message.data.processes) && !message.data.error) {
@@ -579,7 +653,7 @@
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
       }
     });
-    window.chrome.webview.postMessage({type: "ui-ready", version: "0.5.0"});
+    window.chrome.webview.postMessage({type: "ui-ready", version: "0.6.0"});
   }
   buildNavigation();
   selectWorkspace("Главная");
