@@ -113,67 +113,60 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     const auto root = NewRoot(L"backup-roundtrip");
     Check(aureon::vault::Initialize().find(L"\"ok\":true") != std::wstring::npos, "initialize backup test vault");
     const auto id = SavedId(aureon::vault::Save(L"", LR"({"title":"Backup probe","password":"backup-round-trip-secret"})"));
-    const auto created = aureon::vault::CreateRecoveryCode();
-    const auto oldCode = RecoveryCode(created);
-    Check(oldCode.size()==64, "create backup recovery code");
+    const auto oldCode = RecoveryCode(aureon::vault::CreateRecoveryCode());
+    Check(oldCode.size() == 64, "create backup recovery code");
     const auto backup = root / L"first.auvault";
-    Check(aureon::vault::CreateBackup(backup.wstring(),oldCode).find(L"\"ok\":true")!=std::wstring::npos, "create encrypted backup");
-    Check(aureon::vault::VerifyBackup(backup.wstring(),oldCode).find(L"\"verified\":true")!=std::wstring::npos, "verify encrypted backup without replacing live vault");
-    Check(aureon::vault::VerifyBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "verify rejects wrong recovery code");
-    Check(aureon::vault::ValidateBackup(backup.wstring(),oldCode).find(L"\"verified\":true")!=std::wstring::npos, "verify encrypted backup without restoring");
-    Check(!fs::exists(DbPath(root).wstring()+L".verify.tmp"), "backup verification does not write a plaintext staging database");
-    Check(aureon::vault::ValidateBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "verify rejects wrong recovery code");
-    Check(!ContainsBytes(backup,"backup-round-trip-secret"), "backup does not contain plaintext credential");
-    Check(aureon::vault::RestoreBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "wrong code cannot restore backup");
-    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "failed restore leaves live vault untouched");
+    Check(aureon::vault::CreateBackup(backup.wstring(), oldCode).find(L"\"ok\":true") != std::wstring::npos, "create encrypted backup");
+    Check(!ContainsBytes(backup, "backup-round-trip-secret"), "backup does not contain plaintext credential");
+    Check(aureon::vault::ValidateBackup(backup.wstring(), oldCode).find(L"\"verified\":true") != std::wstring::npos, "verify backup without restoring");
+    Check(!fs::exists(DbPath(root).wstring() + L".verify.tmp"), "verification does not write plaintext staging database");
+    Check(aureon::vault::ValidateBackup(backup.wstring(), L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed") != std::wstring::npos, "verification rejects wrong recovery code");
+
     const auto damaged = root / L"damaged.auvault";
-    fs::copy_file(backup,damaged);
-    { std::fstream file(damaged,std::ios::in|std::ios::out|std::ios::binary); file.seekg(-1,std::ios::end); char byte=0; file.read(&byte,1); byte ^= 0x01; file.seekp(-1,std::ios::end); file.write(&byte,1); file.flush(); }
-    Check(aureon::vault::RestoreBackup(damaged.wstring(),oldCode).find(L"backup_authentication_failed")!=std::wstring::npos, "modified backup fails authentication");
-    Check(aureon::vault::ValidateBackup(damaged.wstring(),oldCode).find(L"backup_authentication_failed")!=std::wstring::npos, "verify detects modified backup");
-    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "tampered backup cannot damage live vault");
+    fs::copy_file(backup, damaged);
+    { std::fstream file(damaged, std::ios::in | std::ios::out | std::ios::binary); file.seekg(-1, std::ios::end); char byte = 0; file.read(&byte, 1); byte ^= 0x01; file.seekp(-1, std::ios::end); file.write(&byte, 1); file.flush(); }
+    Check(aureon::vault::ValidateBackup(damaged.wstring(), oldCode).find(L"backup_authentication_failed") != std::wstring::npos, "verification detects ciphertext tampering");
+    Check(aureon::vault::RestoreBackup(damaged.wstring(), oldCode).find(L"backup_authentication_failed") != std::wstring::npos, "tampered backup cannot be restored");
+    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret") != std::wstring::npos, "rejected backup leaves live vault untouched");
+
     const auto truncated = root / L"truncated.auvault";
-    fs::copy_file(backup,truncated); fs::resize_file(truncated,fs::file_size(truncated)-1);
-    Check(aureon::vault::RestoreBackup(truncated.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "truncated backup is rejected");
-    Check(aureon::vault::ValidateBackup(truncated.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "verify rejects truncated backup");
+    fs::copy_file(backup, truncated);
+    fs::resize_file(truncated, fs::file_size(truncated) - 1);
+    Check(aureon::vault::ValidateBackup(truncated.wstring(), oldCode).find(L"backup_length_invalid") != std::wstring::npos, "verification rejects truncated backup");
+    Check(aureon::vault::RestoreBackup(truncated.wstring(), oldCode).find(L"backup_length_invalid") != std::wstring::npos, "restore rejects truncated backup");
+
     const auto appended = root / L"appended.auvault";
-    fs::copy_file(backup,appended); { std::ofstream out(appended,std::ios::binary|std::ios::app); out.put('X'); }
-    Check(aureon::vault::RestoreBackup(appended.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "backup with trailing bytes is rejected");
+    fs::copy_file(backup, appended);
+    { std::ofstream out(appended, std::ios::binary | std::ios::app); out.put('X'); }
+    Check(aureon::vault::RestoreBackup(appended.wstring(), oldCode).find(L"backup_length_invalid") != std::wstring::npos, "backup with trailing bytes is rejected");
+
     const auto unsupported = root / L"unsupported.auvault";
-    fs::copy_file(backup,unsupported); { std::fstream file(unsupported,std::ios::in|std::ios::out|std::ios::binary); file.seekp(4); const char version=2; file.write(&version,1); file.flush(); }
-    Check(aureon::vault::RestoreBackup(unsupported.wstring(),oldCode).find(L"backup_format_unsupported")!=std::wstring::npos, "unsupported backup version is rejected");
-    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "malformed backup files leave live vault untouched");
-    const auto truncated = root / L"truncated.auvault";
-    fs::copy_file(backup,truncated);
-    fs::resize_file(truncated,fs::file_size(truncated)-1);
-    Check(aureon::vault::RestoreBackup(truncated.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "truncated backup is rejected");
-    const auto appended = root / L"appended.auvault";
-    fs::copy_file(backup,appended);
-    { std::ofstream out(appended,std::ios::binary|std::ios::app); const char extra='X'; out.write(&extra,1); }
-    Check(aureon::vault::RestoreBackup(appended.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "backup with trailing bytes is rejected");
-    const auto unsupported = root / L"unsupported.auvault";
-    fs::copy_file(backup,unsupported);
-    { std::fstream file(unsupported,std::ios::in|std::ios::out|std::ios::binary); file.seekp(4); const char version=2; file.write(&version,1); }
-    Check(aureon::vault::RestoreBackup(unsupported.wstring(),oldCode).find(L"backup_format_unsupported")!=std::wstring::npos, "unsupported backup version is rejected");
-    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "malformed backups leave live vault untouched");
-    Check(aureon::vault::Remove(id).find(L"\"ok\":true")!=std::wstring::npos, "mutate vault after backup");
-    Check(aureon::vault::RestoreBackup(backup.wstring(),oldCode).find(L"\"restored\":true")!=std::wstring::npos, "restore authenticated backup");
-    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "restored backup decrypts original entry");
+    fs::copy_file(backup, unsupported);
+    { std::fstream file(unsupported, std::ios::in | std::ios::out | std::ios::binary); file.seekp(4); const char version = 2; file.write(&version, 1); file.flush(); }
+    Check(aureon::vault::RestoreBackup(unsupported.wstring(), oldCode).find(L"backup_format_unsupported") != std::wstring::npos, "unsupported backup version is rejected");
+    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret") != std::wstring::npos, "malformed backups leave live vault untouched");
+
+    Check(aureon::vault::Remove(id).find(L"\"ok\":true") != std::wstring::npos, "mutate vault after backup");
+    Check(aureon::vault::RestoreBackup(backup.wstring(), oldCode).find(L"\"restored\":true") != std::wstring::npos, "restore authenticated backup");
+    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret") != std::wstring::npos, "restored backup decrypts original entry");
+
     aureon::vault::Shutdown();
-    std::string id8; for(wchar_t ch:id) id8.push_back(static_cast<char>(ch));
+    std::string id8; for (wchar_t ch : id) id8.push_back(static_cast<char>(ch));
     const std::string corruptSql = "UPDATE vault_entries SET ciphertext=zeroblob(length(ciphertext)) WHERE id='" + id8 + "'";
-    Check(Sql(DbPath(root),corruptSql.c_str()), "corrupt live record for backup refusal test");
-    Check(aureon::vault::Recover(oldCode).find(L"\"recovered\":true")!=std::wstring::npos, "recover key after simulated record corruption");
-    Check(aureon::vault::CreateBackup((root/L"corrupt-source.auvault").wstring(),oldCode).find(L"backup_source_corrupt")!=std::wstring::npos, "backup refuses source with unauthentic record");
-    Check(aureon::vault::RestoreBackup(backup.wstring(),oldCode).find(L"\"restored\":true")!=std::wstring::npos, "restore known-good backup after source corruption");
-    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "known-good backup repairs corrupted source");
+    Check(Sql(DbPath(root), corruptSql.c_str()), "corrupt live record for backup refusal test");
+    Check(aureon::vault::Recover(oldCode).find(L"\"recovered\":true") != std::wstring::npos, "recover key after simulated record corruption");
+    Check(aureon::vault::CreateBackup((root / L"corrupt-source.auvault").wstring(), oldCode).find(L"backup_source_corrupt") != std::wstring::npos, "backup refuses source with unauthentic record");
+    Check(aureon::vault::RestoreBackup(backup.wstring(), oldCode).find(L"\"restored\":true") != std::wstring::npos, "restore known-good backup after source corruption");
+    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret") != std::wstring::npos, "known-good backup repairs corrupted source");
+
     const auto rotated = aureon::vault::RotateRecoveryCode();
     const auto newCode = RecoveryCode(rotated);
-    Check(rotated.find(L"\"ok\":true")!=std::wstring::npos && newCode.size()==64, "rotate recovery code");
-    Check(aureon::vault::CreateBackup((root/L"wrong-code.auvault").wstring(),oldCode).find(L"recovery_code_invalid")!=std::wstring::npos, "old recovery code rejected for new backup");
+    Check(rotated.find(L"\"ok\":true") != std::wstring::npos && newCode.size() == 64, "rotate recovery code");
+    Check(aureon::vault::CreateBackup((root / L"wrong-code.auvault").wstring(), oldCode).find(L"recovery_code_invalid") != std::wstring::npos, "old recovery code rejected for new backup");
     const auto second = root / L"second.auvault";
-    Check(aureon::vault::CreateBackup(second.wstring(),newCode).find(L"\"ok\":true")!=std::wstring::npos, "new recovery code creates backup");
-    aureon::vault::Shutdown(); fs::remove_all(root);
+    Check(aureon::vault::CreateBackup(second.wstring(), newCode).find(L"\"ok\":true") != std::wstring::npos, "new recovery code creates backup");
+    aureon::vault::Shutdown();
+    fs::remove_all(root);
 }
 static void TestRecoveryWrapperTamperingFailsClosed() {
     const auto root = NewRoot(L"tamper-recovery");
