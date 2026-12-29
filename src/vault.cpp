@@ -601,7 +601,7 @@ namespace {
             if(failure)*failure=L"backup_database_deserialize_failed";
             goto done;
         }
-        if(sqlite3_exec(db,"PRAGMA journal_mode=DELETE;",nullptr,nullptr,nullptr)!=SQLITE_OK){
+        if(sqlite3_exec(db,"PRAGMA journal_mode=MEMORY;",nullptr,nullptr,nullptr)!=SQLITE_OK){
             if(failure)*failure=L"backup_database_journal_mode_invalid";
             goto done;
         }
