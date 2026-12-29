@@ -108,6 +108,8 @@ std::string BuildBatteryStatusJson()
     const bool knownBatteryFlag = status.BatteryFlag != 255;
     const bool batteryPresent = knownBatteryFlag && (status.BatteryFlag & BATTERY_FLAG_NO_BATTERY) == 0;
     const bool charging = batteryPresent && (status.BatteryFlag & BATTERY_FLAG_CHARGING) != 0;
+    const std::string batteryPresentJson = knownBatteryFlag ? (batteryPresent ? "true" : "false") : "null";
+    const std::string chargingJson = knownBatteryFlag ? (charging ? "true" : "false") : "null";
     const std::string acLine = status.ACLineStatus == 255 ? "null" :
         (status.ACLineStatus == 1 ? "true" : "false");
     const std::string batteryPercent = status.BatteryLifePercent == 255
@@ -118,8 +120,8 @@ std::string BuildBatteryStatusJson()
         ? "null" : std::to_string(status.BatteryFullLifeTime);
 
     return "{\"available\":true,\"acOnline\":" + acLine +
-        ",\"batteryPresent\":" + (batteryPresent ? "true" : "false") +
-        ",\"charging\":" + (charging ? "true" : "false") +
+        ",\"batteryPresent\":" + batteryPresentJson +
+        ",\"charging\":" + chargingJson +
         ",\"batteryPercent\":" + batteryPercent +
         ",\"remainingSeconds\":" + remaining +
         ",\"fullChargeSeconds\":" + fullCharge + "}";
