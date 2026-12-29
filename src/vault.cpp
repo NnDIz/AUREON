@@ -258,10 +258,9 @@ namespace {
     std::wstring NewId() {
         GUID guid{};
         if (CoCreateGuid(&guid) != S_OK) return {};
-        wchar_t value[37]{};
-        if (StringFromGUID2(guid, value, 37) != 37) return {};
+        wchar_t value[39]{};
+        if (StringFromGUID2(guid, value, 39) != 39) return {};
         std::wstring id(value + 1, value + 37);
-        id.pop_back();
         std::transform(id.begin(), id.end(), id.begin(), towlower);
         return id;
     }
