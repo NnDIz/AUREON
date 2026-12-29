@@ -1373,7 +1373,17 @@
           bridgeState.fileBlockerMessage = null;
           requestFileBrowser(bridgeState.filePath);
         } else {
-          const outcomes = { file_not_found: "Файл уже отсутствует или был перемещён.", directory_not_supported: "Удалять папки этим действием нельзя.", protected_file: "Системный файл защищён.", protected_location: "Удаление из системных каталогов заблокировано.", invalid_path: "Путь к файлу недопустим." };
+          const outcomes = {
+            file_not_found: "Файл уже отсутствует или был перемещён.",
+            directory_not_supported: "Удалять папки этим действием нельзя.",
+            protected_file: "Системный файл защищён.",
+            protected_location: "Удаление из системных каталогов заблокировано.",
+            reparse_point_not_supported: "Удаление символических ссылок и других reparse points отключено.",
+            path_verification_failed: "Не удалось безопасно проверить расположение файла. Удаление отменено.",
+            path_changed_during_validation: "Расположение файла изменилось во время проверки. Операция отменена.",
+            long_path_not_supported: "Путь длиннее лимита Windows Shell для перемещения в Корзину.",
+            invalid_path: "Путь к файлу недопустим."
+          };
           bridgeState.fileBlockerMessage = outcomes[status] || "Windows отказала в удалении. AUREON автоматически проверил зарегистрированных пользователей файла. Если список пуст, причина может быть в правах доступа или в блокировке, которую Restart Manager не обнаруживает.";
           bridgeState.resourcePath = bridgeState.fileSelected?.path || "";
           bridgeState.fileBlockers = Array.isArray(message.data?.diagnostics?.users) ? message.data.diagnostics.users : [];
