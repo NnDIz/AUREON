@@ -300,7 +300,7 @@
     const hotkeyStatus = document.getElementById("hotkey-save-status");
     if (hotkeyStatus && key === "hotkeys.custom") hotkeyStatus.textContent = "Сохранение…";
     content.querySelectorAll("[data-setting-key]").forEach(field => { field.disabled = true; });
-    if (key === "hotkeys.custom") content.querySelectorAll("#hotkey-add,#hotkey-capture,#hotkey-action,#hotkey-scope,[data-hotkey-remove]").forEach(field => { field.disabled = true; });
+    if (key === "hotkeys.custom") content.querySelectorAll("#hotkey-add,#hotkey-capture,#hotkey-action,#hotkey-scope,#hotkey-disable-global,[data-hotkey-scope-toggle],[data-hotkey-remove]").forEach(field => { field.disabled = true; });
     window.chrome.webview.postMessage({ type: "set-setting", requestId, key, value });
   }
 
