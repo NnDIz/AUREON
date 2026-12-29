@@ -99,6 +99,32 @@ namespace {
     }
 }
 
+std::string BuildBatteryStatusJson()
+{
+    SYSTEM_POWER_STATUS status{};
+    if (!GetSystemPowerStatus(&status))
+        return "{\"available\":false,\"error\":\"battery_status_unavailable\"}";
+
+    const bool knownBatteryFlag = status.BatteryFlag != 255;
+    const bool batteryPresent = knownBatteryFlag && (status.BatteryFlag & BATTERY_FLAG_NO_BATTERY) == 0;
+    const bool charging = batteryPresent && (status.BatteryFlag & BATTERY_FLAG_CHARGING) != 0;
+    const std::string acLine = status.ACLineStatus == 255 ? "null" :
+        (status.ACLineStatus == 1 ? "true" : "false");
+    const std::string batteryPercent = status.BatteryLifePercent == 255
+        ? "null" : std::to_string(status.BatteryLifePercent);
+    const std::string remaining = status.BatteryLifeTime == 0xFFFFFFFF
+        ? "null" : std::to_string(status.BatteryLifeTime);
+    const std::string fullCharge = status.BatteryFullLifeTime == 0xFFFFFFFF
+        ? "null" : std::to_string(status.BatteryFullLifeTime);
+
+    return "{\"available\":true,\"acOnline\":" + acLine +
+        ",\"batteryPresent\":" + (batteryPresent ? "true" : "false") +
+        ",\"charging\":" + (charging ? "true" : "false") +
+        ",\"batteryPercent\":" + batteryPercent +
+        ",\"remainingSeconds\":" + remaining +
+        ",\"fullChargeSeconds\":" + fullCharge + "}";
+}
+
 std::string BuildPowerPlansJson()
 {
     std::vector<PowerPlan> plans;
