@@ -679,7 +679,7 @@ std::wstring ValidateBackup(const std::wstring& source,const std::wstring& recov
     if(!decrypted){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_authentication_failed");}
     const bool valid=ValidateBackupDatabaseBytes(plain,recovery);
     Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);
-    return valid?L"{\\"ok\\":true,\\"verified\\":true,\\"format\\":1}":Error(L"backup_validation_failed");
+    return valid?L"{\"ok\":true,\"verified\":true,\"format\":1}":Error(L"backup_validation_failed");
 }
 
 std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recoveryCode) {
