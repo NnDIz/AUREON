@@ -333,7 +333,7 @@
       if (!Array.isArray(parsed)) return [];
       return parsed.filter(item => item && typeof item.id === "string" &&
         typeof item.combo === "string" &&
-        /^(?=.*(?:Ctrl|Alt))(?:(?:Ctrl|Alt|Shift)\+){1,2}(?:[A-Z0-9]|F(?:[1-9]|1[0-2]))$/.test(item.combo) &&
+        /^(?=.*(?:Ctrl|Alt))(?:(?:Ctrl|Alt|Shift)\+){1,3}(?:[A-Z0-9]|F(?:[1-9]|1[0-2]))$/.test(item.combo) &&
         customHotkeyActions.some(action => action[0] === item.action));
     } catch (_) {
       return [];
