@@ -4,7 +4,7 @@
 
 A modular, local-first Windows desktop application for system management, personalization, maintenance, automation, diagnostics, data recovery and a local AI assistant.
 
-> **Status: pre-alpha; Windows runtime validation pending.** The native WebView2 host includes Windows system inventory, a local SQLite event journal, process monitoring and guarded process termination, startup inventory and reversible startup controls, Task Scheduler inventory and reversible task controls, and a Windows Services module for service inventory, start/stop/restart, and reversible startup-type changes. These modules are compiled and packaged by Windows x64 CI, but their real-world service and system-operation test matrix has not yet been completed on a Windows desktop. Other management workspaces remain planned or are UI/specification prototypes; this is not yet a tested end-user release.
+> **Status: pre-alpha; Windows runtime validation pending.** The native WebView2 host includes Windows system inventory, a local SQLite event journal, process monitoring and guarded process termination, startup inventory and reversible startup controls, Task Scheduler inventory and reversible task controls, Windows Services inventory and guarded service controls, and an Application Control workspace for persistent hung-window detection and Restart Manager file-use diagnostics. These modules are compiled and packaged by Windows x64 CI, but their real-world service and system-operation test matrix has not yet been completed on a Windows desktop. Other management workspaces remain planned or are UI/specification prototypes; this is not yet a tested end-user release.
 
 ## Windows Services
 
