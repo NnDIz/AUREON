@@ -75,8 +75,38 @@ static void TestWrappedKeyTamperingFailsClosed() {
     Check(aureon::vault::Unlock().find(L"account_protection_failed") != std::wstring::npos, "tampered wrapped key cannot unlock");
     aureon::vault::Shutdown(); fs::remove_all(root);
 }
+
+static std::wstring RecoveryCode(const std::wstring& result) {
+    const auto at = result.find(L"\\"recovery_code\\":\\"");
+    if (at == std::wstring::npos) return L"";
+    const auto start = at + 16;
+    const auto end = result.find(L'\\"', start);
+    return end == std::wstring::npos ? L"" : result.substr(start, end - start);
+}
+static void TestRecoveryCodeRoundTrip() {
+    const auto root = NewRoot(L"recovery");
+    Check(aureon::vault::Initialize().find(L"\\"ok\\":true") != std::wstring::npos, "initialize recovery test vault");
+    const auto saved = aureon::vault::Save(L"", L"{\\"title\\":\\"Recovery probe\\",\\"password\\":\\"recovery-round-trip-secret\\"}");
+    const auto id = SavedId(saved);
+    const auto created = aureon::vault::CreateRecoveryCode();
+    const auto code = RecoveryCode(created);
+    Check(created.find(L"\\"ok\\":true") != std::wstring::npos, "create recovery code");
+    Check(code.size() == 64, "recovery code is 256-bit hex");
+    Check(aureon::vault::CreateRecoveryCode().find(L"recovery_already_configured") != std::wstring::npos, "recovery code cannot be silently replaced");
+    aureon::vault::Lock();
+    std::wstring wrong = code; if (!wrong.empty()) wrong[0] = wrong[0] == L'0' ? L'1' : L'0';
+    Check(aureon::vault::Recover(wrong).find(L"recovery_authentication_failed") != std::wstring::npos, "wrong recovery code fails closed");
+    Check(aureon::vault::Recover(code).find(L"\\"recovered\\":true") != std::wstring::npos, "correct recovery code restores access");
+    Check(aureon::vault::GetJson(id).find(L"recovery-round-trip-secret") != std::wstring::npos, "recovered key decrypts existing records");
+    aureon::vault::Lock();
+    Check(aureon::vault::Unlock().find(L"\\"ok\\":true") != std::wstring::npos, "recovery re-wraps key with current DPAPI account");
+    aureon::vault::Shutdown();
+    Check(!ContainsBytes(DbPath(root), "recovery-round-trip-secret"), "recovery test database contains no plaintext record");
+    Check(!ContainsBytes(DbPath(root), "recovery_code"), "recovery code is not stored as plaintext metadata");
+    fs::remove_all(root);
+}
 int wmain() {
-    TestLifecycleAndTransactions(); TestCiphertextTamperingFailsClosed(); TestWrappedKeyTamperingFailsClosed();
+    TestLifecycleAndTransactions(); TestCiphertextTamperingFailsClosed(); TestWrappedKeyTamperingFailsClosed(); TestRecoveryCodeRoundTrip();
     aureon::vault::Shutdown();
     if (failures) { std::cerr << failures << " Vault test(s) failed.\n"; return 1; }
     std::cout << "All AUREON Vault regression tests passed.\n"; return 0;
