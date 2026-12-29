@@ -236,7 +236,7 @@ bool SetAppSetting(const std::string& key, const std::string& value)
 {
     static constexpr const char* allowed[] = {
         "appearance.accent", "appearance.density", "appearance.animations",
-        "general.startPage", "notifications.enabled"
+        "general.startPage", "notifications.enabled", "hotkeys.custom"
     };
     const bool keyAllowed = std::any_of(std::begin(allowed), std::end(allowed),
         [&](const char* candidate) { return key == candidate; });
