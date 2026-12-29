@@ -838,8 +838,10 @@
     } catch (error) {
       bridgeState.processActionRequestId = null;
       toast("Не удалось отправить команду приложению.");
-      renderHungWindowRows();
-      renderResourceUsers();
+      if (activeWorkspace === "Контроль приложений") {
+        renderHungWindowRows();
+        renderResourceUsers();
+      } else if (activeWorkspace === "Файловый менеджер") renderFileBlockers();
     }
   }
 
@@ -959,15 +961,19 @@
       host.innerHTML = '<div class="file-empty">Выполняется операция с файлом…</div>';
       return;
     }
-    if (bridgeState.fileBlockerMessage) {
-      host.innerHTML = '<div class="file-empty file-warning">' + esc(bridgeState.fileBlockerMessage) + '</div>';
+    if (!bridgeState.fileBlockers.length) {
+      host.innerHTML = bridgeState.fileBlockerMessage
+        ? '<div class="file-empty file-warning">' + esc(bridgeState.fileBlockerMessage) + '</div>'
+        : '<div class="file-empty">Если Windows обнаружит блокирующие приложения, они появятся здесь.</div>';
       return;
     }
-    if (!bridgeState.fileBlockers.length) {
+    const message = bridgeState.fileBlockerMessage
+      ? '<div class="file-empty file-warning">' + esc(bridgeState.fileBlockerMessage) + '</div>'
+      : '';
       host.innerHTML = '<div class="file-empty">Если Windows обнаружит блокирующие приложения, они появятся здесь.</div>';
       return;
     }
-    host.innerHTML = bridgeState.fileBlockers.map(item => {
+    host.innerHTML = message + bridgeState.fileBlockers.map(item => {
       const label = item.appName || item.serviceName || item.path?.split(/[\\/]/).pop() || "Неизвестный процесс";
       const actions = item.canClose && item.creationTime
         ? '<div class="file-blocker-actions"><button type="button" class="file-action-button" data-file-close data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '">Попросить закрыться</button><button type="button" class="file-action-button danger" data-file-force data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '">Завершить принудительно</button></div>'
