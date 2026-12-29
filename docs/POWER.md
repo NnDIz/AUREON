@@ -21,3 +21,19 @@ The native host validates the requested GUID and confirms it belongs to the curr
 - It does not change individual sleep/display timeouts, battery saver thresholds, processor policy, voltage, fan curves or overclock settings.
 - Available plans and their effects depend on Windows edition, device firmware, manufacturer utilities and system policy.
 - Runtime verification on physical Windows 10/11 devices remains outstanding. CI compilation does not prove that the target device exposes multiple plans or permits switching.
+
+
+## Confirmed power actions
+
+The workspace also exposes five direct actions:
+- Lock the current Windows session with \`LockWorkStation\`.
+- Enter sleep or hibernation with \`SetSuspendState\`, without force-critical or disable-wake flags.
+- Request shutdown or restart with \`ExitWindowsEx\` and the required \`SeShutdownPrivilege\` enabled only for the call.
+
+Every action requires a visible UI confirmation and a native \`confirmed: true\` flag. The native action allow-list contains only \`lock\`, \`sleep\`, \`hibernate\`, \`shutdown\` and \`restart\`. Shutdown and restart do not use \`EWX_FORCE\` or \`EWX_FORCEIFHUNG\`; Windows is allowed to ask applications to close normally and may reject or delay the request when applications have unsaved work.
+
+The privilege state is restored after the shutdown/restart request. A generic audit event records success or failure without logging document names or other application data.
+
+The UI shows that the request is being sent before the native action runs. On sleep/hibernation, the response may arrive only after the computer wakes. Shutdown/restart can close AUREON before a final response is displayed.
+
+Runtime tests are still required for each action on supported Windows hardware. Hibernation may be disabled by policy or hardware configuration, and sleep behavior depends on the active power model.
