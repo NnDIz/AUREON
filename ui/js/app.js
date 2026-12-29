@@ -1046,7 +1046,7 @@
       bridgeState.fileFilter = event.currentTarget.value;
       renderFileManagerBody();
     });
-        content.addEventListener("click", event => {
+        content.onclick = event => {
       if (bridgeState.fileActionRequestId) return;
       if (event.target.closest("#file-delete-selected")) { requestFileDelete(); return; }
       if (event.target.closest("#file-open-selected")) {
@@ -1078,8 +1078,8 @@
       const close = event.target.closest("[data-file-close]");
       const force = event.target.closest("[data-file-force]");
       if (close || force) requestAppControlClose((close || force).dataset.pid, (close || force).dataset.created, Boolean(force));
-    });
-    content.addEventListener("dblclick", event => {
+    };
+    content.ondblclick = event => {
       if (bridgeState.fileActionRequestId) return;
       const row = event.target.closest("[data-file-entry]");
       if (!row || row.dataset.directory !== "true") return;
@@ -1093,7 +1093,7 @@
         bridgeState.fileFilter = "";
         requestFileBrowser(item.path);
       }
-    });
+    };
     if (bridgeState.connected) requestFileBrowser(bridgeState.filePath);
     else {
       bridgeState.fileError = "Системный мост AUREON пока не подключён.";
