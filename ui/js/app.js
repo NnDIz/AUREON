@@ -1732,6 +1732,28 @@
       if (window.confirm("Создать локальное хранилище? Ключ будет защищён учётной записью Windows.")) requestVault("initialize");
       return;
     }
+    if (event.target.closest("#vault-recovery-create")) {
+      if (window.confirm("Создать recovery-код? Он будет показан один раз. Сохрани его офлайн отдельно от компьютера.")) requestVault("recovery-create");
+      return;
+    }
+    if (event.target.closest("#vault-recovery-unlock")) {
+      const field = document.getElementById("vault-recovery-input");
+      const recoveryCode = field?.value.trim() || "";
+      if (!/^[0-9a-fA-F]{64}$/.test(recoveryCode)) { toast("Нужен recovery-код из 64 символов A–F и 0–9."); return; }
+      requestVault("recovery-unlock", { recoveryCode });
+      if (field) field.value = "";
+      return;
+    }
+    if (event.target.closest("#vault-recovery-copy")) {
+      if (vaultState.recoveryCode && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(vaultState.recoveryCode).then(() => toast("Recovery-код скопирован. Удали его из буфера обмена после сохранения.")).catch(() => toast("Не удалось скопировать код."));
+      }
+      return;
+    }
+    if (event.target.closest("#vault-recovery-saved")) {
+      vaultState.recoveryCode = null; renderVault(); toast("Код скрыт. Проверь, что сохранил его отдельно.");
+      return;
+    }
     if (event.target.closest("#vault-unlock")) { vaultState.helloVerified = false; requestVault("hello"); return; }
     if (event.target.closest("#vault-confirm-unlock")) { requestVault("confirm-unlock"); return; }
     if (event.target.closest("#vault-lock")) {
@@ -1901,12 +1923,20 @@
             vaultState.helloVerified = false; vaultState.error = null;
             toast("Хранилище создано. Для входа пройди Windows Hello."); renderVault();
           } else { vaultState.error = vaultErrorText(data.error); refreshVaultStatus(); }
-        } else if (action === "unlock" || action === "confirm-unlock") {
+        } else if (action === "unlock" || action === "confirm-unlock" || action === "recovery-unlock") {
           if (data.ok) {
-            vaultState.status = { ok: true, initialized: true, unlocked: true, protection: "windows-account" };
+            vaultState.status = { ok: true, initialized: true, unlocked: true, recovery_configured: true, protection: "windows-account" };
             vaultState.helloVerified = false; vaultState.error = null;
-            toast("Vault разблокирован после двухэтапного подтверждения."); requestVault("list");
+            toast(action === "recovery-unlock" ? "Доступ восстановлен. Ключ повторно защищён текущей учётной записью Windows." : "Vault разблокирован после двухэтапного подтверждения.");
+            requestVault("list");
           } else { vaultState.helloVerified = false; vaultState.error = vaultErrorText(data.error); refreshVaultStatus(); }
+        } else if (action === "recovery-create") {
+          if (data.ok && typeof data.recovery_code === "string") {
+            vaultState.recoveryCode = data.recovery_code;
+            vaultState.status.recovery_configured = true;
+            vaultState.error = null; toast("Recovery-код создан. Сохрани его сейчас — повторно показать его нельзя.");
+          } else { vaultState.error = vaultErrorText(data.error); }
+          renderVault();
         } else if (action === "list") {
           if (data.ok && Array.isArray(data.entries)) {
             vaultState.entries = data.entries.filter(item => item && typeof item.id === "string").map(item => ({ id: item.id, payload: null }));
