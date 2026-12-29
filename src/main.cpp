@@ -15,6 +15,7 @@
 #include "database.h"
 #include "process_monitor.h"
 #include "startup_manager.h"
+#include "task_scheduler_manager.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -122,7 +123,7 @@ namespace {
     bool ValidStartupToken(const std::wstring& value)
     {
         const size_t expectedLength = value.rfind(L"reg-", 0) == 0 ? 20 :
-            (value.rfind(L"file-", 0) == 0 ? 21 : 0);
+            ((value.rfind(L"file-", 0) == 0 || value.rfind(L"task-", 0) == 0) ? 21 : 0);
         if (!expectedLength || value.size() != expectedLength) return false;
         const size_t start = value.rfind(L"reg-", 0) == 0 ? 4 : 5;
         for (size_t i = start; i < value.size(); ++i) {
@@ -165,7 +166,8 @@ namespace {
         if (type != L"get-system-info" && type != L"get-recent-events" &&
             type != L"get-processes" && type != L"terminate-process" &&
             type != L"get-startup-items" && type != L"disable-startup-item" &&
-            type != L"restore-startup-item") return S_OK;
+            type != L"restore-startup-item" && type != L"disable-scheduled-task" &&
+            type != L"restore-scheduled-task") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -173,7 +175,8 @@ namespace {
             return S_OK;
         }
 
-        if (type == L"disable-startup-item" || type == L"restore-startup-item") {
+        if (type == L"disable-startup-item" || type == L"restore-startup-item" ||
+            type == L"disable-scheduled-task" || type == L"restore-scheduled-task") {
             const auto itemId = ReadJsonString(message, L"itemId");
             if (!ValidStartupToken(itemId) || !ReadJsonBoolean(message, L"confirmed")) {
                 const std::wstring response = L"{\"type\":\"startup-action-result\",\"requestId\":\"" +
@@ -185,14 +188,21 @@ namespace {
             if (!targetWindow || g_shuttingDown.load()) return S_OK;
             try {
                 if (g_startupActionWorker.joinable()) g_startupActionWorker.join();
-                const bool restore = type == L"restore-startup-item";
-                g_startupActionWorker = std::thread([targetWindow, requestId, itemId, restore]() {
+                const bool restore = type == L"restore-startup-item" || type == L"restore-scheduled-task";
+                const bool scheduledTask = type == L"disable-scheduled-task" || type == L"restore-scheduled-task";
+                g_startupActionWorker = std::thread([targetWindow, requestId, itemId, restore, scheduledTask]() {
                     auto result = std::make_unique<StartupActionResult>();
                     result->requestId = requestId;
                     try {
-                        result->data = Utf8ToWide(restore
-                            ? aureon::RestoreStartupItem(itemId)
-                            : aureon::DisableStartupItem(itemId));
+                        if (scheduledTask) {
+                            result->data = Utf8ToWide(restore
+                                ? aureon::RestoreScheduledTask(itemId)
+                                : aureon::DisableScheduledTask(itemId));
+                        } else {
+                            result->data = Utf8ToWide(restore
+                                ? aureon::RestoreStartupItem(itemId)
+                                : aureon::DisableStartupItem(itemId));
+                        }
                         if (result->data.empty()) result->data = L"{\"status\":\"operation_failed\"}";
                     } catch (...) {
                         result->data = L"{\"status\":\"operation_failed\"}";
