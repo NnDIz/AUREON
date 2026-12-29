@@ -474,6 +474,7 @@
     bridgeState.startupError = null;
     const status = document.getElementById("startup-status");
     if (status) status.textContent = "Сканирование реестра и папок автозагрузки…";
+    renderStartupRows();
     window.chrome.webview.postMessage({ type: "get-startup-items", requestId });
   }
 
