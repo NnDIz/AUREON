@@ -118,6 +118,10 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     const auto backup = root / L"first.auvault";
     Check(aureon::vault::CreateBackup(backup.wstring(), oldCode).find(L"\"ok\":true") != std::wstring::npos, "create encrypted backup");
     Check(!ContainsBytes(backup, "backup-round-trip-secret"), "backup does not contain plaintext credential");
+    const auto interruptedBackup = root / L"interrupted.auvault";
+    aureon::vault::SetTestBackupWriteFailure(true);
+    Check(aureon::vault::CreateBackup(interruptedBackup.wstring(), oldCode).find(L"backup_write_failed") != std::wstring::npos, "interrupted backup write is reported");
+    Check(!fs::exists(interruptedBackup), "partial backup file is removed after write failure");
     const auto verifyResult = aureon::vault::ValidateBackup(backup.wstring(), oldCode);
     if (verifyResult.find(L"\"verified\":true") == std::wstring::npos) std::wcerr << L"Verify result: " << verifyResult << L"\\n";
     Check(verifyResult.find(L"\"verified\":true") != std::wstring::npos, "verify backup without restoring");
@@ -158,6 +162,9 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     aureon::vault::SetTestRestoreReplaceFailure(true);
     Check(aureon::vault::RestoreBackup(backup.wstring(), oldCode).find(L"backup_replace_failed") != std::wstring::npos, "failed file replacement is reported");
     Check(aureon::vault::GetJson(liveOnlyId).find(L"preserve-current-state") != std::wstring::npos, "failed replacement reopens original vault and preserves live data");
+    aureon::vault::SetTestRestoreReopenFailure(true);
+    Check(aureon::vault::RestoreBackup(backup.wstring(), oldCode).find(L"backup_reopen_failed_rolled_back") != std::wstring::npos, "failed restored-database reopen triggers rollback");
+    Check(aureon::vault::GetJson(liveOnlyId).find(L"preserve-current-state") != std::wstring::npos, "rollback reopens the original vault and preserves live data");
 
     aureon::vault::Shutdown();
     std::string id8; for (wchar_t ch : id) id8.push_back(static_cast<char>(ch));
