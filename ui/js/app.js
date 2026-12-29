@@ -1856,6 +1856,27 @@
             vaultState.error = vaultErrorText(data.error);
           }
           renderVault();
+        } else if (action === "get") {
+          if (data.ok && typeof data.id === "string") {
+            const entry = vaultState.entries.find(item => item.id === data.id);
+            if (entry) {
+              try { entry.payload = JSON.parse(data.payload || "{}"); }
+              catch { entry.payload = { title: "Запись не удалось прочитать" }; }
+            }
+            const pending = vaultState.pendingEntryAction;
+            vaultState.pendingEntryAction = null;
+            if (pending && pending.id === data.id && pending.type === "reveal") vaultState.revealId = data.id;
+            if (pending && pending.id === data.id && pending.type === "copy") {
+              const password = entry?.payload?.password || "";
+              if (password && navigator.clipboard?.writeText)
+                navigator.clipboard.writeText(password).then(() => toast("Пароль скопирован.")).catch(() => toast("Не удалось скопировать пароль."));
+              else toast(password ? "Буфер обмена недоступен." : "В записи нет пароля.");
+            }
+          } else {
+            vaultState.error = vaultErrorText(data.error);
+            vaultState.pendingEntryAction = null;
+          }
+          renderVault();
         } else if (action === "save" || action === "delete") {
           if (data.ok) {
             vaultState.revealId = null;
