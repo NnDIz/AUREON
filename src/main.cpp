@@ -343,8 +343,12 @@ namespace {
         const auto previous = g_globalHotkeys;
         for (const auto& entry : previous) UnregisterHotKey(g_mainWindow, entry.id);
         if (!RegisterGlobalHotkeySet(candidate)) {
-            RegisterGlobalHotkeySet(previous);
-            error = L"global_hotkey_conflict";
+            if (!RegisterGlobalHotkeySet(previous)) {
+                g_globalHotkeys.clear();
+                error = L"global_hotkey_rollback_failed";
+            } else {
+                error = L"global_hotkey_conflict";
+            }
             return false;
         }
         g_globalHotkeys = std::move(candidate);
@@ -832,7 +836,8 @@ namespace {
             } else {
                 if (isHotkeySetting && hotkeysApplied && !previousHotkeys.empty()) {
                     std::wstring rollbackError;
-                    ApplyGlobalHotkeys(previousHotkeys, rollbackError);
+                    if (!ApplyGlobalHotkeys(previousHotkeys, rollbackError))
+                        aureon::LogEvent("error", "hotkeys", "hotkeys.rollback_failed", "Previous global shortcut registrations could not be fully restored");
                 }
                 aureon::LogEvent("warning", isHotkeySetting ? "hotkeys" : "settings",
                     isHotkeySetting ? "hotkeys.update_rejected" : "settings.update_rejected",
