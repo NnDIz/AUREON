@@ -976,7 +976,7 @@
     host.innerHTML = message + bridgeState.fileBlockers.map(item => {
       const label = item.appName || item.serviceName || item.path?.split(/[\\/]/).pop() || "Неизвестный процесс";
       const actions = item.canClose && item.creationTime
-        ? '<div class="file-blocker-actions"><button type="button" class="file-action-button" data-file-close data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '">Попросить закрыться</button><button type="button" class="file-action-button danger" data-file-force data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '">Завершить принудительно</button></div>'
+        ? '<div class="file-blocker-actions"><button type="button" class="file-action-button" data-file-close data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '" ' + (bridgeState.processActionRequestId ? "disabled" : "") + '>Попросить закрыться</button><button type="button" class="file-action-button danger" data-file-force data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '" ' + (bridgeState.processActionRequestId ? "disabled" : "") + '>Завершить принудительно</button></div>'
         : '<span class="file-protected">Защищённый процесс или недостаточно прав для безопасного действия</span>';
       return '<article class="file-blocker-row"><div class="file-blocker-main"><strong>' + esc(label) + '</strong><small>PID ' + esc(item.pid) + (item.serviceName ? ' · служба ' + esc(item.serviceName) : '') + ' · сеанс ' + esc(item.sessionId) + '</small><small class="file-blocker-path">' + esc(item.path || "Путь процесса недоступен") + '</small></div>' + actions + '</article>';
     }).join("");
@@ -988,7 +988,7 @@
     const list = document.getElementById("file-list");
     const selectedHost = document.getElementById("file-selected");
     if (!list) return;
-    if (pathField && document.activeElement !== pathField) pathField.value = bridgeState.filePath || bridgeState.fileRequestedPath || "";
+    if (pathField && document.activeElement !== pathField) pathField.value = bridgeState.fileLoading ? bridgeState.fileRequestedPath : bridgeState.filePath;
     if (parentButton) parentButton.disabled = !bridgeState.fileParent || bridgeState.fileLoading;
     if (bridgeState.fileLoading) {
       list.innerHTML = '<div class="file-empty">Читаем содержимое папки…</div>';
@@ -1045,12 +1045,13 @@
     content.querySelector("#file-delete-selected")?.addEventListener("click", requestFileDelete);
     content.addEventListener("click", event => {
       const drive = event.target.closest("[data-drive-path]");
-      if (drive) { bridgeState.fileSelected = null; bridgeState.fileBlockers = []; requestFileBrowser(drive.dataset.drivePath); return; }
+      if (drive) { bridgeState.fileSelected = null; bridgeState.resourcePath = ""; bridgeState.fileBlockers = []; bridgeState.fileBlockerMessage = null; requestFileBrowser(drive.dataset.drivePath); return; }
       const row = event.target.closest("[data-file-entry]");
       if (row) {
         const item = bridgeState.fileEntries.find(entry => entry.path === row.dataset.path);
         if (item) {
           bridgeState.fileSelected = item;
+          bridgeState.resourcePath = "";
           bridgeState.fileBlockers = [];
           bridgeState.fileBlockerMessage = null;
           renderFileManagerBody();
