@@ -1,5 +1,6 @@
 #include "power_manager.h"
 
+#include <windows.h>
 #include <powrprof.h>
 #include <objbase.h>
 #include <vector>
