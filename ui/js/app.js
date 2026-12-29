@@ -985,7 +985,7 @@
     const list = document.getElementById("file-list");
     const selectedHost = document.getElementById("file-selected");
     if (!list) return;
-    if (pathField && document.activeElement !== pathField) pathField.value = bridgeState.fileLoading ? bridgeState.fileRequestedPath : bridgeState.filePath;
+    if (pathField && document.activeElement !== pathField) pathField.value = (bridgeState.fileLoading || bridgeState.fileError) ? bridgeState.fileRequestedPath : bridgeState.filePath;
     if (parentButton) parentButton.disabled = !bridgeState.fileParent || bridgeState.fileLoading;
     if (bridgeState.fileLoading) {
       list.innerHTML = '<div class="file-empty">Читаем содержимое папки…</div>';
@@ -1341,6 +1341,7 @@
         bridgeState.fileLoading = false;
         if (message.ok && message.data && message.data.complete && Array.isArray(message.data.entries) && Array.isArray(message.data.drives)) {
           bridgeState.filePath = message.data.path || "";
+          bridgeState.fileRequestedPath = bridgeState.filePath;
           bridgeState.fileParent = message.data.parent || "";
           bridgeState.fileEntries = message.data.entries;
           bridgeState.fileDrives = message.data.drives;
