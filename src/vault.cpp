@@ -531,6 +531,70 @@ namespace {
     done:
         if(check)sqlite3_finalize(check);sqlite3_close(db);return ok;
     }
+    bool ValidateBackupDatabaseBytes(const std::vector<BYTE>& image,const std::array<BYTE,32>& recovery) {
+        if(image.empty()||image.size()>kMaxBackupBytes||image.size()>static_cast<size_t>(std::numeric_limits<sqlite3_int64>::max())) return false;
+        sqlite3* db=nullptr;
+        if(sqlite3_open(":memory:",&db)!=SQLITE_OK){if(db)sqlite3_close(db);return false;}
+        bool ok=false;
+        if(sqlite3_deserialize(db,"main",const_cast<unsigned char*>(image.data()),
+            static_cast<sqlite3_int64>(image.size()),static_cast<sqlite3_int64>(image.size()),SQLITE_DESERIALIZE_READONLY)!=SQLITE_OK) goto done;
+        {
+            sqlite3_stmt* check=nullptr;
+            if(sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr)!=SQLITE_OK)goto done;
+            const bool integrity=sqlite3_step(check)==SQLITE_ROW&&
+                sqlite3_column_text(check,0)&&strcmp(reinterpret_cast<const char*>(sqlite3_column_text(check,0)),"ok")==0&&
+                sqlite3_step(check)==SQLITE_DONE;
+            sqlite3_finalize(check);if(!integrity)goto done;
+        }
+        {
+            sqlite3_stmt* tables=nullptr;
+            if(sqlite3_prepare_v2(db,"SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('vault_meta','vault_entries')",-1,&tables,nullptr)!=SQLITE_OK)goto done;
+            const bool valid=sqlite3_step(tables)==SQLITE_ROW&&sqlite3_column_int(tables,0)==2;
+            sqlite3_finalize(tables);if(!valid)goto done;
+        }
+        {
+            sqlite3_stmt* st=nullptr;
+            if(sqlite3_prepare_v2(db,"SELECT meta_value FROM vault_meta WHERE meta_key='recovery_wrapper_v1'",-1,&st,nullptr)!=SQLITE_OK)goto done;
+            if(sqlite3_step(st)!=SQLITE_ROW){sqlite3_finalize(st);goto done;}
+            const auto* p=static_cast<const BYTE*>(sqlite3_column_blob(st,0));const int n=sqlite3_column_bytes(st,0);
+            std::vector<BYTE> blob;if(p&&n==77)blob.assign(p,p+n);sqlite3_finalize(st);
+            if(blob.size()!=77||blob[0]!=1){Wipe(blob.data(),blob.size());goto done;}
+            std::array<BYTE,32> recoveryKey{},dataKey{};
+            const bool derived=DeriveRecoveryKey(recovery.data(),blob.data()+1,recoveryKey.data());
+            static constexpr BYTE aad[]="AUREON_VAULT_RECOVERY_WRAPPER_V1";ULONG written=32;
+            const bool unwrapped=derived&&AesGcmDecrypt(recoveryKey.data(),blob.data()+17,blob.data()+29,blob.data()+45,32,
+                aad,static_cast<ULONG>(sizeof(aad)-1),dataKey.data(),written)&&written==32;
+            Wipe(blob.data(),blob.size());Wipe(recoveryKey.data(),32);
+            if(!unwrapped){Wipe(dataKey.data(),32);goto done;}
+            sqlite3_stmt* rows=nullptr;
+            if(sqlite3_prepare_v2(db,"SELECT id,nonce,tag,ciphertext FROM vault_entries",-1,&rows,nullptr)!=SQLITE_OK){Wipe(dataKey.data(),32);goto done;}
+            bool rowsValid=true;
+            while(sqlite3_step(rows)==SQLITE_ROW){
+                const auto* rawId=reinterpret_cast<const char*>(sqlite3_column_text(rows,0));
+                const auto* nonce=static_cast<const BYTE*>(sqlite3_column_blob(rows,1));
+                const auto* tag=static_cast<const BYTE*>(sqlite3_column_blob(rows,2));
+                const auto* cipher=static_cast<const BYTE*>(sqlite3_column_blob(rows,3));
+                const int nonceSize=sqlite3_column_bytes(rows,1),tagSize=sqlite3_column_bytes(rows,2),cipherSize=sqlite3_column_bytes(rows,3);
+                if(!rawId||nonceSize!=12||tagSize!=16||cipherSize<0||cipherSize>static_cast<int>(kMaxPayloadBytes+16)||
+                    (cipherSize>0&&!cipher)){rowsValid=false;break;}
+                const std::string id(rawId);
+                std::vector<BYTE> clear(static_cast<size_t>(std::max(cipherSize,1)));
+                ULONG clearSize=static_cast<ULONG>(clear.size());
+                const std::string rowAad=std::string("AUREON_VAULT_RECORD_V1:")+id;
+                const bool decrypted=AesGcmDecrypt(dataKey.data(),nonce,tag,cipher,static_cast<ULONG>(cipherSize),
+                    reinterpret_cast<const BYTE*>(rowAad.data()),static_cast<ULONG>(rowAad.size()),clear.data(),clearSize);
+                Wipe(clear.data(),clear.size());
+                if(!decrypted||clearSize>kMaxPayloadBytes){rowsValid=false;break;}
+            }
+            if(sqlite3_errcode(db)!=SQLITE_OK&&sqlite3_errcode(db)!=SQLITE_DONE) rowsValid=false;
+            sqlite3_finalize(rows);Wipe(dataKey.data(),32);
+            if(!rowsValid)goto done;
+        }
+        ok=true;
+    done:
+        sqlite3_close(db);
+        return ok;
+    }
 
 }
 
