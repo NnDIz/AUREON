@@ -6,13 +6,13 @@ Application Control is an additional AUREON utility for two related jobs:
 1. Detect applications that stop responding and help the user close them safely.
 2. Explain why a file or folder cannot be deleted, moved, replaced or uninstalled because another process is using it, and offer a guided way to release the resource.
 
-This is a planned feature specification. It is not implemented by the current UI prototype.
+The first native implementation is now connected to the «Контроль приложений» workspace. The current scope and remaining limitations are recorded below; Windows runtime integration tests are still pending.
 
 ## Workspace
 
-Add an «Доп. функции» area and an «Контроль приложений» tool within it. The tool has two views:
-- «Зависшие приложения» — monitored windows/processes and detected non-responsive applications.
-- «Что мешает удалению» — processes and services currently using a selected file, folder or application.
+The «Контроль приложений» workspace currently contains two panels:
+- «Зависшие приложения» — visible top-level windows that Windows has continuously marked as unresponsive for at least five seconds.
+- «Что мешает работе с файлом» — applications/services registered by Windows Restart Manager as users of one selected existing file. Directory-wide attribution is not implemented yet.
 
 ## 1. Hung application detection
 
@@ -39,8 +39,9 @@ Never terminate processes automatically by default. Never bulk-kill system proce
 ### User flow
 - When delete, move, replace or uninstall fails because a resource is in use, capture the exact target path and Windows error.
 - Offer «Найти, кто использует файл» from the failure result and as a standalone tool where the user can select a path.
-- Use Windows Restart Manager API (RmStartSession, RmRegisterResources, RmGetList) to identify applications and services registered as using the selected resource.
-- Where Restart Manager is insufficient, use a carefully bounded diagnostic fallback based on documented Windows facilities. Do not promise every open handle can always be attributed.
+- The first implementation uses Windows Restart Manager API (RmStartSession, RmRegisterResources, RmGetList) for one exact existing file.
+- Directories are rejected with a clear message; callers must select an individual file.
+- No fallback based on undocumented handle enumeration is used. Do not promise every open handle can be attributed.
 - Present each result with process/application name, PID, executable path, service name when applicable, user/session where available, and whether it is likely safe to close.
 - Explain that a process may hold a file indirectly, such as Explorer preview, editor, sync client, antivirus scanner, terminal working directory or service.
 
@@ -62,14 +63,14 @@ AUREON must not silently close applications, stop services or retry destructive 
 
 ## Native architecture
 
-- C++ module: src/modules/app_control/.
-- Hung-window monitor: Win32 window enumeration, PID mapping and non-blocking responsiveness checks.
-- Process actions: graceful close first; force termination through a narrow, permission-checked service.
-- Resource blocker resolver: Windows Restart Manager API first, with a separately tested diagnostic fallback only if justified.
-- Typed bridge operations: appControl.listHungWindows, appControl.requestWindowClose, appControl.terminateProcess, appControl.findResourceUsers, appControl.retryPendingOperation.
-- The bridge accepts structured identifiers and validated paths, not shell commands or arbitrary scripts.
-- Every scan and action returns structured status and is written to the local audit log. Never report success until Windows confirms the result.
-- UI monitoring runs asynchronously and must not freeze WebView2.
+- C++ module: src/app_control.h and src/app_control.cpp.
+- Hung-window monitor: EnumWindows, IsHungAppWindow, process identity lookup and a five-second persistence threshold. Scans run on a worker thread.
+- Process actions: graceful WM_CLOSE request with PID/creation-time revalidation; confirmed force termination reuses the guarded process-control implementation.
+- Resource blocker resolver: Windows Restart Manager API. The result includes process/application name, PID, executable path, service short name, Terminal Services session ID and whether AUREON can safely offer a close action.
+- Typed bridge operations: get-hung-windows, close-process, existing terminate-process, and find-resource-users.
+- The bridge accepts a request ID, a process PID plus creation timestamp, or an absolute existing file path. It does not accept shell commands or arbitrary scripts.
+- Scans and actions run asynchronously. Generic scan/action outcomes are written to the local event journal without recording the target path or unrelated process details.
+- A successful Restart Manager response means only that the API completed; an empty result is not proof that no open handles exist.
 
 ## Safety and privacy
 - Read-only discovery is the default.
@@ -82,7 +83,7 @@ AUREON must not silently close applications, stop services or retry destructive 
 
 ## Initial implementation boundary
 
-The first process-control slice is being implemented in the existing «Производительность» process table, separate from the still-planned hung-window and file-lock workspace:
+The first process-control slice remains available in «Производительность». The new Application Control workspace adds these capabilities:
 
 - The process inventory includes the Windows process creation timestamp as an opaque decimal string. The UI sends it back with the PID so a reused PID cannot silently target a different process.
 - The native action reopens the process and rechecks its creation timestamp and executable identity before doing anything.
@@ -91,7 +92,15 @@ The first process-control slice is being implemented in the existing «Прои�
 - If the process remains alive, force termination is available only after the user's explicit confirmation. The native operation runs on a worker thread and returns a structured Windows result.
 - Results are written to the local event journal without recording command lines or unrelated process data.
 
-This is not yet a full Application Control module: persistent hung-window detection, Windows Restart Manager file-lock attribution, service handling, and Windows integration tests remain outstanding. Access-denied and protected-process behavior depends on the permissions granted by Windows; AUREON does not bypass UAC or protection boundaries.
+Current implementation boundaries:
+- Hung-window detection is limited to visible top-level windows Windows marks as unresponsive; it is not a general health detector for background processes.
+- The first scan reports a window only after it has remained unresponsive across the five-second persistence threshold. UI polling runs every six seconds while the workspace is open.
+- «Попросить закрыться» sends WM_CLOSE to the selected process's top-level windows and waits up to 1.8 seconds. A timeout is reported as a close request, not as a successful exit.
+- «Завершить принудительно» is a separate, explicit confirmation and uses PID plus creation-time revalidation, critical-process checks and Windows access controls.
+- Restart Manager diagnosis currently supports one existing file, not whole-directory scans. It lists registered applications/services only; it is not a universal open-handle oracle.
+- The UI can request graceful close or confirmed force termination for returned process identities. It does not stop services or retry a delete operation.
+- The Windows runtime test matrix (hung test window, responsive busy application, protected processes, Restart Manager file locks, access-denied and race conditions) remains outstanding. CI compilation is not equivalent to exercising these operations on a Windows desktop.
+Access-denied and protected-process behavior depends on the permissions granted by Windows; AUREON does not bypass UAC or protection boundaries.
 
 ## Acceptance criteria
 - A test application with a deliberately unresponsive window is detected without freezing AUREON.
