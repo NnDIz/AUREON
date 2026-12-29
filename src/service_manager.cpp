@@ -441,7 +441,7 @@ std::string BuildServicesJson() {
         const std::wstring token = TokenFor(item.name);
         const bool canStart = !item.protectedService && item.stateValue == SERVICE_STOPPED &&
             item.startValue != SERVICE_DISABLED;
-        const bool canStop = !item.protectedService && item.stateValue == SERVICE_RUNNING;
+        const bool canStop = !item.protectedService && (item.stateValue == SERVICE_RUNNING || item.stateValue == SERVICE_PAUSED);
         if (!first) out << L",";
         first = false;
         ++emitted;
@@ -526,7 +526,7 @@ std::string ControlServiceSafe(const std::wstring& token, const std::wstring& ac
             CloseServiceHandle(service); CloseServiceHandle(manager);
             return ResultUtf8(StatusJson(L"already_stopped"));
         }
-    } else if (item.stateValue != SERVICE_RUNNING) {
+    } else if (item.stateValue != SERVICE_RUNNING && item.stateValue != SERVICE_PAUSED) {
         CloseServiceHandle(service); CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(L"service_busy"));
     }
@@ -593,6 +593,10 @@ std::string SetServiceStartupType(const std::wstring& token, const std::wstring&
     if (item.startValue == target && item.delayed == (target == SERVICE_AUTO_START && targetDelayed != 0)) {
         CloseServiceHandle(service); CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(L"start_type_unchanged"));
+    }
+    if (BackupExists(name)) {
+        CloseServiceHandle(service); CloseServiceHandle(manager);
+        return ResultUtf8(StatusJson(L"backup_exists"));
     }
     if (!SaveBackup(item, target, targetDelayed)) {
         CloseServiceHandle(service); CloseServiceHandle(manager);
