@@ -114,18 +114,18 @@ Vault must not be marked complete until all of these are true:
 
 The module is complete only after the release gates pass.
 
-## Recovery and encrypted backup design (next implementation phase)
+## Recovery and encrypted backup design (implementation in progress)
 
-This phase is deliberately separate from the current DPAPI-only baseline. Do not expose recovery or backup controls until the native implementation and restore tests are complete.
+Recovery support is now partially implemented in the native Vault core and UI. Encrypted backup/restore remains unimplemented. Do not treat recovery as release-ready until Windows CI and the full release tests pass.
 
 ### Recovery key
 
-- Generate 32 random bytes with BCryptGenRandom. Display as a grouped, checksummed Base32 recovery code; do not derive it from a user-chosen password.
+- Implemented: generate 32 random bytes with BCryptGenRandom and display as a 64-character hexadecimal recovery code. This is a 256-bit random secret, not a user-chosen password. A grouped/checksummed Base32 presentation and explicit confirmation re-entry are not implemented yet.
 - The recovery code is a high-entropy secret, not a short PIN. Explain that anyone holding it can recover the vault. It must be shown once, with explicit acknowledgement and a confirmation re-entry before setup is committed.
-- Derive a recovery wrapping key using HKDF-SHA-256 with a per-vault random salt and a fixed, versioned context string (for example, `AUREON Vault DEK recovery v1`). Use a distinct context for backup encryption.
-- Wrap the existing 256-bit DEK with AES-256-GCM using a fresh nonce. Authenticate the vault format version and key-purpose string as AAD. Persist only salt, nonce, tag, and wrapped DEK in `vault_meta`; never persist the recovery code or derived key.
-- Recovery unlock decrypts the wrapped DEK, then re-wraps it with DPAPI for the current Windows user in a single SQLite transaction. It must not delete or overwrite the recovery wrapper. Reject wrong codes and tampering without changing the database.
-- Recovery-key rotation must require an already-unlocked vault, explicit confirmation, a newly generated code, and successful confirmation re-entry. Commit the new wrapper atomically; keep the old wrapper until the transaction commits. Clearly warn that old recovery codes and backups made under an old key may no longer be recoverable.
+- Implemented: derive the recovery wrapping key with HKDF-SHA-256, a per-wrapper random 16-byte salt, and the versioned context `AUREON Vault DEK recovery v1`. Backup encryption must use a separate context.
+- Implemented: wrap the existing 256-bit DEK with AES-256-GCM and a fresh 96-bit nonce. The versioned recovery-purpose string is authenticated as AAD. Persist a version byte, salt, nonce, tag, and wrapped DEK in `vault_meta`; never persist the recovery code or derived key.
+- Implemented: recovery unlock decrypts the wrapped DEK, then re-wraps it with DPAPI for the current Windows user in a single SQLite transaction. The recovery wrapper remains intact. Wrong codes and modified wrappers fail authentication.
+- Not implemented: recovery-key rotation. It must require an already-unlocked vault, explicit confirmation, a newly generated code, and successful confirmation re-entry. Commit atomically and warn about old backups.
 
 ### Encrypted backup container v1
 
@@ -146,3 +146,12 @@ This phase is deliberately separate from the current DPAPI-only baseline. Do not
 - Wrong recovery code, bit flips, truncation, appended bytes, unsupported versions, oversized lengths, and malformed SQLite all fail before replacing the live vault.
 - Verify that no plaintext snapshot or recovery code is written to disk, logs, or WebView storage.
 - Exercise interrupted writes and failed restore rollback. Test on a clean Windows 11 profile before release.
+
+
+### Current implementation status
+
+- Native recovery primitives and bridge actions are implemented: create recovery code and recover/unlock with code.
+- The UI displays the code once, provides copy, and lets the user dismiss it. The code is not persisted in WebView storage.
+- The native database stores only the versioned recovery wrapper. Recovery also re-wraps the DEK under the current Windows user's DPAPI.
+- Regression tests cover recovery round-trip, rejection of a wrong code, and tampered recovery wrapper.
+- Pending: run and pass the current Windows CI after the final recovery commits; add code confirmation re-entry, Base32/checksum presentation, rotation, backup/restore, and broader fault-injection tests.
