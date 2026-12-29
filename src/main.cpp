@@ -850,8 +850,10 @@ namespace {
                 sender->PostWebMessageAsJson(response.c_str());
             } else {
                 if (isHotkeySetting && hotkeysApplied) {
-                    if (!RestoreGlobalHotkeySet(previousRegisteredHotkeys))
+                    if (!RestoreGlobalHotkeySet(previousRegisteredHotkeys)) {
+                        hotkeyError = L"global_hotkey_rollback_failed";
                         aureon::LogEvent("error", "hotkeys", "hotkeys.rollback_failed", "Previous global shortcut registrations could not be fully restored");
+                    }
                 }
                 aureon::LogEvent("warning", isHotkeySetting ? "hotkeys" : "settings",
                     isHotkeySetting ? "hotkeys.update_rejected" : "settings.update_rejected",
