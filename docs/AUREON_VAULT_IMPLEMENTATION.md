@@ -1,6 +1,6 @@
 # AUREON Vault — implementation contract
 
-> Implementation snapshot (2026-12-29): the native baseline now includes AES-256-GCM record encryption, DPAPI current-user key wrapping, a dedicated SQLite file, and a WebView2 request bridge. The UI supports local setup, unlock, list, on-demand reveal/copy, create, delete, manual lock, five-minute inactivity lock, and lock when the WebView becomes hidden. This is an early development implementation, not a security-audited release. Windows Hello, master-password/KDF unlock, recovery, encrypted backup, extension/native messaging, formal crypto tests, and Windows build validation remain incomplete. The current unlock mechanism is Windows-account DPAPI only and must not be described as biometric authentication.
+> Implementation snapshot (2026-12-29): the native baseline includes AES-256-GCM record encryption, DPAPI current-user key wrapping, a dedicated SQLite file, and a WebView2 request bridge. Unlock now requires a Windows user-verification prompt followed by a separate in-app confirmation within 45 seconds. The Windows verification runs on a worker thread and is owned by the desktop window. This is still an early development implementation, not a security-audited release. Windows Hello may use the configured Windows PIN; the API proves user verification, not biometric-only identity.
 
 Status: foundation specification. This document is not a claim that Vault is implemented or security-audited.
 
@@ -30,7 +30,7 @@ A local-first credential vault inside AUREON. No cloud sync, telemetry, password
 - Never reuse a nonce with the same key.
 - Keep the DEK wrapped by a key-encryption key protected using Windows DPAPI with user scope. The DPAPI-protected blob is not itself the encryption key.
 - The master unlock secret must be processed with a memory-hard KDF (Argon2id via a vetted, pinned dependency) before it can participate in key-unwrapping. If the dependency is not present, do not silently substitute a weak custom KDF; keep this path disabled until dependency and parameters are reviewed.
-- Windows Hello is a planned additional user-verification gate, not a cryptographic primitive and not a substitute for key derivation. It is not implemented in the current baseline. When added, use the supported Windows user-verification API; do not claim biometric proof if the platform only confirms user presence.
+- Windows user verification is integrated through the desktop interop API. A successful verification creates a one-use, 45-second native authorization ticket; a second explicit UI action consumes it before DPAPI unwrapping. The prompt runs off the WebView UI thread. Windows may accept PIN, face, fingerprint, or another configured credential; do not describe this as biometric-only. This remains a user-verification gate, not a cryptographic primitive.
 - Constant-time comparison for authentication verifiers. Zero sensitive buffers with SecureZeroMemory / SecureZeroMemory-compatible routines on every exit path.
 
 ### Storage
