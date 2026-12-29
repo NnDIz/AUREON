@@ -123,3 +123,34 @@ button,input{font:inherit}.app-shell{min-height:100vh;display:grid;grid-template
 .service-startup-control select{flex:1;padding:6px 7px;font-size:10px}
 .service-action-muted{color:var(--muted);font-size:10px}
 @media(max-width:760px){.service-metrics{gap:7px}.service-metrics article{padding:12px}.service-metrics article strong{font-size:21px}.service-toolbar{grid-template-columns:1fr 1fr}.service-toolbar input{grid-column:1/-1}.service-toolbar button{grid-column:2}}
+
+
+/* Application Control */
+.app-control-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0 24px}
+.app-control-metrics article{min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:13px;background:linear-gradient(145deg,rgba(181,138,255,.075),rgba(255,255,255,.012))}
+.app-control-metrics article span{display:block;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.13em}
+.app-control-metrics article strong{display:block;margin-top:8px;color:var(--text);font-size:19px;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.app-control-panel{padding:22px;border:1px solid var(--line);border-radius:15px;background:rgba(20,18,28,.62);margin-bottom:20px}
+.app-control-panel .section-heading{align-items:flex-start}
+.section-description{max-width:760px;margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
+.app-control-button{border:1px solid rgba(181,138,255,.32);border-radius:8px;background:rgba(181,138,255,.1);color:#e2d2fa;padding:9px 13px;font:inherit;font-size:11px;font-weight:650;cursor:pointer;white-space:nowrap}
+.app-control-button:hover:not(:disabled){background:rgba(181,138,255,.18);border-color:rgba(181,138,255,.55)}
+.app-control-button:disabled{opacity:.45;cursor:wait}
+.app-control-button.danger{border-color:rgba(224,116,116,.28);background:rgba(224,116,116,.08);color:#e6aaaa}
+.app-control-button.danger:hover:not(:disabled){background:rgba(224,116,116,.15);border-color:rgba(224,116,116,.48)}
+.app-control-list{display:flex;flex-direction:column;gap:9px;margin-top:16px}
+.app-control-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px 16px;border:1px solid var(--line);border-radius:11px;background:rgba(255,255,255,.018)}
+.app-control-row-main{min-width:0;flex:1}
+.app-control-row-title{color:var(--text);font-size:13px;font-weight:650;overflow-wrap:anywhere}
+.app-control-meta{margin-top:5px;color:var(--soft);font-size:10px}
+.app-control-path{margin-top:6px;color:var(--muted);font-size:10px;overflow-wrap:anywhere;line-height:1.5}
+.app-control-actions{display:flex;flex-direction:column;gap:6px;min-width:170px}
+.app-control-protected{display:block;color:var(--muted);font-size:10px;max-width:180px;text-align:right}
+.app-control-empty{display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;min-height:110px;padding:20px;border:1px dashed var(--line2);border-radius:10px;color:var(--muted);font-size:11px;text-align:center;line-height:1.6}
+.app-control-empty strong{color:var(--soft);font-size:12px}
+.app-control-error{color:#e1a3a3;border-color:rgba(224,116,116,.28)}
+.resource-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;margin-top:18px}
+.resource-search input{min-width:0;width:100%;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--text);padding:10px 12px;font:inherit;font-size:12px}
+.resource-search input:focus{outline:1px solid rgba(181,138,255,.55);border-color:var(--accent)}
+.app-control-disclaimer{margin:14px 0 0;color:var(--muted);font-size:10px;line-height:1.6}
+@media(max-width:760px){.app-control-metrics{gap:7px}.app-control-metrics article{padding:12px}.app-control-metrics article strong{font-size:14px}.app-control-panel{padding:15px}.app-control-row{align-items:stretch;flex-direction:column}.app-control-actions{min-width:0;flex-direction:row;flex-wrap:wrap}.app-control-actions .app-control-button{flex:1;white-space:normal}.app-control-protected{text-align:left;max-width:none}.resource-search{grid-template-columns:1fr}.resource-search .app-control-button{width:100%}}
