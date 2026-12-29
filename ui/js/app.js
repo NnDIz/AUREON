@@ -1439,7 +1439,7 @@
   }
 
   function requestPowerAction(action) {
-    if (!bridgeState.connected || !window.chrome || !window.chrome.webview) return;
+    if (!bridgeState.connected || !window.chrome || !window.chrome.webview || bridgeState.powerCommandRequestId) return;
     const prompts = {
       lock: "Заблокировать текущий сеанс Windows?",
       sleep: "Перевести компьютер в спящий режим? Сохрани важную работу перед продолжением.",
@@ -1456,7 +1456,7 @@
 
   function renderPowerManager() {
     const connected = bridgeState.connected;
-    const busy = Boolean(bridgeState.powerLoading || bridgeState.powerActionRequestId);
+    const busy = Boolean(bridgeState.powerLoading || bridgeState.powerActionRequestId || bridgeState.powerCommandRequestId);
     const plans = bridgeState.powerPlans;
     const active = plans.find(plan => plan.active);
     const errorText = bridgeState.powerError === "access_denied_or_failed"
@@ -1483,11 +1483,11 @@
         (connected ? "Windows не вернула доступных планов питания." : "Подключи системный мост AUREON.")) + '</div>';
     content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">ϟ</div><div class="workspace-copy"><div class="eyebrow">WINDOWS POWER / POWER PLANS</div><h2>Управление питанием</h2><p>Просматривай доступные схемы электропитания Windows и переключай активную схему без командной строки.</p></div><span class="workspace-status">Windows</span></section>' +
       '<section class="power-actions-section"><div class="section-heading"><div><div class="eyebrow">БЫСТРЫЕ ДЕЙСТВИЯ</div><h2>Состояние компьютера</h2></div><span class="section-hint">Требуется подтверждение</span></div><div class="power-actions-grid">' +
-      '<button type="button" class="power-action-card" data-power-action="lock" ' + (!connected ? "disabled" : "") + '><span class="power-action-icon">⌑</span><strong>Заблокировать</strong><small>Защитить текущий сеанс</small></button>' +
-      '<button type="button" class="power-action-card" data-power-action="sleep" ' + (!connected ? "disabled" : "") + '><span class="power-action-icon">☾</span><strong>Спящий режим</strong><small>Быстрое продолжение работы</small></button>' +
-      '<button type="button" class="power-action-card" data-power-action="hibernate" ' + (!connected ? "disabled" : "") + '><span class="power-action-icon">◒</span><strong>Гибернация</strong><small>Сохранить сеанс на диск</small></button>' +
-      '<button type="button" class="power-action-card power-action-warning" data-power-action="shutdown" ' + (!connected ? "disabled" : "") + '><span class="power-action-icon">⏻</span><strong>Выключить</strong><small>Завершить работу Windows</small></button>' +
-      '<button type="button" class="power-action-card power-action-warning" data-power-action="restart" ' + (!connected ? "disabled" : "") + '><span class="power-action-icon">↻</span><strong>Перезагрузить</strong><small>Завершить сеанс и запустить снова</small></button>' +
+      '<button type="button" class="power-action-card" data-power-action="lock" ' + (!connected || busy ? "disabled" : "") + '><span class="power-action-icon">⌑</span><strong>Заблокировать</strong><small>Защитить текущий сеанс</small></button>' +
+      '<button type="button" class="power-action-card" data-power-action="sleep" ' + (!connected || busy ? "disabled" : "") + '><span class="power-action-icon">☾</span><strong>Спящий режим</strong><small>Быстрое продолжение работы</small></button>' +
+      '<button type="button" class="power-action-card" data-power-action="hibernate" ' + (!connected || busy ? "disabled" : "") + '><span class="power-action-icon">◒</span><strong>Гибернация</strong><small>Сохранить сеанс на диск</small></button>' +
+      '<button type="button" class="power-action-card power-action-warning" data-power-action="shutdown" ' + (!connected || busy ? "disabled" : "") + '><span class="power-action-icon">⏻</span><strong>Выключить</strong><small>Завершить работу Windows</small></button>' +
+      '<button type="button" class="power-action-card power-action-warning" data-power-action="restart" ' + (!connected || busy ? "disabled" : "") + '><span class="power-action-icon">↻</span><strong>Перезагрузить</strong><small>Завершить сеанс и запустить снова</small></button>' +
       '</div></section>' +
       '<section class="power-summary"><div><div class="eyebrow">АКТИВНАЯ СХЕМА</div><strong>' + esc(active?.name || (connected ? "Не определена" : "Нет подключения")) + '</strong><p>Список строится по реально установленным в Windows схемам. AUREON не создаёт фиктивные планы.</p></div>' +
       '<button type="button" id="power-refresh" class="power-refresh" ' + (!connected || busy ? "disabled" : "") + '>Обновить список</button></section>' +
