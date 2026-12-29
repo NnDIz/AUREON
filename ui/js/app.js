@@ -1687,6 +1687,49 @@
     if (event.target.id === "hotkey-filter") filterHotkeyCatalog();
   });
   document.addEventListener("click", event => {
+    if (event.target.closest("#vault-refresh")) { refreshVaultStatus(); return; }
+    if (event.target.closest("#vault-initialize")) {
+      if (window.confirm("Создать локальное хранилище? Ключ будет защищён учётной записью Windows.")) requestVault("initialize");
+      return;
+    }
+    if (event.target.closest("#vault-unlock")) { requestVault("unlock"); return; }
+    if (event.target.closest("#vault-lock")) {
+      if (window.confirm("Заблокировать Vault и очистить расшифрованные данные из интерфейса?")) requestVault("lock");
+      return;
+    }
+    if (event.target.closest("#vault-generate")) { generateVaultPassword(); return; }
+    if (event.target.closest("#vault-save")) {
+      const title = document.getElementById("vault-title")?.value.trim() || "";
+      const username = document.getElementById("vault-username")?.value || "";
+      const password = document.getElementById("vault-password")?.value || "";
+      const url = document.getElementById("vault-url")?.value.trim() || "";
+      const note = document.getElementById("vault-note")?.value || "";
+      if (!title || !password) { toast("Укажи название и пароль."); return; }
+      requestVault("save", { payload: JSON.stringify({ type: "login", title, username, password, url, note }) });
+      return;
+    }
+    const reveal = event.target.closest("[data-vault-reveal]");
+    if (reveal) {
+      vaultState.revealId = vaultState.revealId === reveal.dataset.vaultReveal ? null : reveal.dataset.vaultReveal;
+      renderVault();
+      return;
+    }
+    const copy = event.target.closest("[data-vault-copy]");
+    if (copy) {
+      const entry = vaultState.entries.find(item => item.id === copy.dataset.vaultCopy);
+      const password = entry?.payload?.password;
+      if (!password) { toast("В записи нет пароля."); return; }
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(password)
+        .then(() => toast("Пароль скопирован. Очисти буфер обмена после использования."))
+        .catch(() => toast("Windows не разрешила доступ к буферу обмена."));
+      else toast("Буфер обмена недоступен в этом режиме.");
+      return;
+    }
+    const removeVault = event.target.closest("[data-vault-delete]");
+    if (removeVault) {
+      if (window.confirm("Удалить запись без возможности восстановления?")) requestVault("delete", { id: removeVault.dataset.vaultDelete, confirmed: true });
+      return;
+    }
     if (event.target.closest("#wallpaper-refresh")) { requestWallpaper(); return; }
     if (event.target.closest("#wallpaper-pick")) { requestWallpaperPicker(); return; }
     if (event.target.closest("#wallpaper-apply")) { applySelectedWallpaper(); return; }
@@ -1779,6 +1822,59 @@
   if (window.chrome && window.chrome.webview) {
     window.chrome.webview.addEventListener("message", event => {
       const message = event.data || {};
+      if (message.type === "vault-result" && message.requestId === vaultState.requestId) {
+        vaultState.requestId = null;
+        vaultState.loading = false;
+        const action = String(message.action || "").replace("vault-", "");
+        const data = message.data || {};
+        if (action === "status") {
+          vaultState.status = data;
+          vaultState.error = data.ok ? null : vaultErrorText(data.error);
+          if (data.ok && data.unlocked) requestVault("list");
+          else { vaultState.entries = []; vaultState.revealId = null; renderVault(); }
+        } else if (action === "initialize" || action === "unlock") {
+          if (data.ok) {
+            vaultState.status = { ok: true, initialized: true, unlocked: true, protection: "windows-account" };
+            vaultState.error = null;
+            toast(action === "initialize" ? "Хранилище создано." : "Vault разблокирован.");
+            requestVault("list");
+          } else {
+            vaultState.error = vaultErrorText(data.error);
+            refreshVaultStatus();
+          }
+        } else if (action === "list") {
+          if (data.ok && Array.isArray(data.entries)) {
+            vaultState.entries = data.entries.filter(item => item && item.ok && typeof item.id === "string").map(item => {
+              try { return { id: item.id, payload: JSON.parse(item.payload || "{}") }; }
+              catch { return { id: item.id, payload: { title: "Запись повреждена" } }; }
+            });
+            vaultState.error = null;
+          } else {
+            vaultState.entries = [];
+            vaultState.error = vaultErrorText(data.error);
+          }
+          renderVault();
+        } else if (action === "save" || action === "delete") {
+          if (data.ok) {
+            vaultState.revealId = null;
+            toast(action === "save" ? "Запись зашифрована и сохранена." : "Запись удалена.");
+            requestVault("list");
+          } else {
+            vaultState.error = vaultErrorText(data.error);
+            toast(vaultState.error);
+            renderVault();
+          }
+        } else if (action === "lock") {
+          if (data.ok) {
+            vaultState.status = { ok: true, initialized: true, unlocked: false, protection: "windows-account" };
+            vaultState.entries = [];
+            vaultState.revealId = null;
+            toast("Vault заблокирован.");
+          } else vaultState.error = vaultErrorText(data.error);
+          renderVault();
+        }
+        return;
+      }
       if (message.type === "global-hotkey-action") {
         if (customHotkeyActions.some(item => item[0] === message.action)) dispatchHotkeyAction(message.action);
       } else if (message.type === "power-action-result" && message.requestId === bridgeState.powerCommandRequestId) {
