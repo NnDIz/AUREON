@@ -9,6 +9,7 @@
 #include <cwctype>
 #include "system_info.h"
 #include "database.h"
+#include "process_monitor.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -106,7 +107,7 @@ namespace {
                 : L"{\"type\":\"bridge-status\",\"connected\":true,\"databaseReady\":false}");
             return S_OK;
         }
-        if (type != L"get-system-info" && type != L"get-recent-events") return S_OK;
+        if (type != L"get-system-info" && type != L"get-recent-events" && type != L"get-processes") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -114,7 +115,12 @@ namespace {
             return S_OK;
         }
 
-        if (type == L"get-system-info") {
+        if (type == L"get-processes") {
+            aureon::LogEvent("info", "processes", "process.list.requested", "Read-only process inventory requested");
+            const std::wstring data = Utf8ToWide(aureon::BuildProcessListJson());
+            const std::wstring response = L"{\"type\":\"process-list-result\",\"requestId\":\"" + requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
+        } else if (type == L"get-system-info") {
             aureon::LogEvent("info", "system", "system.info.requested", "System inventory requested");
             const std::wstring data = Utf8ToWide(aureon::BuildSystemInfoJson());
             if (data.empty()) {
