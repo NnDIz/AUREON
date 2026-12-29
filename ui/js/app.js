@@ -1585,6 +1585,7 @@
       backup_authentication_failed: "Неверный recovery-код или резервная копия повреждена.",
       backup_stage_failed: "Не удалось подготовить восстановление.",
       backup_validation_failed: "База внутри backup не прошла проверку целостности или recovery-проверку.",
+      backup_database_size_invalid: "Размер или заголовок базы внутри резервной копии некорректен.",
       backup_database_open_failed: "Не удалось открыть базу внутри резервной копии.",
       backup_database_deserialize_failed: "Не удалось прочитать структуру базы резервной копии.",
       backup_database_integrity_failed: "База внутри резервной копии повреждена.",
