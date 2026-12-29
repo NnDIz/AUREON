@@ -158,7 +158,7 @@
   const search = document.getElementById("nav-search");
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
-  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null, pendingEntryAction: null, helloVerified: false };
+  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null, pendingEntryAction: null, helloVerified: false, recoveryCode: null };
   let toastTimer;
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
@@ -1562,7 +1562,15 @@
       encryption_failed: "Не удалось зашифровать запись.",
       authentication_failed: "Проверка подлинности записи не пройдена. Данные не показаны.",
       corrupt_record: "Запись повреждена.",
-      confirmation_required: "Для удаления требуется отдельное подтверждение."
+      confirmation_required: "Для удаления требуется отдельное подтверждение.",
+      recovery_already_configured: "Recovery-код уже настроен. Старый код нельзя показать повторно.",
+      recovery_setup_failed: "Не удалось создать криптографическую обёртку recovery-ключа.",
+      recovery_storage_failed: "Не удалось сохранить recovery-обёртку в базе.",
+      recovery_not_configured: "Для этого Vault ещё не создан recovery-код.",
+      invalid_recovery_code: "Введи recovery-код из 64 шестнадцатеричных символов.",
+      unsupported_recovery_format: "Формат recovery-обёртки не поддерживается.",
+      recovery_authentication_failed: "Recovery-код неверен или данные восстановления повреждены.",
+      recovery_rewrap_failed: "Не удалось защитить восстановленный ключ текущей учётной записью Windows."
     };
     return errors[code] || ("Операция не выполнена: " + (code || "неизвестная ошибка"));
   }
@@ -1593,7 +1601,8 @@
     }
     if (!unlocked) {
       content.innerHTML = header +
-        '<section class="vault-panel vault-setup"><div class="vault-mark">◈</div><div><div class="eyebrow">ДВУХЭТАПНАЯ РАЗБЛОКИРОВКА</div><h3>' + (vaultState.helloVerified ? "Проверка Windows Hello пройдена" : "Подтверди личность") + '</h3><p>Сначала Windows проверит пользователя через Windows Hello. После успешной проверки появится отдельная кнопка подтверждения. Только второе действие откроет ключ Vault.</p><p class="vault-warning">Windows может использовать настроенный PIN вместо биометрии. Это проверка пользователя устройством, а не гарантия именно отпечатка или лица.</p>' + (vaultState.helloVerified ? '<button class="vault-primary" id="vault-confirm-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Подтвердить и открыть Vault</button>' : '<button class="vault-primary" id="vault-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Проверить через Windows Hello</button>') + '</div></section>';
+        '<section class="vault-panel vault-setup"><div class="vault-mark">◈</div><div><div class="eyebrow">ДВУХЭТАПНАЯ РАЗБЛОКИРОВКА</div><h3>' + (vaultState.helloVerified ? "Проверка Windows Hello пройдена" : "Подтверди личность") + '</h3><p>Сначала Windows проверит пользователя через Windows Hello. После успешной проверки появится отдельная кнопка подтверждения. Только второе действие откроет ключ Vault.</p><p class="vault-warning">Windows может использовать настроенный PIN вместо биометрии. Это проверка пользователя устройством, а не гарантия именно отпечатка или лица.</p>' + (vaultState.helloVerified ? '<button class="vault-primary" id="vault-confirm-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Подтвердить и открыть Vault</button>' : '<button class="vault-primary" id="vault-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Проверить через Windows Hello</button>') + '</div></section>' +
+        (s.recovery_configured ? '<section class="vault-panel vault-setup"><div class="eyebrow">АВАРИЙНОЕ ВОССТАНОВЛЕНИЕ</div><h3>Войти с recovery-кодом</h3><p>Используй 64-символьный код, сохранённый при настройке. Он позволяет восстановить доступ, если DPAPI больше не может расшифровать ключ.</p><label class="vault-full">Recovery-код<input id="vault-recovery-input" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="64 символа A–F и 0–9"></label><button class="vault-primary" id="vault-recovery-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Восстановить доступ</button></section>' : '');
       return;
     }
     const entries = vaultState.entries.map(entry => {
@@ -1606,6 +1615,9 @@
     }).join("");
     content.innerHTML = header +
       '<section class="vault-toolbar"><div><div class="eyebrow">ЗАЩИЩЁННЫЕ ЗАПИСИ</div><h3>' + vaultState.entries.length + ' записей</h3></div><button class="vault-lock" id="vault-lock">Заблокировать</button></section>' +
+      '<section class="vault-panel"><div class="eyebrow">ВОССТАНОВЛЕНИЕ ДОСТУПА</div>' +
+      (vaultState.recoveryCode ? '<h3>Сохрани recovery-код отдельно</h3><p class="vault-warning">Он показывается только сейчас. Если потеряешь его и доступ к старой учётной записи Windows, восстановить данные будет невозможно.</p><div class="vault-recovery-code">' + esc(vaultState.recoveryCode) + '</div><div class="vault-form-footer"><button id="vault-recovery-copy">Копировать код</button><button class="vault-primary" id="vault-recovery-saved">Я сохранил код</button></div>' :
+      (s.recovery_configured ? '<h3>Recovery-код настроен</h3><p>Код не хранится в базе и не может быть показан повторно. Храни его офлайн отдельно от компьютера.</p>' : '<h3>Создай аварийный ключ восстановления</h3><p>Случайный 256-битный код позволит восстановить Vault после потери DPAPI-доступа. Запиши его и храни отдельно от компьютера.</p><button class="vault-primary" id="vault-recovery-create" ' + (vaultState.loading ? "disabled" : "") + '>Создать recovery-код</button>')) + '</section>' +
       '<section class="vault-panel"><div class="vault-entry-list">' + (entries || '<div class="vault-empty">Пока нет записей. Добавь первый логин или защищённую заметку.</div>') + '</div></section>' +
       '<section class="vault-panel"><div class="eyebrow">НОВАЯ ЗАПИСЬ</div><h3>Добавить учётные данные</h3><div class="vault-form-grid">' +
       '<label>Название<input id="vault-title" maxlength="120" placeholder="Например, Почта"></label>' +
@@ -1614,7 +1626,7 @@
       '<label>Пароль<div class="vault-password-row"><input id="vault-password" maxlength="2048" type="password" autocomplete="new-password"><button type="button" id="vault-generate">Сгенерировать</button></div></label>' +
       '<label class="vault-full">Заметка<textarea id="vault-note" maxlength="8000" rows="3" placeholder="Дополнительная информация"></textarea></label>' +
       '</div><div class="vault-form-footer"><span>Все поля записи шифруются целиком.</span><button class="vault-primary" id="vault-save" ' + (vaultState.loading ? "disabled" : "") + '>Сохранить запись</button></div></section>' +
-      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Текущий уровень защиты</strong><p>AES-256-GCM + DPAPI и дополнительная проверка пользователя Windows с отдельным подтверждением в приложении. Windows может принять PIN вместо биометрии. Мастер-пароль с Argon2id, восстановление и браузерное расширение ещё не реализованы. Не используй этот ранний модуль как единственное хранилище критически важных секретов.</p></div></section>';
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Текущий уровень защиты</strong><p>AES-256-GCM + DPAPI и дополнительная проверка пользователя Windows с отдельным подтверждением в приложении. Windows может принять PIN вместо биометрии. Мастер-пароль с Argon2id, зашифрованные резервные копии и браузерное расширение ещё не реализованы. Не используй этот ранний модуль как единственное хранилище критически важных секретов.</p></div></section>';
   }
 
   let vaultIdleTimer = null;
