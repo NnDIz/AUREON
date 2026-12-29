@@ -1583,6 +1583,7 @@
       backup_authentication_failed: "Неверный recovery-код или резервная копия повреждена.",
       backup_stage_failed: "Не удалось подготовить восстановление.",
       backup_validation_failed: "База внутри backup не прошла проверку целостности или recovery-проверку.",
+      backup_verify_failed: "Не удалось проверить резервную копию.",
       backup_verify_success: "Резервная копия проверена: формат, целостность базы и зашифрованные записи корректны.",
       backup_verify_failed: "Проверка резервной копии не пройдена.",
       backup_replace_failed: "Не удалось безопасно заменить текущую базу.",
