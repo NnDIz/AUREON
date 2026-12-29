@@ -132,7 +132,7 @@ This feature is implemented on the feature branch but is not release-approved. T
 - Format: magic `AUVB`, version byte, 16-byte salt, 12-byte nonce, 8-byte little-endian ciphertext length, 16-byte GCM tag, ciphertext.
 - The 41-byte fixed header is authenticated as AES-GCM AAD.
 - Backup key derivation uses HKDF-SHA-256 with a distinct context, `AUREON Vault encrypted backup v1`, so it is not interchangeable with the recovery wrapping key.
-- The database is checkpointed from WAL before the encrypted database image is read. The image is encrypted in memory; no plaintext backup staging file is created.
+- A consistent snapshot is created with SQLite's online backup API into an in-memory database, including committed WAL content. The serialized image is encrypted in memory; no plaintext backup staging file is created.
 - The file is created with `CREATE_NEW`, write-through semantics, and is never silently overwritten.
 - Backup creation and verify-only validation authenticate every encrypted record. Restore validates the container bounds, format version, exact length, GCM authentication, SQLite integrity, required tables, recovery wrapper, and every record tag before replacing the live database. The previous database is retained as a rollback file until the restored database reopens successfully. The recovered data key is re-wrapped with the current Windows account's DPAPI.
 - The Windows bridge uses native file dialogs. The UI exposes separate create, verify-only, and restore actions. Verification decrypts only into process memory, checks SQLite integrity, validates the recovery wrapper, and authenticates each record without replacing the live database. The UI requires explicit confirmation for export/restore and asks for the recovery code; the native layer independently enforces confirmation and validates the code.
@@ -151,7 +151,6 @@ Not yet release-complete:
 - Backup inventory/history (the application deliberately does not maintain a plaintext catalog of backup paths).
 - Automated fault injection for interrupted writes, rollback failures, and transaction failures.
 - Fresh Windows-user-profile restore test and independent security review.
-- Formal proof that the database image read after WAL checkpoint is a consistent snapshot under every supported failure mode.
 - Full release testing for install, upgrade, uninstall, lock/session transitions, and clipboard cleanup.
 - A grouped/checksummed recovery-code presentation; the current 64-character hexadecimal form remains intentional until a separately tested encoding is implemented.
 
