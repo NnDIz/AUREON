@@ -216,7 +216,7 @@ std::wstring TaskAuthor(IRegisteredTask* task) {
 }
 
 bool IsProtectedTaskPath(const std::wstring& path) {
-    return path.size() >= 17 && _wcsnicmp(path.c_str(), L"\\Microsoft\\Windows\\", 18) == 0;
+    return path.size() >= 19 && _wcsnicmp(path.c_str(), L"\\Microsoft\\Windows\\", 19) == 0;
 }
 
 bool BuildTaskEntry(IRegisteredTask* task, TaskEntry& item) {
