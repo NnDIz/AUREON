@@ -119,6 +119,13 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     const auto backup = root / L"first.auvault";
     Check(aureon::vault::CreateBackup(backup.wstring(),oldCode).find(L"\"ok\":true")!=std::wstring::npos, "create encrypted backup");
     Check(!ContainsBytes(backup,"backup-round-trip-secret"), "backup does not contain plaintext credential");
+    Check(aureon::vault::RestoreBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "wrong code cannot restore backup");
+    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "failed restore leaves live vault untouched");
+    const auto damaged = root / L"damaged.auvault";
+    fs::copy_file(backup,damaged);
+    { std::fstream file(damaged,std::ios::in|std::ios::out|std::ios::binary); file.seekp(-1,std::ios::end); char byte=0; file.write(&byte,1); }
+    Check(aureon::vault::RestoreBackup(damaged.wstring(),oldCode).find(L"backup_authentication_failed")!=std::wstring::npos, "modified backup fails authentication");
+    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "tampered backup cannot damage live vault");
     Check(aureon::vault::Remove(id).find(L"\"ok\":true")!=std::wstring::npos, "mutate vault after backup");
     Check(aureon::vault::RestoreBackup(backup.wstring(),oldCode).find(L"\"restored\":true")!=std::wstring::npos, "restore authenticated backup");
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "restored backup decrypts original entry");
