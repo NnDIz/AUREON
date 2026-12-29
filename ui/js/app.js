@@ -1885,7 +1885,12 @@
             if (pending && pending.id === data.id && pending.type === "copy") {
               const password = entry?.payload?.password || "";
               if (password && navigator.clipboard?.writeText)
-                navigator.clipboard.writeText(password).then(() => toast("Пароль скопирован.")).catch(() => toast("Не удалось скопировать пароль."));
+                navigator.clipboard.writeText(password).then(() => {
+                  if (entry) entry.payload = null;
+                  vaultState.revealId = null;
+                  renderVault();
+                  toast("Пароль скопирован. Очисти буфер обмена после использования.");
+                }).catch(() => toast("Не удалось скопировать пароль."));
               else toast(password ? "Буфер обмена недоступен." : "В записи нет пароля.");
             }
           } else {
