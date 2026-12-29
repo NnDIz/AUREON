@@ -5,6 +5,7 @@
 #include "database.h"
 
 #include <windows.h>
+#include <bcrypt.h>
 #include <winsvc.h>
 #include <algorithm>
 #include <cstdint>
@@ -103,22 +104,35 @@ namespace {
             [&name](const wchar_t* item) { return _wcsicmp(name.c_str(), item) == 0; });
     }
 
-    uint64_t ServiceHash(const std::wstring& name) {
-        uint64_t hash = 14695981039346656037ull;
-        for (const wchar_t ch : name) {
-            const uint16_t value = static_cast<uint16_t>(ch);
-            hash ^= static_cast<uint8_t>(value & 0xff);
-            hash *= 1099511628211ull;
-            hash ^= static_cast<uint8_t>((value >> 8) & 0xff);
-            hash *= 1099511628211ull;
-        }
-        return hash;
-    }
-
     std::wstring TokenFor(const std::wstring& name) {
-        wchar_t buffer[32]{};
-        swprintf_s(buffer, L"svc-%016llx", static_cast<unsigned long long>(ServiceHash(name)));
-        return buffer;
+        BCRYPT_ALG_HANDLE algorithm = nullptr;
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
+            return {};
+        DWORD objectLength = 0, hashLength = 0, returned = 0;
+        bool ok = BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH,
+            reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &returned, 0) >= 0 &&
+            BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH,
+            reinterpret_cast<PUCHAR>(&hashLength), sizeof(hashLength), &returned, 0) >= 0 &&
+            hashLength == 32;
+        std::vector<BYTE> object(objectLength);
+        std::vector<BYTE> digest(hashLength);
+        if (ok) ok = BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) >= 0;
+        if (ok) ok = BCryptHashData(hash,
+            reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(name.data())),
+            static_cast<ULONG>(name.size() * sizeof(wchar_t)), 0) >= 0;
+        if (ok) ok = BCryptFinishHash(hash, digest.data(), hashLength, 0) >= 0;
+        if (hash) BCryptDestroyHash(hash);
+        BCryptCloseAlgorithmProvider(algorithm, 0);
+        if (!ok) return {};
+        const wchar_t hex[] = L"0123456789abcdef";
+        std::wstring token = L"svc-";
+        token.reserve(68);
+        for (const BYTE byte : digest) {
+            token.push_back(hex[(byte >> 4) & 0xf]);
+            token.push_back(hex[byte & 0xf]);
+        }
+        return token;
     }
 
     bool ReadConfig(SC_HANDLE service, ServiceConfig& item) {
@@ -332,7 +346,7 @@ namespace {
 
     bool ReadServiceByToken(SC_HANDLE manager, const std::wstring& token,
         std::wstring& name, SC_HANDLE& service, ServiceConfig& item) {
-        if (token.size() != 20 || token.compare(0, 4, L"svc-") != 0) return false;
+        if (token.size() != 68 || token.compare(0, 4, L"svc-") != 0) return false;
         for (size_t i = 4; i < token.size(); ++i)
             if (!((token[i] >= L'0' && token[i] <= L'9') ||
                   (token[i] >= L'a' && token[i] <= L'f'))) return false;
@@ -419,7 +433,7 @@ std::string BuildServicesJson() {
         ServiceConfig item;
         SC_HANDLE service = nullptr;
         const std::wstring name = entries[i].lpServiceName ? entries[i].lpServiceName : L"";
-        if (name.empty() || !OpenServiceForQuery(manager, name, service, item)) continue;
+        if (name.empty() || TokenFor(name).empty() || !OpenServiceForQuery(manager, name, service, item)) continue;
         item.displayName = entries[i].lpDisplayName ? entries[i].lpDisplayName : item.name;
         if (!ReadStatus(service, item)) { CloseServiceHandle(service); continue; }
         CloseServiceHandle(service);
