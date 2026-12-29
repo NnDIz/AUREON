@@ -4,7 +4,45 @@
 
 A modular, local-first Windows desktop application for system management, personalization, maintenance, automation, diagnostics, data recovery and a local AI assistant.
 
-> **Status: pre-alpha; Windows runtime validation pending.** The native WebView2 host includes Windows system inventory, a local SQLite event journal, process monitoring and guarded process termination, startup inventory and reversible startup controls, Task Scheduler inventory and reversible task controls, Windows Services inventory and guarded service controls, an Application Control workspace for persistent hung-window detection and Restart Manager file-use diagnostics, a partial native File Manager with drive browsing, single-file Recycle Bin deletion and automatic lock diagnostics, a local Settings workspace with validated SQLite-backed preferences, and a Hotkeys workspace with a categorized Windows/app shortcut reference and persistent custom in-app navigation bindings. These modules are compiled and packaged by Windows x64 CI, but their real-world service and system-operation test matrix has not yet been completed on a Windows desktop. Other management workspaces remain planned or are UI/specification prototypes; this is not yet a tested end-user release.
+> **First public release: v0.12.0 Alpha.** AUREON is an experimental Windows 10/11 x64 desktop control center. This alpha includes real native modules for system inventory, a local SQLite event journal, process monitoring and guarded termination, Startup Manager with reversible controls, Task Scheduler and Windows Services management, Application Control (hung-window detection and single-file Restart Manager diagnostics), a partial File Manager (drive/folder browsing and single-file Recycle Bin deletion), local application settings, and a Hotkeys workspace with a Windows shortcut reference catalogue and persistent custom in-app bindings. The Windows x64 CI build, JavaScript syntax check and portable packaging are automated. **Important:** this release has not completed end-to-end runtime testing on a representative Windows desktop. Treat system-changing features as experimental, review every confirmation carefully, and keep backups of important data.
+
+## First public release — 0.12.0 Alpha
+
+**Platform:** Windows 10/11 x64  
+**Package:** portable ZIP. This first release does not include an installer.
+
+### Install and launch
+
+1. Download `AUREON-windows-x64.zip` from the [latest GitHub Release](https://github.com/NnDIz/AUREON/releases/latest).
+2. Extract the complete archive to a normal folder. Do not run the executable from inside the ZIP.
+3. Ensure the Microsoft Edge WebView2 Runtime is installed.
+4. Run `aureon.exe`. Keep the adjacent `ui` folder in place; the application loads its interface from that folder.
+
+The local database is stored at `%LOCALAPPDATA%\\AUREON\\aureon.db`. The first release has no installer, automatic updater, cloud sync, or automatic data-migration utility.
+
+### Included capabilities
+
+- OS, CPU, RAM and logical-drive inventory.
+- Process inventory and guarded termination with process-identity checks.
+- Startup entries and scheduled startup tasks with reversible disable/restore.
+- Windows Services inventory and guarded service controls.
+- Hung-window detection and individual-file lock diagnostics.
+- File browsing and moving one selected file to the Recycle Bin.
+- Local event history and persistent application preferences.
+- Searchable Windows shortcut reference and custom in-app navigation bindings.
+
+### Known limitations
+
+- This is an **alpha preview**, not a stable Windows administration suite.
+- End-to-end tests of service, startup, process, file and WebView2 UI operations on physical Windows systems are still pending.
+- Some navigation workspaces are prototypes or planned; see the roadmap and module specifications.
+- The File Manager is not a full Explorer replacement: recursive folder deletion and bulk copy/move are not implemented.
+- Restart Manager results are not exhaustive and cannot prove that a file has no open handles.
+- Hotkeys currently provide a reference catalogue and in-app bindings; global hotkey registration is not part of this release.
+- No installer, signed executable, automatic updater, or Windows-on-ARM build is included.
+- Administrative permissions are not bypassed; some operations require appropriate Windows permissions.
+
+Read [the 0.12.0 Alpha release notes](docs/RELEASE_NOTES_0.12.0.md) before using system-changing features.
 
 ## Local Settings
 
