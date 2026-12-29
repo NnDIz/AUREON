@@ -463,6 +463,61 @@ std::wstring Initialize() {
     return L"{\"ok\":true,\"initialized\":true,\"unlocked\":true}";
 }
 
+std::wstring CreateRecoveryCode() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!OpenDb()) return Error(L"storage_unavailable");
+    if (!g_unlocked) return Error(L"locked");
+    std::vector<BYTE> existing;
+    if (ReadRecoveryWrapper(existing)) return Error(L"recovery_already_configured");
+    std::array<BYTE, 32> recovery{}, recoveryKey{};
+    std::array<BYTE, 16> salt{};
+    if (BCryptGenRandom(nullptr, recovery.data(), static_cast<ULONG>(recovery.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0 ||
+        BCryptGenRandom(nullptr, salt.data(), static_cast<ULONG>(salt.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) {
+        Wipe(recovery.data(), recovery.size()); return Error(L"random_generation_failed");
+    }
+    std::vector<BYTE> nonce, tag, cipher;
+    static constexpr BYTE aad[] = "AUREON_VAULT_RECOVERY_WRAPPER_V1";
+    if (!DeriveRecoveryKey(recovery.data(), salt.data(), recoveryKey.data()) ||
+        !AesGcmEncrypt(recoveryKey.data(), g_key.data(), kKeyBytes, aad, static_cast<ULONG>(sizeof(aad)-1), nonce, tag, cipher) ||
+        nonce.size() != 12 || tag.size() != 16 || cipher.size() != 32) {
+        Wipe(recovery.data(), recovery.size()); Wipe(recoveryKey.data(), recoveryKey.size());
+        Wipe(cipher.data(), cipher.size()); return Error(L"recovery_setup_failed");
+    }
+    std::vector<BYTE> blob; blob.reserve(77); blob.push_back(1);
+    blob.insert(blob.end(), salt.begin(), salt.end()); blob.insert(blob.end(), nonce.begin(), nonce.end());
+    blob.insert(blob.end(), tag.begin(), tag.end()); blob.insert(blob.end(), cipher.begin(), cipher.end());
+    const bool stored = StoreMetaValue("recovery_wrapper_v1", blob);
+    const std::string code = stored ? RecoveryCodeHex(recovery.data()) : std::string{};
+    Wipe(recovery.data(), recovery.size()); Wipe(recoveryKey.data(), recoveryKey.size());
+    Wipe(cipher.data(), cipher.size()); Wipe(blob.data(), blob.size());
+    if (!stored) return Error(L"recovery_storage_failed");
+    return L"{\"ok\":true,\"recovery_code\":\"" + ToWide(code) + L"\"}";
+}
+
+std::wstring Recover(const std::wstring& recoveryCode) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!OpenDb()) return Error(L"storage_unavailable");
+    std::array<BYTE, 32> recovery{}, recoveryKey{}, candidate{};
+    if (!ParseRecoveryCode(recoveryCode, recovery)) return Error(L"invalid_recovery_code");
+    std::vector<BYTE> blob;
+    if (!ReadRecoveryWrapper(blob)) { Wipe(recovery.data(), recovery.size()); return Error(L"recovery_not_configured"); }
+    if (blob[0] != 1) { Wipe(recovery.data(), recovery.size()); Wipe(blob.data(), blob.size()); return Error(L"unsupported_recovery_format"); }
+    static constexpr BYTE aad[] = "AUREON_VAULT_RECOVERY_WRAPPER_V1";
+    const bool derived = DeriveRecoveryKey(recovery.data(), blob.data()+1, recoveryKey.data());
+    ULONG written = static_cast<ULONG>(candidate.size());
+    const bool decrypted = derived && AesGcmDecrypt(recoveryKey.data(), blob.data()+17, blob.data()+29,
+        blob.data()+45, 32, aad, static_cast<ULONG>(sizeof(aad)-1), candidate.data(), written) && written == 32;
+    Wipe(recovery.data(), recovery.size()); Wipe(recoveryKey.data(), recoveryKey.size()); Wipe(blob.data(), blob.size());
+    if (!decrypted) { Wipe(candidate.data(), candidate.size()); return Error(L"recovery_authentication_failed"); }
+    std::vector<BYTE> dpapi;
+    if (!ProtectKey(candidate.data(), dpapi) || !StoreMetaValue("wrapped_dek", dpapi)) {
+        Wipe(candidate.data(), candidate.size()); Wipe(dpapi.data(), dpapi.size()); return Error(L"recovery_rewrap_failed");
+    }
+    g_key = candidate; g_unlocked = true;
+    Wipe(candidate.data(), candidate.size()); Wipe(dpapi.data(), dpapi.size());
+    return L"{\"ok\":true,\"unlocked\":true,\"recovered\":true}";
+}
+
 std::wstring Unlock() {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!OpenDb()) return Error(L"storage_unavailable");
