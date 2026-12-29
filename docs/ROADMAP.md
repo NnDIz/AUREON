@@ -39,7 +39,9 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [ ] Reversible service startup-type changes with SHA-256 identity and backup (implemented; Windows runtime/integration tests pending)
 - [ ] Desktop wallpaper read, native image picker and confirmed apply through Windows API (implemented; Windows runtime validation pending)
 - Wallpaper themes, lock screen and multi-monitor personalization (not implemented)
-- Power actions
+- [ ] Read-only Windows power-plan inventory and active-plan identification (implemented; Windows runtime validation pending)
+- [ ] Confirmed switching among installed power plans through PowerSetActiveScheme (implemented; Windows runtime validation pending)
+- Power actions beyond plan switching, sleep timers and battery configuration (not implemented)
 - Hardware telemetry with capability detection
 
 **Exit criteria:** supported actions work on Windows 10/11 and are audited.
