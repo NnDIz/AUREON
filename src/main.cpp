@@ -467,15 +467,19 @@ namespace {
             } else if (type == L"vault-list") data = aureon::vault::ListJson();
             else if (type == L"vault-get") data = aureon::vault::GetJson(ReadJsonString(message, L"id"));
             else if (type == L"vault-save") {
-                const auto payload = ReadJsonString(message, L"payload");
+                auto payload = ReadJsonString(message, L"payload");
                 data = aureon::vault::Save(ReadJsonString(message, L"id"), payload);
+                if (!payload.empty()) SecureZeroMemory(payload.data(), payload.size() * sizeof(wchar_t));
             } else if (type == L"vault-delete") {
                 if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
                 else data = aureon::vault::Remove(ReadJsonString(message, L"id"));
             }
-            const std::wstring response = L"{\"type\":\"vault-result\",\"requestId\":\"" +
+            std::wstring response = L"{\"type\":\"vault-result\",\"requestId\":\"" +
                 requestId + L"\",\"action\":\"" + type + L"\",\"data\":" + data + L"}";
             sender->PostWebMessageAsJson(response.c_str());
+            if (!data.empty()) SecureZeroMemory(data.data(), data.size() * sizeof(wchar_t));
+            if (!response.empty()) SecureZeroMemory(response.data(), response.size() * sizeof(wchar_t));
+            if (!message.empty()) SecureZeroMemory(message.data(), message.size() * sizeof(wchar_t));
             return S_OK;
         }
 
