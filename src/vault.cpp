@@ -452,6 +452,32 @@ namespace {
     bool ConstantTimeEqual(const BYTE* a,const BYTE* b,size_t n) {
         BYTE diff=0; for(size_t i=0;i<n;i++) diff |= static_cast<BYTE>(a[i]^b[i]); return diff==0;
     }
+    bool VerifyEncryptedEntries(sqlite3* db,const BYTE* dataKey) {
+        sqlite3_stmt* st=nullptr;
+        if(sqlite3_prepare_v2(db,"SELECT id,nonce,tag,ciphertext FROM vault_entries",-1,&st,nullptr)!=SQLITE_OK)return false;
+        bool valid=true;int rc=SQLITE_OK;
+        while((rc=sqlite3_step(st))==SQLITE_ROW) {
+            const auto* rawId=reinterpret_cast<const char*>(sqlite3_column_text(st,0));
+            const int idSize=sqlite3_column_bytes(st,0);
+            const auto* nonce=static_cast<const BYTE*>(sqlite3_column_blob(st,1));
+            const auto* tag=static_cast<const BYTE*>(sqlite3_column_blob(st,2));
+            const auto* cipher=static_cast<const BYTE*>(sqlite3_column_blob(st,3));
+            const int nonceSize=sqlite3_column_bytes(st,1),tagSize=sqlite3_column_bytes(st,2),cipherSize=sqlite3_column_bytes(st,3);
+            if(!rawId||idSize!=36||!nonce||nonceSize!=12||!tag||tagSize!=16||!cipher||
+               cipherSize<=0||cipherSize>static_cast<int>(kMaxPayloadBytes+16)){valid=false;break;}
+            const std::string id8(rawId,static_cast<size_t>(idSize));
+            if(!ValidId(ToWide(id8))){valid=false;break;}
+            const std::string aad=std::string("AUREON_VAULT_RECORD_V1:")+id8;
+            std::vector<BYTE> plain(static_cast<size_t>(cipherSize)+1);
+            ULONG written=static_cast<ULONG>(plain.size());
+            const bool decrypted=AesGcmDecrypt(dataKey,nonce,tag,cipher,static_cast<ULONG>(cipherSize),
+                reinterpret_cast<const BYTE*>(aad.data()),static_cast<ULONG>(aad.size()),plain.data(),written);
+            Wipe(plain.data(),plain.size());
+            if(!decrypted||written>kMaxPayloadBytes){valid=false;break;}
+        }
+        sqlite3_finalize(st);
+        return valid&&rc==SQLITE_DONE;
+    }
     bool ValidateRecoveryCodeForCurrentKey(const std::wstring& code) {
         std::array<BYTE,32> recovery{},derived{},candidate{};
         std::vector<BYTE> blob;
@@ -515,7 +541,7 @@ namespace {
             static constexpr BYTE aad[]="AUREON_VAULT_RECOVERY_WRAPPER_V1";ULONG written=32;
             const bool decrypted=derived&&AesGcmDecrypt(key.data(),blob.data()+17,blob.data()+29,blob.data()+45,32,
                 aad,static_cast<ULONG>(sizeof(aad)-1),dataKey.data(),written)&&written==32;
-            Wipe(blob.data(),blob.size());Wipe(key.data(),32);if(!decrypted)goto done;
+            Wipe(blob.data(),blob.size());Wipe(key.data(),32);if(!decrypted||!VerifyEncryptedEntries(db,dataKey.data()))goto done;
         }
         {
             std::vector<BYTE> wrapped;if(!ProtectKey(dataKey.data(),wrapped))goto done;
@@ -634,6 +660,7 @@ std::wstring CreateBackup(const std::wstring& destination,const std::wstring& re
     if(!OpenDb())return Error(L"storage_unavailable");
     if(!g_unlocked)return Error(L"locked");
     if(destination.empty()||!ValidateRecoveryCodeForCurrentKey(recoveryCode))return Error(L"recovery_code_invalid");
+    if(!VerifyEncryptedEntries(g_db,g_key.data()))return Error(L"backup_source_corrupt");
     if(sqlite3_db_cacheflush(g_db)!=SQLITE_OK)return Error(L"storage_flush_failed");
     if(sqlite3_wal_checkpoint_v2(g_db,nullptr,SQLITE_CHECKPOINT_TRUNCATE,nullptr,nullptr)!=SQLITE_OK)return Error(L"storage_checkpoint_failed");
     std::vector<BYTE> plain;if(!ReadBoundedFile(VaultPath(),plain,256ull*1024ull*1024ull))return Error(L"backup_source_invalid");
