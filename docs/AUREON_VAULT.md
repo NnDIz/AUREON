@@ -1,6 +1,6 @@
 # AUREON Vault — Product and Technical Specification
 
-**Status:** architecture approved; implementation not yet started.
+**Status:** early implementation on `feature/aureon-vault-foundation`; not yet release-approved. Windows CI and security validation remain mandatory.
 
 ## Goal
 
@@ -77,6 +77,27 @@ Implement the extension against standard WebExtensions APIs and Native Messaging
 - Locking the vault invalidates outstanding requests and clears active decrypted session material as far as practical.
 - Browser integration is tested independently for each claimed browser.
 - Security review documents the limits of protection against malware running as the current Windows user.
+
+## Current native implementation snapshot
+
+The feature branch currently contains:
+- AES-256-GCM encrypted records in a dedicated SQLite database.
+- A random 256-bit DEK wrapped with current-user Windows DPAPI.
+- Windows user verification followed by a separate in-app confirmation before DPAPI unlock. Windows may accept PIN; this is not biometric-only authentication.
+- One-time 256-bit recovery code display, recovery unlock, and recovery-key rotation.
+- Encrypted `.auvault` backup export using a backup-specific HKDF-SHA-256 context and AES-256-GCM.
+- Restore validation: authenticated container, SQLite integrity check, required-table check, recovery-wrapper validation, DPAPI re-wrap for the current Windows user, and rollback-preserving replacement.
+- Automated regression tests for record tampering, wrapped-key tampering, recovery round-trip, wrong recovery code, backup round-trip, tampered backup, and recovery rotation.
+
+Not yet implemented or release-approved:
+- Argon2id master-password unlock.
+- Automatic/scheduled backups and backup history metadata.
+- Verify-only backup UI.
+- Secure notes, identity and payment-card entry workflows, entry editing/duplicate, tags/favorites, audit log and password health analysis.
+- Browser extension/native messaging host.
+- Full fuzzing, fault-injection, independent security review and clean-machine Windows validation.
+
+The backup format is versioned and uses the `AUVB` magic, version byte, random salt, nonce, ciphertext length, authentication tag and ciphertext. The fixed header is authenticated as AES-GCM AAD. The native implementation currently caps the database image at 256 MiB and refuses to overwrite an existing backup file. Recovery rotation does not re-encrypt old backups: each older backup must be kept with the recovery code that created it.
 
 ## Delivery phases
 
