@@ -55,6 +55,8 @@ endif()
 add_library(sqlite3 STATIC "${SQLITE3_AMALGAMATION_DIR}/sqlite3.c")
 target_include_directories(sqlite3 PUBLIC "${SQLITE3_AMALGAMATION_DIR}")
 target_compile_definitions(sqlite3 PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_OMIT_LOAD_EXTENSION=1 SQLITE_DQS=0)
+target_compile_definitions(sqlite3 PRIVATE SQLITE_ENABLE_DESERIALIZE=1)
+target_compile_definitions(sqlite3 INTERFACE SQLITE_ENABLE_DESERIALIZE=1)
 
 add_executable(aureon WIN32
     src/main.cpp
