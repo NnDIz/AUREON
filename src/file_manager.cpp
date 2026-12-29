@@ -219,9 +219,13 @@ std::string BuildFileBrowserJson(const std::wstring& requestedPath) {
         const DWORD attributes = GetFileAttributesW(fullPath.c_str());
         if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
             (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            const bool reparseDirectory = attributes != INVALID_FILE_ATTRIBUTES &&
+                (attributes & FILE_ATTRIBUTE_DIRECTORY) && (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
             const DWORD error = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_DIRECTORY;
             std::wstringstream failed;
-            failed << L"{\"complete\":false,\"error\":\"directory_unavailable\",\"win32Error\":" << error
+            failed << L"{\"complete\":false,\"error\":\""
+                << (reparseDirectory ? L"reparse_directory_not_supported" : L"directory_unavailable")
+                << L"\",\"win32Error\":" << error
                 << L",\"path\":\"" << JsonEscape(fullPath) << L"\",\"parent\":\"\",\"drives\":[";
             AppendDrives(failed);
             failed << L"],\"entries\":[]}";
