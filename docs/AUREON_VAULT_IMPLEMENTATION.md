@@ -114,44 +114,53 @@ Vault must not be marked complete until all of these are true:
 
 The module is complete only after the release gates pass.
 
-## Recovery and encrypted backup design (implementation in progress)
+## Recovery and encrypted backup/restore
 
-Recovery, recovery-key rotation, and encrypted backup/restore are implemented in the native Vault core and UI on the feature branch. They remain unreleased until the Windows CI and fault-injection tests pass.
+This feature is implemented on the feature branch but is not release-approved. The pull request must remain unmerged until the release gates below pass.
 
-### Recovery key
+### Recovery code
 
-- Implemented: generate 32 random bytes with BCryptGenRandom and display as a 64-character hexadecimal recovery code. This is a 256-bit random secret, not a user-chosen password. A grouped/checksummed Base32 presentation is not implemented yet. The UI now requires the user to re-enter the full code before dismissing the one-time display.
-- The recovery code is a high-entropy secret, not a short PIN. Explain that anyone holding it can recover the vault. It must be shown once, with explicit acknowledgement and a confirmation re-entry before setup is committed.
-- Implemented: derive the recovery wrapping key with HKDF-SHA-256, a per-wrapper random 16-byte salt, and the versioned context `AUREON Vault DEK recovery v1`. Backup encryption must use a separate context.
-- Implemented: wrap the existing 256-bit DEK with AES-256-GCM and a fresh 96-bit nonce. The versioned recovery-purpose string is authenticated as AAD. Persist a version byte, salt, nonce, tag, and wrapped DEK in `vault_meta`; never persist the recovery code or derived key.
-- Implemented: recovery unlock decrypts the wrapped DEK, then re-wraps it with DPAPI for the current Windows user in a single SQLite transaction. The recovery wrapper remains intact. Wrong codes and modified wrappers fail authentication.
-- Not implemented: recovery-key rotation. It must require an already-unlocked vault, explicit confirmation, a newly generated code, and successful confirmation re-entry. Commit atomically and warn about old backups.
+- Generate 32 bytes with the Windows system RNG and display as 64 hexadecimal characters.
+- Derive a recovery wrapping key using HKDF-SHA-256 with a random 16-byte salt and the domain string `AUREON Vault DEK recovery v1`.
+- Wrap the 32-byte data-encryption key with AES-256-GCM and a fresh 96-bit nonce. Authenticate the versioned purpose string as AAD.
+- Store only the version, salt, nonce, tag, and wrapped key in `vault_meta`. Never store the recovery code or derived key.
+- Recovery validates the GCM tag, unwraps the data key, and re-wraps it with DPAPI for the current Windows account.
+- Recovery-key rotation is implemented as an atomic metadata upsert and returns a newly generated code once. Existing backup files remain dependent on the previous code; users must retain old codes for old backups.
 
-### Encrypted backup container v1
+### Backup container v1
 
-- Snapshot SQLite using the SQLite online backup API into an in-memory database or the serialize API. Never write a plaintext temporary database, WAL, or export file to disk.
-- Place a strict upper bound on serialized database size (initial target 256 MiB) and reject malformed or oversized inputs before allocation.
-- Encrypt the serialized snapshot with AES-256-GCM. Derive a backup-specific key from the recovery code with HKDF-SHA-256, using a fresh random salt and a distinct context string. Use a fresh 96-bit nonce for every backup.
-- Container fields: fixed magic bytes, format version, KDF/context identifier, salt, nonce, ciphertext length, authentication tag, ciphertext. Authenticate the complete fixed header as AAD. Reject unknown versions, trailing data, truncation, invalid lengths, and authentication failures.
-- Save directly to a user-selected destination through a restrictive, newly created file. Never create plaintext staging files. Use write-then-flush and atomic rename where supported; do not overwrite an existing backup without explicit confirmation.
-- Restore must decrypt and validate completely before touching the live vault. Deserialize into an isolated in-memory SQLite connection, validate required schema and metadata, and verify that the recovery wrapper decrypts to a 32-byte DEK. Only then close the live connection and atomically replace the database files, re-wrap the DEK with DPAPI for the current user, reopen, and run integrity checks. Preserve the previous database until the replacement passes validation; provide rollback on failure.
-- Backup creation and restore must lock the Vault, clear in-memory secret buffers on every exit path, and never log recovery codes, key material, ciphertext contents, or record payloads.
-- Backup UI must show destination, timestamp, file size, format version, and a restore verification result. A successful backup is not a successful restore: provide a verify-only operation and automated round-trip tests.
-
-### Release tests required for this phase
-
-- Correct recovery code restores access after DPAPI wrapper loss; incorrect code and modified recovery metadata fail closed.
-- Recovery setup/rotation survives injected transaction failures without losing the previous working wrapper.
-- Backup round-trip restores entries on a fresh Windows user profile and preserves the encrypted-at-rest invariant.
-- Wrong recovery code, bit flips, truncation, appended bytes, unsupported versions, oversized lengths, and malformed SQLite all fail before replacing the live vault.
-- Verify that no plaintext snapshot or recovery code is written to disk, logs, or WebView storage.
-- Exercise interrupted writes and failed restore rollback. Test on a clean Windows 11 profile before release.
-
+- Format: magic `AUVB`, version byte, 16-byte salt, 12-byte nonce, 8-byte little-endian ciphertext length, 16-byte GCM tag, ciphertext.
+- The 41-byte fixed header is authenticated as AES-GCM AAD.
+- Backup key derivation uses HKDF-SHA-256 with a distinct context, `AUREON Vault encrypted backup v1`, so it is not interchangeable with the recovery wrapping key.
+- The database is checkpointed from WAL before the encrypted database image is read. The image is encrypted in memory; no plaintext backup staging file is created.
+- The file is created with `CREATE_NEW`, write-through semantics, and is never silently overwritten.
+- Restore validates the container bounds, format version, exact length, GCM authentication, SQLite integrity, required tables, and recovery wrapper before replacing the live database. The previous database is retained as a rollback file until the restored database reopens successfully. The recovered data key is re-wrapped with the current Windows account's DPAPI.
+- The Windows bridge uses native file dialogs. The UI requires an explicit confirmation and asks for the recovery code. The native layer independently enforces confirmation and validates the code.
 
 ### Current implementation status
 
-- Native recovery primitives and bridge actions are implemented: create recovery code and recover/unlock with code.
-- The UI displays the code once, provides copy, and lets the user dismiss it. The code is not persisted in WebView storage.
-- The native database stores only the versioned recovery wrapper. Recovery also re-wraps the DEK under the current Windows user's DPAPI.
-- Regression tests cover recovery round-trip, rejection of a wrong code, and tampered recovery wrapper.
-- Pending: run and pass the current Windows CI after the final recovery commits; add Base32/checksum presentation, rotation, backup/restore, and broader fault-injection tests.
+Implemented on the feature branch:
+- One-time recovery-code creation and recovery unlock.
+- Recovery-code rotation.
+- Encrypted backup export and restore.
+- Native save/open dialogs and no-overwrite backup creation.
+- Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, wrong code, ciphertext tampering, truncation, appended bytes, unsupported format version, and preservation of the live vault after rejected restore.
+
+Not yet release-complete:
+- Verify-only backup validation and a visible backup verification report.
+- Backup inventory/history (the application deliberately does not maintain a plaintext catalog of backup paths).
+- Automated fault injection for interrupted writes, rollback failures, and transaction failures.
+- Fresh Windows-user-profile restore test and independent security review.
+- Formal proof that the database image read after WAL checkpoint is a consistent snapshot under every supported failure mode.
+- Full release testing for install, upgrade, uninstall, lock/session transitions, and clipboard cleanup.
+- A grouped/checksummed recovery-code presentation; the current 64-character hexadecimal form remains intentional until a separately tested encoding is implemented.
+
+### Release gates
+
+Do not merge or advertise Vault as release-ready until:
+- The latest Windows CI build and all Vault tests pass.
+- Backup/restore corruption and rollback tests pass on Windows.
+- Restore is verified on a clean Windows profile.
+- No plaintext credentials, recovery codes, or decrypted database images are written to disk, logs, or WebView storage.
+- The remaining verification/history and fault-injection work is either completed or explicitly removed from the release scope with documented product behavior.
+- A security review confirms the crypto, key lifecycle, database snapshot, file replacement, and error paths.
