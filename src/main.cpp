@@ -6,6 +6,9 @@
 #include <WebView2.h>
 #include <filesystem>
 #include <string>
+#include <thread>
+#include <atomic>
+#include <memory>
 #include <cwctype>
 #include "system_info.h"
 #include "database.h"
@@ -19,6 +22,13 @@ namespace {
     ComPtr<ICoreWebView2> g_webView;
     std::wstring g_uiPageUrl;
     bool g_databaseReady = false;
+    constexpr UINT WM_APP_PROCESS_RESULT = WM_APP + 0x31;
+    struct ProcessScanResult {
+        std::wstring requestId;
+        std::wstring data;
+    };
+    std::thread g_processWorker;
+    std::atomic<bool> g_shuttingDown{ false };
 
     std::wstring ToFileUrl(const std::filesystem::path& path)
     {
@@ -153,7 +163,24 @@ namespace {
         case WM_SIZE:
             ResizeWebView(hwnd);
             return 0;
+        case WM_APP_PROCESS_RESULT: {
+            std::unique_ptr<ProcessScanResult> result(reinterpret_cast<ProcessScanResult*>(lParam));
+            if (result && g_webView && !g_shuttingDown.load()) {
+                const std::wstring response = L"{\\"type\\":\\"process-list-result\\",\\"requestId\\":\\"" +
+                    result->requestId + L"\\",\\"ok\\":true,\\"data\\":" + result->data + L"}";
+                g_webView->PostWebMessageAsJson(response.c_str());
+            }
+            return 0;
+        }
         case WM_DESTROY:
+            g_shuttingDown.store(true);
+            if (g_processWorker.joinable()) g_processWorker.join();
+            {
+                MSG pending{};
+                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_PROCESS_RESULT, PM_REMOVE)) {
+                    delete reinterpret_cast<ProcessScanResult*>(pending.lParam);
+                }
+            }
             aureon::LogEvent("info", "application", "application.closed", "AUREON window closed");
             g_webView.Reset();
             g_controller.Reset();
