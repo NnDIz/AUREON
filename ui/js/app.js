@@ -95,7 +95,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -480,22 +480,23 @@
 
   function requestStartupAction(action, itemId, itemName) {
     if (!window.chrome || !window.chrome.webview || bridgeState.startupActionRequestId) return;
-    const restore = action === "restore";
+    const restore = action.startsWith("restore");
+    const scheduledTask = String(itemId).startsWith("task-");
     const prompt = restore
-      ? "Восстановить «" + itemName + "» в исходное расположение автозагрузки?"
-      : "Отключить «" + itemName + "»?\n\nЗапись будет удалена из автозапуска, но не удалена с диска. AUREON сохранит резервную копию для восстановления.";
+      ? "Восстановить запуск задачи «" + itemName + "»?"
+      : scheduledTask
+        ? "Отключить задачу «" + itemName + "» в Планировщике Windows? Её настройки и действия останутся без изменений. AUREON сохранит возможность повторного включения."
+        : "Отключить «" + itemName + "»?\n\nЗапись будет удалена из автозапуска, но не удалена с диска. AUREON сохранит резервную копию для восстановления.";
     if (!window.confirm(prompt)) return;
     const requestId = (window.crypto && crypto.randomUUID)
       ? crypto.randomUUID()
       : "startup-action-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
     bridgeState.startupActionRequestId = requestId;
-    toast(restore ? "Восстановление записи…" : "Отключение записи…");
-    window.chrome.webview.postMessage({
-      type: restore ? "restore-startup-item" : "disable-startup-item",
-      requestId,
-      itemId: String(itemId),
-      confirmed: true
-    });
+    toast(restore ? "Восстановление запуска…" : "Отключение запуска…");
+    const type = scheduledTask
+      ? (restore ? "restore-scheduled-task" : "disable-scheduled-task")
+      : (restore ? "restore-startup-item" : "disable-startup-item");
+    window.chrome.webview.postMessage({ type, requestId, itemId: String(itemId), confirmed: true });
   }
 
   function renderStartupRows() {
@@ -503,54 +504,88 @@
     if (!host) return;
     if (bridgeState.startupLoading) {
       host.innerHTML = '<tr><td colspan="6" class="process-empty">Читаем записи автозагрузки Windows…</td></tr>';
-      return;
-    }
-    if (bridgeState.startupError) {
+    } else if (bridgeState.startupError) {
       host.innerHTML = '<tr><td colspan="6" class="process-empty process-error">' + esc(bridgeState.startupError) + '</td></tr>';
-      return;
+    } else {
+      const filter = (document.getElementById("startup-search")?.value || "").trim().toLocaleLowerCase("ru");
+      const rows = bridgeState.startupItems.filter(item =>
+        [item.name, item.command, item.source, item.location, item.publisher]
+          .some(value => String(value || "").toLocaleLowerCase("ru").includes(filter)));
+      const count = document.getElementById("startup-count");
+      if (count) count.textContent = rows.length + " из " + bridgeState.startupItems.length + " записей";
+      host.innerHTML = rows.length ? rows.map(item => {
+        const command = String(item.command || "—");
+        const action = item.canToggle
+          ? '<button class="startup-action-button" type="button" data-startup-action="disable" data-item-id="' + esc(item.id) + '" data-item-name="' + esc(item.name || "элемент автозагрузки") + '"' + (bridgeState.startupActionRequestId ? " disabled" : "") + '>Отключить</button>'
+          : '<span class="startup-action-muted">Недоступно</span>';
+        return '<tr><td><strong>' + esc(item.name || "Без названия") + '</strong><small class="startup-location">' + esc(item.location || "") + '</small></td>' +
+          '<td>' + esc(item.source || "Источник не определён") + '</td>' +
+          '<td>' + esc(item.publisher || "Не проверен") + '</td>' +
+          '<td class="startup-command" title="' + esc(command) + '">' + esc(command) + '</td>' +
+          '<td><span class="startup-state enabled">' + (item.enabled === false ? "Отключена" : "Включена") + '</span></td><td>' + action + '</td></tr>';
+      }).join("") : '<tr><td colspan="6" class="process-empty">Записи не найдены.</td></tr>';
     }
-    const filter = (document.getElementById("startup-search")?.value || "").trim().toLocaleLowerCase("ru");
-    const rows = bridgeState.startupItems.filter(item =>
-      [item.name, item.command, item.source, item.location, item.publisher]
-        .some(value => String(value || "").toLocaleLowerCase("ru").includes(filter)));
-    const count = document.getElementById("startup-count");
-    if (count) count.textContent = rows.length + " из " + bridgeState.startupItems.length + " записей";
-    host.innerHTML = rows.length ? rows.map(item => {
-      const command = String(item.command || "—");
-      const action = item.canToggle
-        ? '<button class="startup-action-button" type="button" data-startup-action="disable" data-item-id="' + esc(item.id) + '" data-item-name="' + esc(item.name || "элемент автозагрузки") + '"' + (bridgeState.startupActionRequestId ? " disabled" : "") + '>Отключить</button>'
-        : '<span class="startup-action-muted">Недоступно</span>';
-      return '<tr><td><strong>' + esc(item.name || "Без названия") + '</strong><small class="startup-location">' + esc(item.location || "") + '</small></td>' +
-        '<td>' + esc(item.source || "Источник не определён") + '</td>' +
-        '<td>' + esc(item.publisher || "Не проверен") + '</td>' +
-        '<td class="startup-command" title="' + esc(command) + '">' + esc(command) + '</td>' +
-        '<td><span class="startup-state enabled">Включена</span></td><td>' + action + '</td></tr>';
-    }).join("") : '<tr><td colspan="6" class="process-empty">Записи не найдены.</td></tr>';
+
+    const taskHost = document.getElementById("scheduled-task-body");
+    if (taskHost) {
+      if (bridgeState.startupLoading) {
+        taskHost.innerHTML = '<tr><td colspan="5" class="process-empty">Читаем Планировщик заданий…</td></tr>';
+      } else if (!bridgeState.scheduledTasksComplete) {
+        taskHost.innerHTML = '<tr><td colspan="5" class="process-empty process-error">Планировщик заданий недоступен. Остальные источники автозагрузки продолжают работать.</td></tr>';
+      } else {
+        const filter = (document.getElementById("startup-search")?.value || "").trim().toLocaleLowerCase("ru");
+        const tasks = bridgeState.scheduledTasks.filter(item =>
+          [item.name, item.command, item.location, item.trigger, item.author]
+            .some(value => String(value || "").toLocaleLowerCase("ru").includes(filter)));
+        const taskCount = document.getElementById("scheduled-task-count");
+        if (taskCount) taskCount.textContent = tasks.length + " из " + bridgeState.scheduledTasks.length + " задач";
+        taskHost.innerHTML = tasks.length ? tasks.map(item => {
+          const action = item.canToggle
+            ? '<button class="startup-action-button" type="button" data-startup-action="disable-task" data-item-id="' + esc(item.id) + '" data-item-name="' + esc(item.name || "задача") + '"' + (bridgeState.startupActionRequestId ? " disabled" : "") + '>Отключить</button>'
+            : '<span class="startup-action-muted">Недоступно</span>';
+          return '<tr><td><strong>' + esc(item.name || "Без названия") + '</strong><small class="startup-location">' + esc(item.location || "") + '</small></td>' +
+            '<td>' + esc(item.trigger || "Неизвестно") + '</td><td>' + esc(item.state || (item.enabled ? "Включена" : "Отключена")) + '</td>' +
+            '<td class="startup-command" title="' + esc(item.command || "—") + '">' + esc(item.command || "—") + '</td><td>' + action + '</td></tr>';
+        }).join("") : '<tr><td colspan="5" class="process-empty">Задачи с триггером входа или запуска системы не найдены.</td></tr>';
+      }
+      const taskStatus = document.getElementById("scheduled-task-status");
+      if (taskStatus) taskStatus.textContent = bridgeState.scheduledTasksComplete
+        ? "Проверены задачи с триггерами входа пользователя и запуска системы · " + bridgeState.scheduledTasks.length
+        : "Не удалось подключиться к Планировщику заданий Windows";
+    }
+
     const backupsHost = document.getElementById("startup-backups-list");
+    const allBackups = bridgeState.startupBackups.concat(bridgeState.scheduledTaskBackups);
     if (backupsHost) {
-      backupsHost.innerHTML = bridgeState.startupBackups.length ? bridgeState.startupBackups.map(item =>
+      backupsHost.innerHTML = allBackups.length ? allBackups.map(item =>
         '<div class="startup-backup-row"><div><strong>' + esc(item.name || "Без названия") + '</strong><small>' +
-        esc(item.source || "Резервная копия") + '</small></div><button class="startup-action-button restore" type="button" data-startup-action="restore" data-item-id="' +
-        esc(item.id) + '" data-item-name="' + esc(item.name || "элемент автозагрузки") + '"' +
-        (bridgeState.startupActionRequestId ? " disabled" : "") + '>Восстановить</button></div>'
-      ).join("") : '<div class="startup-backups-empty">Нет отключённых записей с резервными копиями.</div>';
+        esc(item.source || "Резервная копия") + '</small></div>' +
+        (item.canRestore === false
+          ? '<span class="startup-action-muted">Задача отсутствует или изменилась</span>'
+          : '<button class="startup-action-button restore" type="button" data-startup-action="restore" data-item-id="' + esc(item.id) + '" data-item-name="' + esc(item.name || "элемент автозагрузки") + '"' +
+            (bridgeState.startupActionRequestId ? " disabled" : "") + '>Восстановить</button>') + '</div>'
+      ).join("") : '<div class="startup-backups-empty">Нет отключённых элементов с резервными копиями.</div>';
     }
     const backupCount = document.getElementById("startup-backup-count");
-    if (backupCount) backupCount.textContent = String(bridgeState.startupBackups.length);
+    if (backupCount) backupCount.textContent = String(allBackups.length);
     const status = document.getElementById("startup-status");
     if (status) status.textContent = bridgeState.startupItems.length
-      ? "Сканирование завершено · " + bridgeState.startupItems.length + " активных записей"
+      ? "Сканирование завершено · " + bridgeState.startupItems.length + " записей реестра и папок"
       : "В поддерживаемых источниках активных записей не найдено";
   }
 
   function renderStartupManager() {
-    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">↗</div><div class="workspace-copy"><div class="eyebrow">AUREON / WINDOWS CONTROL</div><h2>Автозагрузка Windows</h2><p>Управление программами, которые Windows запускает при входе пользователя или старте системы. Каждое отключение сохраняется в резервной копии и может быть отменено.</p></div><span class="workspace-status">SAFE CONTROL</span></section>' +
-      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">АКТИВНЫЕ ЗАПИСИ</div><h2>Элементы автозапуска</h2></div><span class="section-hint" id="startup-count">Ожидаем данные…</span></div>' +
-      '<div class="process-toolbar"><input id="startup-search" type="search" placeholder="Поиск по названию, команде или источнику" aria-label="Поиск автозагрузки"><button id="startup-refresh" type="button">Обновить</button></div>' +
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">↗</div><div class="workspace-copy"><div class="eyebrow">AUREON / WINDOWS CONTROL</div><h2>Автозагрузка Windows</h2><p>Единый обзор обычной автозагрузки и задач Планировщика, которые запускаются при входе пользователя или старте системы.</p></div><span class="workspace-status">SAFE CONTROL</span></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">RUN / RUNONCE / STARTUP FOLDERS</div><h2>Обычная автозагрузка</h2></div><span class="section-hint" id="startup-count">Ожидаем данные…</span></div>' +
+      '<div class="process-toolbar"><input id="startup-search" type="search" placeholder="Поиск по названию, команде, триггеру или источнику" aria-label="Поиск автозагрузки"><button id="startup-refresh" type="button">Обновить</button></div>' +
       '<div class="process-table-wrap"><table class="process-table startup-table"><thead><tr><th>Элемент</th><th>Источник</th><th>Издатель</th><th>Команда / путь</th><th>Состояние</th><th>Действие</th></tr></thead><tbody id="startup-table-body"><tr><td colspan="6" class="process-empty">Подготовка сканирования…</td></tr></tbody></table></div>' +
       '<div class="process-footnote"><span id="startup-status">Ожидаем подключение системного моста</span><span>Изменения требуют подтверждения</span></div></section>' +
+      '<section class="section-block scheduled-tasks-section"><div class="section-heading"><div><div class="eyebrow">WINDOWS TASK SCHEDULER</div><h2>Задачи Планировщика</h2></div><span class="section-hint" id="scheduled-task-count">Ожидаем данные…</span></div>' +
+      '<p class="startup-section-description">Показаны задачи из всех папок Планировщика, у которых есть триггер входа пользователя или запуска системы. Скрытые задачи тоже учитываются.</p>' +
+      '<div class="process-table-wrap"><table class="process-table scheduled-task-table"><thead><tr><th>Задача</th><th>Триггер</th><th>Состояние</th><th>Действие / команда</th><th>Управление</th></tr></thead><tbody id="scheduled-task-body"><tr><td colspan="5" class="process-empty">Подготовка сканирования…</td></tr></tbody></table></div>' +
+      '<div class="process-footnote"><span id="scheduled-task-status">Ожидаем подключения к Планировщику</span><span>Отключение меняет только Enabled, не удаляет задачу</span></div></section>' +
       '<section class="section-block startup-backups-section"><div class="section-heading"><div><div class="eyebrow">ВОЗМОЖНОСТЬ ОТКАТА</div><h2>Отключённые элементы</h2></div><span class="section-hint" id="startup-backup-count">0</span></div><div id="startup-backups-list" class="startup-backups-list"><div class="startup-backups-empty">Загружаем резервные копии…</div></div></section>' +
-      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Как работает отключение</strong><p>Для записей реестра AUREON сохраняет исходный тип и точные байты значения в собственном разделе HKCU, затем удаляет только исходное значение. Для элементов папки Startup файл переносится в резервную папку AUREON. Восстановление не перезаписывает существующие записи или файлы. Записи HKLM могут требовать прав администратора. Издатель пока не проверяется криптографической подписью; задачи Планировщика Windows ещё не входят в охват.</p></div></section>';
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасность изменений</strong><p>Обычные записи сохраняются в резервной копии перед отключением. Для задач Планировщика AUREON сохраняет путь и отпечаток определения задачи, затем меняет только флаг Enabled. Восстановление не переписывает триггеры, действия или расписание. Защищённые системные задачи могут быть недоступны для изменения; обход прав Windows не выполняется. Издатель пока не проверяется криптографической подписью.</p></div></section>';
     document.getElementById("startup-search").addEventListener("input", renderStartupRows);
     document.getElementById("startup-refresh").addEventListener("click", requestStartupItems);
     content.onclick = event => {
@@ -656,6 +691,10 @@
         if (message.ok && message.data && Array.isArray(message.data.items) && message.data.complete) {
           bridgeState.startupItems = message.data.items;
           bridgeState.startupBackups = Array.isArray(message.data.backups) ? message.data.backups : [];
+          const scheduled = message.data.scheduledTasks || {};
+          bridgeState.scheduledTasks = Array.isArray(scheduled.items) ? scheduled.items : [];
+          bridgeState.scheduledTaskBackups = Array.isArray(scheduled.backups) ? scheduled.backups : [];
+          bridgeState.scheduledTasksComplete = scheduled.complete === true;
           bridgeState.startupError = null;
         } else {
           bridgeState.startupError = message.error || message.data?.error || "Не удалось получить список автозагрузки.";
@@ -666,6 +705,17 @@
         const status = message.data?.status;
         const outcomes = {
           disabled: "Элемент отключён. Резервная копия сохранена.",
+          task_already_disabled: "Задача уже отключена.",
+          task_scheduler_unavailable: "Планировщик заданий Windows недоступен.",
+          task_com_unavailable: "Не удалось инициализировать COM для Планировщика заданий.",
+          task_disable_failed: "Windows не смогла отключить задачу.",
+          task_state_unconfirmed: "Состояние задачи не подтверждено. Резервная копия сохранена.",
+          task_missing: "Задача больше не существует.",
+          task_definition_changed: "Определение задачи изменилось. Восстановление отменено.",
+          task_state_unavailable: "Не удалось проверить состояние задачи.",
+          task_restore_failed: "Windows не смогла восстановить задачу.",
+          task_restore_unconfirmed: "Windows не подтвердила включение задачи. Резервная копия сохранена.",
+          already_enabled: "Задача уже включена. Устаревшая резервная запись очищена.",
           restored: "Элемент восстановлен.",
           already_disabled: "Эта запись уже отключена.",
           item_changed_or_missing: "Запись изменилась или уже отсутствует. Повторите сканирование.",
