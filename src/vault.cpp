@@ -600,6 +600,10 @@ namespace {
             if(failure)*failure=L"backup_database_deserialize_failed";
             goto done;
         }
+        if(sqlite3_exec(db,"PRAGMA journal_mode=DELETE;",nullptr,nullptr,nullptr)!=SQLITE_OK){
+            if(failure)*failure=L"backup_database_journal_mode_invalid";
+            goto done;
+        }
         {
             sqlite3_stmt* check=nullptr;
             const int prepareRc=sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr);
