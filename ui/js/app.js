@@ -232,7 +232,7 @@
   }
 
   function saveSetting(key, value) {
-    if (!bridgeState.connected || !bridgeState.databaseReady || bridgeState.settingSaveRequestId) return;
+    if (!bridgeState.connected || !bridgeState.databaseReady || !bridgeState.settingsLoaded || bridgeState.settingSaveRequestId) return;
     const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "setting-" + Date.now();
     bridgeState.settingSaveRequestId = requestId;
     bridgeState.settingsSavingKey = key;
@@ -251,7 +251,7 @@
       "general.startPage": "Главная",
       "notifications.enabled": "on"
     };
-    const disabled = !bridgeState.connected || !bridgeState.databaseReady || Boolean(bridgeState.settingSaveRequestId);
+    const disabled = !bridgeState.connected || !bridgeState.databaseReady || !bridgeState.settingsLoaded || Boolean(bridgeState.settingSaveRequestId);
     const select = (key, options) => '<select class="settings-select" data-setting-key="' + esc(key) + '" ' + (disabled ? "disabled" : "") + '>' +
       options.map(([value, label]) => '<option value="' + esc(value) + '" ' + (settings[key] === value ? "selected" : "") + '>' + esc(label) + '</option>').join("") + '</select>';
     content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⚙</div><div class="workspace-copy"><div class="eyebrow">ПАРАМЕТРЫ ПРИЛОЖЕНИЯ / LOCAL</div><h2>Настрой AUREON под себя</h2><p>Параметры сохраняются локально в базе AUREON и применяются к интерфейсу. Системные настройки Windows здесь не меняются.</p></div><span class="workspace-status">Локально</span></section>' +
