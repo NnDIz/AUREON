@@ -99,7 +99,7 @@ namespace {
         const bool pathOk = QueryFullProcessImageNameW(process, 0, buffer.data(), &length) != FALSE;
         if (pathOk) path.assign(buffer.data(), length);
         CloseHandle(process);
-        return timeOk && creation != 0;
+        return timeOk && pathOk && creation != 0;
     }
 
     std::wstring BaseName(const std::wstring& path) {
@@ -157,7 +157,7 @@ namespace {
         context->seen.emplace(hwnd, now);
         ULONGLONG creation = 0;
         std::wstring path;
-        ReadProcessIdentity(pid, creation, path);
+        const bool identityAvailable = ReadProcessIdentity(pid, creation, path);
         HungWindow item;
         item.hwnd = hwnd;
         item.pid = pid;
@@ -165,7 +165,7 @@ namespace {
         item.path = path;
         item.creation = creation;
         item.firstSeen = now;
-        item.protectedProcess = IsProtected(pid, path);
+        item.protectedProcess = !identityAvailable || IsProtected(pid, path);
         context->windows.push_back(std::move(item));
         return TRUE;
     }
@@ -293,7 +293,7 @@ std::string FindResourceUsersJson(const std::wstring& resourcePath) {
         ULONGLONG creation = 0;
         std::wstring path;
         const bool identityAvailable = ReadProcessIdentity(pid, creation, path);
-        const bool protectedProcess = IsProtected(pid, path);
+        const bool protectedProcess = !identityAvailable || IsProtected(pid, path);
         if (!first) json << L',';
         first = false;
         json << L"{\"pid\":" << pid
