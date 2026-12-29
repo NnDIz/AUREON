@@ -95,7 +95,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu" };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -394,10 +394,17 @@
   }
 
   function requestProcesses() {
-    if (!window.chrome || !window.chrome.webview || activeWorkspace !== "Производительность") return;
+    if (!window.chrome || !window.chrome.webview || activeWorkspace !== "Производительность" || bridgeState.processRequestInFlight) return;
     const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "proc-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
     bridgeState.processRequestId = requestId;
-    window.chrome.webview.postMessage({ type: "get-processes", requestId });
+    bridgeState.processRequestInFlight = true;
+    try {
+      window.chrome.webview.postMessage({ type: "get-processes", requestId });
+    } catch (error) {
+      bridgeState.processRequestInFlight = false;
+      bridgeState.processError = "Не удалось отправить запрос в системный модуль.";
+      renderProcessRows();
+    }
   }
   function stopProcessPolling() { if (bridgeState.processTimer) { clearInterval(bridgeState.processTimer); bridgeState.processTimer = null; } }
   function startProcessPolling() { stopProcessPolling(); requestProcesses(); bridgeState.processTimer = setInterval(requestProcesses, 3000); }
@@ -407,8 +414,11 @@
     const sort = document.getElementById("process-sort")?.value || bridgeState.processSort; bridgeState.processSort = sort;
     const rows = bridgeState.processes.filter(p => p.name.toLocaleLowerCase("ru").includes(filter) || String(p.pid).includes(filter));
     rows.sort((a,b) => sort === "name" ? a.name.localeCompare(b.name,"ru") : sort === "memory" ? (Number(b.memoryBytes)||0)-(Number(a.memoryBytes)||0) : (Number(b.cpuPercent)||-1)-(Number(a.cpuPercent)||-1));
-    host.innerHTML = rows.length ? rows.map(p => '<tr><td><strong>'+esc(p.name)+'</strong>'+(p.protected?'<span class="process-protected">СИСТЕМНЫЙ</span>':'')+'</td><td>'+esc(p.pid)+'</td><td>'+(p.cpuPercent===null?'—':Number(p.cpuPercent).toFixed(1).replace(".",",")+'%')+'</td><td>'+formatProcessMemory(p.memoryBytes)+'</td><td><span class="process-access '+(p.accessible?'available':'limited')+'">'+(p.accessible?'Доступен':'Ограничен Windows')+'</span></td></tr>').join("") : '<tr><td colspan="5" class="process-empty">Нет процессов по этому запросу.</td></tr>';
-    const count=document.getElementById("process-count"); if(count) count.textContent=rows.length+" из "+bridgeState.processes.length+" процессов";
+    host.innerHTML = bridgeState.processError
+      ? '<tr><td colspan="5" class="process-empty process-error">'+esc(bridgeState.processError)+'</td></tr>'
+      : rows.length ? rows.map(p => '<tr><td><strong>'+esc(p.name)+'</strong>'+(p.protected?'<span class="process-protected">СИСТЕМНЫЙ</span>':'')+'</td><td>'+esc(p.pid)+'</td><td>'+(p.cpuPercent===null?'—':Number(p.cpuPercent).toFixed(1).replace(".",",")+'%')+'</td><td>'+formatProcessMemory(p.memoryBytes)+'</td><td><span class="process-access '+(p.accessible?'available':'limited')+'">'+(p.accessible?'Доступен':'Ограничен Windows')+'</span></td></tr>').join("")
+      : '<tr><td colspan="5" class="process-empty">Нет процессов по этому запросу.</td></tr>';
+    const count=document.getElementById("process-count"); if(count) count.textContent=bridgeState.processError ? "Нет данных" : rows.length+" из "+bridgeState.processes.length+" процессов";
     const updated=document.getElementById("process-updated"); if(updated) updated.textContent=bridgeState.processUpdatedAt?"Обновлено: "+bridgeState.processUpdatedAt.toLocaleTimeString("ru-RU"):"Ожидаем первый замер";
   }
   function renderPerformance() {
@@ -502,8 +512,17 @@
           renderRecentEvents();
         }
       } else if (message.type === "process-list-result" && message.requestId === bridgeState.processRequestId) {
-        if (message.ok && message.data && Array.isArray(message.data.processes)) { bridgeState.processes=message.data.processes; bridgeState.processUpdatedAt=new Date(); renderProcessRows(); }
-        else toast("Не удалось получить список процессов Windows");
+        bridgeState.processRequestInFlight = false;
+        if (message.ok && message.data && Array.isArray(message.data.processes) && !message.data.error) {
+          bridgeState.processes = message.data.processes;
+          bridgeState.processError = null;
+          bridgeState.processUpdatedAt = new Date();
+        } else {
+          bridgeState.processError = message.data?.error === "snapshot_failed"
+            ? "Windows не смогла создать снимок списка процессов. Проверьте права доступа и повторите запрос."
+            : (message.error || "Не удалось получить список процессов Windows.");
+        }
+        renderProcessRows();
       } else if (message.type === "system-info-result" && message.requestId === bridgeState.requestId) {
         if (message.ok && message.data) applySystemInfo(message.data);
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
