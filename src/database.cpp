@@ -190,3 +190,78 @@ std::string ReadRecentEventsJson(int limit)
     return json.str();
 }
 }
+
+
+std::string ReadSettingsJson()
+{
+    std::lock_guard<std::mutex> lock(g_databaseMutex);
+    if (!g_database) return "{}";
+    struct Setting { const char* key; const char* fallback; };
+    static constexpr Setting defaults[] = {
+        {"appearance.accent", "violet"},
+        {"appearance.density", "comfortable"},
+        {"appearance.animations", "on"},
+        {"general.startPage", "Главная"},
+        {"notifications.enabled", "on"}
+    };
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(g_database,
+        "SELECT setting_value FROM app_settings WHERE setting_key=? LIMIT 1",
+        -1, &statement, nullptr) != SQLITE_OK) return "{}";
+    std::ostringstream json;
+    json << "{";
+    for (size_t i = 0; i < std::size(defaults); ++i) {
+        if (i) json << ",";
+        json << "\"" << defaults[i].key << "\":";
+        sqlite3_reset(statement);
+        sqlite3_clear_bindings(statement);
+        sqlite3_bind_text(statement, 1, defaults[i].key, -1, SQLITE_STATIC);
+        if (sqlite3_step(statement) == SQLITE_ROW) {
+            const auto* raw = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0));
+            json << "\"" << JsonEscape(raw ? raw : defaults[i].fallback) << "\"";
+        } else {
+            json << "\"" << JsonEscape(defaults[i].fallback) << "\"";
+        }
+    }
+    sqlite3_finalize(statement);
+    json << "}";
+    return json.str();
+}
+
+bool SetAppSetting(const std::string& key, const std::string& value)
+{
+    static constexpr const char* allowed[] = {
+        "appearance.accent", "appearance.density", "appearance.animations",
+        "general.startPage", "notifications.enabled"
+    };
+    const bool keyAllowed = std::any_of(std::begin(allowed), std::end(allowed),
+        [&](const char* candidate) { return key == candidate; });
+    if (!keyAllowed || value.empty() || value.size() > 64) return false;
+
+    bool valueAllowed = false;
+    if (key == "appearance.accent")
+        valueAllowed = value == "violet" || value == "cyan" || value == "blue" || value == "green";
+    else if (key == "appearance.density")
+        valueAllowed = value == "comfortable" || value == "compact";
+    else if (key == "appearance.animations" || key == "notifications.enabled")
+        valueAllowed = value == "on" || value == "off";
+    else if (key == "general.startPage")
+        valueAllowed = value == "Главная" || value == "Производительность" ||
+            value == "Автозагрузка" || value == "Файловый менеджер";
+
+    if (!valueAllowed) return false;
+    std::lock_guard<std::mutex> lock(g_databaseMutex);
+    if (!g_database) return false;
+    sqlite3_stmt* statement = nullptr;
+    const char* sql =
+        "INSERT INTO app_settings(setting_key,setting_value,updated_at) "
+        "VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) "
+        "ON CONFLICT(setting_key) DO UPDATE SET "
+        "setting_value=excluded.setting_value,updated_at=excluded.updated_at";
+    if (sqlite3_prepare_v2(g_database, sql, -1, &statement, nullptr) != SQLITE_OK) return false;
+    sqlite3_bind_text(statement, 1, key.c_str(), static_cast<int>(key.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_text(statement, 2, value.c_str(), static_cast<int>(value.size()), SQLITE_TRANSIENT);
+    const bool success = sqlite3_step(statement) == SQLITE_DONE;
+    sqlite3_finalize(statement);
+    return success;
+}
