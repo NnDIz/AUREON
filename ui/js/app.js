@@ -95,7 +95,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupRequestId: null, startupLoading: false, startupError: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -478,15 +478,35 @@
     window.chrome.webview.postMessage({ type: "get-startup-items", requestId });
   }
 
+  function requestStartupAction(action, itemId, itemName) {
+    if (!window.chrome || !window.chrome.webview || bridgeState.startupActionRequestId) return;
+    const restore = action === "restore";
+    const prompt = restore
+      ? "Восстановить «" + itemName + "» в исходное расположение автозагрузки?"
+      : "Отключить «" + itemName + "»?\n\nЗапись будет удалена из автозапуска, но не удалена с диска. AUREON сохранит резервную копию для восстановления.";
+    if (!window.confirm(prompt)) return;
+    const requestId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : "startup-action-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+    bridgeState.startupActionRequestId = requestId;
+    toast(restore ? "Восстановление записи…" : "Отключение записи…");
+    window.chrome.webview.postMessage({
+      type: restore ? "restore-startup-item" : "disable-startup-item",
+      requestId,
+      itemId: String(itemId),
+      confirmed: true
+    });
+  }
+
   function renderStartupRows() {
     const host = document.getElementById("startup-table-body");
     if (!host) return;
     if (bridgeState.startupLoading) {
-      host.innerHTML = '<tr><td colspan="5" class="process-empty">Читаем записи автозагрузки Windows…</td></tr>';
+      host.innerHTML = '<tr><td colspan="6" class="process-empty">Читаем записи автозагрузки Windows…</td></tr>';
       return;
     }
     if (bridgeState.startupError) {
-      host.innerHTML = '<tr><td colspan="5" class="process-empty process-error">' + esc(bridgeState.startupError) + '</td></tr>';
+      host.innerHTML = '<tr><td colspan="6" class="process-empty process-error">' + esc(bridgeState.startupError) + '</td></tr>';
       return;
     }
     const filter = (document.getElementById("startup-search")?.value || "").trim().toLocaleLowerCase("ru");
@@ -497,27 +517,47 @@
     if (count) count.textContent = rows.length + " из " + bridgeState.startupItems.length + " записей";
     host.innerHTML = rows.length ? rows.map(item => {
       const command = String(item.command || "—");
+      const action = item.canToggle
+        ? '<button class="startup-action-button" type="button" data-startup-action="disable" data-item-id="' + esc(item.id) + '" data-item-name="' + esc(item.name || "элемент автозагрузки") + '"' + (bridgeState.startupActionRequestId ? " disabled" : "") + '>Отключить</button>'
+        : '<span class="startup-action-muted">Недоступно</span>';
       return '<tr><td><strong>' + esc(item.name || "Без названия") + '</strong><small class="startup-location">' + esc(item.location || "") + '</small></td>' +
         '<td>' + esc(item.source || "Источник не определён") + '</td>' +
         '<td>' + esc(item.publisher || "Не проверен") + '</td>' +
         '<td class="startup-command" title="' + esc(command) + '">' + esc(command) + '</td>' +
-        '<td><span class="startup-state enabled">Обнаружена</span></td></tr>';
-    }).join("") : '<tr><td colspan="5" class="process-empty">Записи не найдены.</td></tr>';
+        '<td><span class="startup-state enabled">Включена</span></td><td>' + action + '</td></tr>';
+    }).join("") : '<tr><td colspan="6" class="process-empty">Записи не найдены.</td></tr>';
+    const backupsHost = document.getElementById("startup-backups-list");
+    if (backupsHost) {
+      backupsHost.innerHTML = bridgeState.startupBackups.length ? bridgeState.startupBackups.map(item =>
+        '<div class="startup-backup-row"><div><strong>' + esc(item.name || "Без названия") + '</strong><small>' +
+        esc(item.source || "Резервная копия") + '</small></div><button class="startup-action-button restore" type="button" data-startup-action="restore" data-item-id="' +
+        esc(item.id) + '" data-item-name="' + esc(item.name || "элемент автозагрузки") + '"' +
+        (bridgeState.startupActionRequestId ? " disabled" : "") + '>Восстановить</button></div>'
+      ).join("") : '<div class="startup-backups-empty">Нет отключённых записей с резервными копиями.</div>';
+    }
+    const backupCount = document.getElementById("startup-backup-count");
+    if (backupCount) backupCount.textContent = String(bridgeState.startupBackups.length);
     const status = document.getElementById("startup-status");
     if (status) status.textContent = bridgeState.startupItems.length
-      ? "Сканирование завершено · " + bridgeState.startupItems.length + " записей"
-      : "В поддерживаемых источниках записей не найдено";
+      ? "Сканирование завершено · " + bridgeState.startupItems.length + " активных записей"
+      : "В поддерживаемых источниках активных записей не найдено";
   }
 
   function renderStartupManager() {
-    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">↗</div><div class="workspace-copy"><div class="eyebrow">AUREON / WINDOWS CONTROL</div><h2>Автозагрузка Windows</h2><p>Просмотр программ, которые Windows запускает при входе пользователя или старте системы. Данные считываются напрямую из реестра и специальных папок автозагрузки.</p></div><span class="workspace-status">READ ONLY</span></section>' +
-      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">ОБНАРУЖЕННЫЕ ЗАПИСИ</div><h2>Элементы автозапуска</h2></div><span class="section-hint" id="startup-count">Ожидаем данные…</span></div>' +
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">↗</div><div class="workspace-copy"><div class="eyebrow">AUREON / WINDOWS CONTROL</div><h2>Автозагрузка Windows</h2><p>Управление программами, которые Windows запускает при входе пользователя или старте системы. Каждое отключение сохраняется в резервной копии и может быть отменено.</p></div><span class="workspace-status">SAFE CONTROL</span></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">АКТИВНЫЕ ЗАПИСИ</div><h2>Элементы автозапуска</h2></div><span class="section-hint" id="startup-count">Ожидаем данные…</span></div>' +
       '<div class="process-toolbar"><input id="startup-search" type="search" placeholder="Поиск по названию, команде или источнику" aria-label="Поиск автозагрузки"><button id="startup-refresh" type="button">Обновить</button></div>' +
-      '<div class="process-table-wrap"><table class="process-table startup-table"><thead><tr><th>Элемент</th><th>Источник</th><th>Издатель</th><th>Команда / путь</th><th>Состояние</th></tr></thead><tbody id="startup-table-body"><tr><td colspan="5" class="process-empty">Подготовка сканирования…</td></tr></tbody></table></div>' +
-      '<div class="process-footnote"><span id="startup-status">Ожидаем подключение системного моста</span><span>Чтение без изменения настроек Windows</span></div></section>' +
-      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасный режим просмотра</strong><p>На этом этапе AUREON ничего не отключает и не удаляет. Издатель пока не проверяется криптографической подписью. Сейчас поддерживаются разделы реестра Run / RunOnce в 32- и 64-битных представлениях, а также пользовательская и общая папки Startup. Задачи Планировщика Windows будут добавлены отдельным адаптером.</p></div></section>';
+      '<div class="process-table-wrap"><table class="process-table startup-table"><thead><tr><th>Элемент</th><th>Источник</th><th>Издатель</th><th>Команда / путь</th><th>Состояние</th><th>Действие</th></tr></thead><tbody id="startup-table-body"><tr><td colspan="6" class="process-empty">Подготовка сканирования…</td></tr></tbody></table></div>' +
+      '<div class="process-footnote"><span id="startup-status">Ожидаем подключение системного моста</span><span>Изменения требуют подтверждения</span></div></section>' +
+      '<section class="section-block startup-backups-section"><div class="section-heading"><div><div class="eyebrow">ВОЗМОЖНОСТЬ ОТКАТА</div><h2>Отключённые элементы</h2></div><span class="section-hint" id="startup-backup-count">0</span></div><div id="startup-backups-list" class="startup-backups-list"><div class="startup-backups-empty">Загружаем резервные копии…</div></div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Как работает отключение</strong><p>Для записей реестра AUREON сохраняет исходный тип и точные байты значения в собственном разделе HKCU, затем удаляет только исходное значение. Для элементов папки Startup файл переносится в резервную папку AUREON. Восстановление не перезаписывает существующие записи или файлы. Записи HKLM могут требовать прав администратора. Издатель пока не проверяется криптографической подписью; задачи Планировщика Windows ещё не входят в охват.</p></div></section>';
     document.getElementById("startup-search").addEventListener("input", renderStartupRows);
     document.getElementById("startup-refresh").addEventListener("click", requestStartupItems);
+    content.addEventListener("click", event => {
+      const button = event.target.closest("[data-startup-action]");
+      if (!button || button.disabled) return;
+      requestStartupAction(button.dataset.startupAction, button.dataset.itemId, button.dataset.itemName);
+    });
     renderStartupRows();
     if (bridgeState.connected) requestStartupItems();
     else {
@@ -615,11 +655,38 @@
         bridgeState.startupLoading = false;
         if (message.ok && message.data && Array.isArray(message.data.items) && message.data.complete) {
           bridgeState.startupItems = message.data.items;
+          bridgeState.startupBackups = Array.isArray(message.data.backups) ? message.data.backups : [];
           bridgeState.startupError = null;
         } else {
           bridgeState.startupError = message.error || message.data?.error || "Не удалось получить список автозагрузки.";
         }
         renderStartupRows();
+      } else if (message.type === "startup-action-result" && message.requestId === bridgeState.startupActionRequestId) {
+        bridgeState.startupActionRequestId = null;
+        const status = message.data?.status;
+        const outcomes = {
+          disabled: "Элемент отключён. Резервная копия сохранена.",
+          restored: "Элемент восстановлен.",
+          already_disabled: "Эта запись уже отключена.",
+          item_changed_or_missing: "Запись изменилась или уже отсутствует. Повторите сканирование.",
+          access_denied: "Windows запретила изменение. Для записей HKLM может потребоваться запуск AUREON с правами администратора.",
+          backup_failed: "Не удалось создать резервную копию. Исходная запись не должна быть изменена.",
+          backup_directory_failed: "Не удалось создать папку резервных копий.",
+          file_move_failed: "Не удалось переместить файл из папки автозагрузки.",
+          restore_conflict: "Исходное имя уже занято. Ничего не перезаписано.",
+          backup_file_missing: "Резервный файл не найден.",
+          backup_file_changed: "Резервная копия изменилась. Восстановление отменено.",
+          backup_not_found: "Резервная копия не найдена.",
+          backup_corrupt: "Данные резервной копии повреждены или неполны.",
+          backup_identity_mismatch: "Проверка источника резервной копии не пройдена.",
+          registry_open_failed: "Не удалось открыть раздел реестра.",
+          disable_failed: "Windows не смогла отключить запись.",
+          restore_failed: "Не удалось восстановить исходную запись.",
+          invalid_item_id: "Некорректный идентификатор элемента.",
+          operation_failed: "Не удалось выполнить операцию."
+        };
+        toast(outcomes[status] || "Операция завершилась: " + (status || "неизвестный статус"));
+        if (activeWorkspace === "Автозагрузка") requestStartupItems();
       } else if (message.type === "process-list-result" && message.requestId === bridgeState.processRequestId) {
         bridgeState.processRequestInFlight = false;
         if (message.ok && message.data && Array.isArray(message.data.processes) && !message.data.error) {
