@@ -1479,17 +1479,19 @@
     const plans = bridgeState.powerPlans;
     const active = plans.find(plan => plan.active);
     const battery = bridgeState.batteryStatus;
-    const batteryLevel = battery && battery.batteryPercent !== null ? battery.batteryPercent + "%" : "Неизвестно";
+    const batteryLevel = battery && battery.batteryPercent !== null && battery.batteryPercent !== undefined ? battery.batteryPercent + "%" : "Неизвестно";
     const batterySource = battery?.acOnline === true ? "От сети" : battery?.acOnline === false ? "От батареи" : "Источник неизвестен";
     const batteryState = !battery
       ? (bridgeState.batteryLoading ? "Получаем состояние…" : (bridgeState.batteryError ? "Недоступно" : "Нет данных"))
       : !battery.available ? "Недоступно"
-        : !battery.batteryPresent ? "Батарея не обнаружена"
+        : battery.batteryPresent === false ? "Батарея не обнаружена"
+        : battery.batteryPresent === null ? "Статус батареи неизвестен"
           : batteryLevel;
     const batteryDetails = battery && battery.available
       ? (battery.batteryPresent
         ? (battery.charging ? "Заряжается" : "Не заряжается") + " · Осталось: " + formatPowerDuration(battery.remainingSeconds)
-        : "Устройство сообщает, что системная батарея не обнаружена.")
+        : battery.batteryPresent === false ? "Устройство сообщает, что системная батарея не обнаружена."
+          : "Windows не смогла определить наличие батареи.")
       : (bridgeState.batteryLoading ? "Читаем данные Windows…" : "Состояние батареи не удалось получить.");
     const errorText = bridgeState.powerError === "access_denied_or_failed"
       ? "Windows не смогла переключить план питания. Возможно, действие ограничено политикой устройства."
