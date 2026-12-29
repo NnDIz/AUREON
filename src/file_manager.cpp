@@ -343,6 +343,17 @@ std::string DeleteFileToRecycleBinJson(const std::wstring& requestedPath) {
     if (IsProtectedLocation(effectivePath))
         return ToUtf8(DeleteStatus(L"protected_location", ERROR_ACCESS_DENIED));
 
+    const DWORD currentAttributes = GetFileAttributesW(fullPath.c_str());
+    if (currentAttributes == INVALID_FILE_ATTRIBUTES)
+        return ToUtf8(DeleteStatus(L"file_not_found", GetLastError()));
+    if (currentAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        return ToUtf8(DeleteStatus(L"directory_not_supported", ERROR_DIRECTORY));
+    if (currentAttributes & (FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_REPARSE_POINT))
+        return ToUtf8(DeleteStatus(L"protected_file", ERROR_ACCESS_DENIED));
+    const std::wstring verifiedParent = ResolveDirectoryPath(targetPath.parent_path().wstring());
+    if (verifiedParent.empty() || _wcsicmp(verifiedParent.c_str(), resolvedParent.c_str()) != 0)
+        return ToUtf8(DeleteStatus(L"path_changed_during_validation", ERROR_RETRY));
+
     std::wstring from = fullPath;
     from.push_back(L'\0');
     from.push_back(L'\0');
