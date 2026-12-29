@@ -79,28 +79,36 @@ namespace {
         return result;
     }
 
-    bool IsProtectedLocation(const std::wstring& path) {
-        std::vector<std::wstring> roots;
-        wchar_t buffer[32768]{};
-        UINT length = GetWindowsDirectoryW(buffer, static_cast<UINT>(std::size(buffer)));
-        if (length && length < std::size(buffer)) roots.emplace_back(buffer, length);
-        const auto programFiles = KnownFolderPath(FOLDERID_ProgramFiles);
-        const auto programFilesX86 = KnownFolderPath(FOLDERID_ProgramFilesX86);
-        const auto programData = KnownFolderPath(FOLDERID_ProgramData);
-        if (!programFiles.empty()) roots.push_back(programFiles);
-        if (!programFilesX86.empty()) roots.push_back(programFilesX86);
-        if (!programData.empty()) roots.push_back(programData);
-        const DWORD driveChars = GetLogicalDriveStringsW(0, nullptr);
-        if (driveChars) {
-            std::vector<wchar_t> driveBuffer(static_cast<size_t>(driveChars) + 2, L'\\0');
-            if (GetLogicalDriveStringsW(static_cast<DWORD>(driveBuffer.size()), driveBuffer.data())) {
-                for (const wchar_t* drive = driveBuffer.data(); *drive; drive += wcslen(drive) + 1) {
-                    const std::wstring root(drive);
-                    roots.push_back(root + L"$Recycle.Bin");
-                    roots.push_back(root + L"System Volume Information");
+    const std::vector<std::wstring>& ProtectedRoots() {
+        static const std::vector<std::wstring> roots = [] {
+            std::vector<std::wstring> values;
+            wchar_t buffer[32768]{};
+            const UINT length = GetWindowsDirectoryW(buffer, static_cast<UINT>(std::size(buffer)));
+            if (length && length < std::size(buffer)) values.emplace_back(buffer, length);
+            const auto programFiles = KnownFolderPath(FOLDERID_ProgramFiles);
+            const auto programFilesX86 = KnownFolderPath(FOLDERID_ProgramFilesX86);
+            const auto programData = KnownFolderPath(FOLDERID_ProgramData);
+            if (!programFiles.empty()) values.push_back(programFiles);
+            if (!programFilesX86.empty()) values.push_back(programFilesX86);
+            if (!programData.empty()) values.push_back(programData);
+            const DWORD driveChars = GetLogicalDriveStringsW(0, nullptr);
+            if (driveChars) {
+                std::vector<wchar_t> driveBuffer(static_cast<size_t>(driveChars) + 2, L'\0');
+                if (GetLogicalDriveStringsW(static_cast<DWORD>(driveBuffer.size()), driveBuffer.data())) {
+                    for (const wchar_t* drive = driveBuffer.data(); *drive; drive += wcslen(drive) + 1) {
+                        const std::wstring root(drive);
+                        values.push_back(root + L"$Recycle.Bin");
+                        values.push_back(root + L"System Volume Information");
+                    }
                 }
             }
-        }
+            return values;
+        }();
+        return roots;
+    }
+
+    bool IsProtectedLocation(const std::wstring& path) {
+        const auto& roots = ProtectedRoots();
         return std::any_of(roots.begin(), roots.end(), [&](const std::wstring& root) {
             return IsWithinPath(path, root);
         });
