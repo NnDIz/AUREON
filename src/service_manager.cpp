@@ -365,7 +365,10 @@ namespace {
             const std::wstring candidate = entries[i].lpServiceName ? entries[i].lpServiceName : L"";
             if (TokenFor(candidate) != token) continue;
             name = candidate;
-            if (OpenServiceForQuery(manager, name, service, item)) return true;
+            if (OpenServiceForQuery(manager, name, service, item)) {
+                item.displayName = entries[i].lpDisplayName ? entries[i].lpDisplayName : name;
+                return true;
+            }
             return false;
         }
         return false;
@@ -578,6 +581,10 @@ std::string SetServiceStartupType(const std::wstring& token, const std::wstring&
     if (!ReadServiceByToken(manager, token, name, service, item)) {
         CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(L"service_not_found"));
+    }
+    if (item.startValue == SERVICE_BOOT_START || item.startValue == SERVICE_SYSTEM_START) {
+        CloseServiceHandle(service); CloseServiceHandle(manager);
+        return ResultUtf8(StatusJson(L"unsupported_start_type"));
     }
     if (item.protectedService && target == SERVICE_DISABLED) {
         CloseServiceHandle(service); CloseServiceHandle(manager);
