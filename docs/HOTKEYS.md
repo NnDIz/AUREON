@@ -1,6 +1,6 @@
 # AUREON Hotkeys — Product and Technical Specification
 
-**Status:** partial implementation. The curated reference catalogue and persistent custom in-app navigation bindings are implemented; global hotkey registration and full profile management remain planned.
+**Status:** partial implementation. The curated reference catalogue and persistent custom in-app navigation bindings are implemented; global hotkey registration is implemented; Windows runtime validation, safe mode and full profile management remain pending.
 
 ## Goal
 A central catalogue and manager for keyboard shortcuts from Windows, AUREON and registered applications, with clear descriptions and safe creation/editing of user-defined combinations.
@@ -91,3 +91,18 @@ Custom in-app bindings can be added and removed. The current action allow-list i
 The current combination capture accepts Ctrl or Alt plus an alphanumeric key or F1–F12, optionally with Shift. Common browser/system shortcuts and the built-in Ctrl+K search shortcut are reserved. Duplicate custom combinations are rejected. Bindings only run while the AUREON window is active.
 
 Not yet implemented: global \`RegisterHotKey\` registration, OS-wide conflict detection, editable action catalogue, safe mode/emergency global disable, profiles and import/export. CI compilation is not a substitute for testing shortcut capture and dispatch in a running WebView2 window.
+
+
+## Native global registration (AUREON 0.13.0)
+
+The native host now registers entries with \`scope: "global"\` through the Windows \`RegisterHotKey\` API and receives notifications through \`WM_HOTKEY\`. Only the fixed action IDs listed above are accepted. Global combinations are active while AUREON is running, including when its window is not focused; they are not registered as a Windows startup/background service.
+
+The host validates the complete bounded shortcut definition before applying it, rejects duplicate combinations and protected/common system or browser shortcuts, and caps global registrations at 32. It does not use keyboard hooks or capture arbitrary keystrokes.
+
+Registration is transactional at the application level: current registrations are removed, the candidate set is registered, and a failed candidate causes an attempt to restore the previous set. The setting is persisted only after registration succeeds. If the OS or another process owns a combination, the UI reports a conflict and keeps the previous saved configuration. At application shutdown, all AUREON-owned hotkeys are unregistered.
+
+At startup, saved global shortcuts are re-registered after the trusted WebView UI connects. A shortcut that cannot be registered is skipped with a generic local warning event; no arbitrary action is executed.
+
+Windows runtime tests are still required for actual cross-application delivery, conflicts, minimizing/restore behavior, and rollback under a real competing registration. The CI build alone does not establish those runtime behaviors.
+
+Not yet implemented: emergency disable/safe mode, profile import/export, global shortcuts for arbitrary applications, and a reliable OS-wide inventory of shortcuts owned by other processes.
