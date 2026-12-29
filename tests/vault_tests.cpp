@@ -1,0 +1,80 @@
+#define UNICODE
+#define _UNICODE
+#include "vault.h"
+#include <windows.h>
+#include <sqlite3.h>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+namespace fs = std::filesystem;
+static int failures = 0;
+static void Check(bool condition, const char* message) {
+    if (!condition) { ++failures; std::cerr << "FAIL: " << message << "\n"; }
+}
+static fs::path NewRoot(const wchar_t* label) {
+    GUID id{}; CoCreateGuid(&id); wchar_t guid[40]{}; StringFromGUID2(id, guid, 40);
+    fs::path root = fs::temp_directory_path() / L"AUREON-Vault-Tests" / label / guid;
+    fs::create_directories(root); SetEnvironmentVariableW(L"LOCALAPPDATA", root.c_str()); return root;
+}
+static fs::path DbPath(const fs::path& root) { return root / L"AUREON" / L"Vault" / L"vault.db"; }
+static bool ContainsBytes(const fs::path& path, const std::string& needle) {
+    std::ifstream in(path, std::ios::binary); if (!in) return false;
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return bytes.find(needle) != std::string::npos;
+}
+static bool Sql(const fs::path& path, const char* sql) {
+    sqlite3* db = nullptr; if (sqlite3_open16(path.c_str(), &db) != SQLITE_OK) { if (db) sqlite3_close(db); return false; }
+    char* error = nullptr; const int rc = sqlite3_exec(db, sql, nullptr, nullptr, &error);
+    if (error) sqlite3_free(error); sqlite3_close(db); return rc == SQLITE_OK;
+}
+static std::wstring SavedId(const std::wstring& result) {
+    const auto at = result.find(L"\"id\":\"");
+    return at == std::wstring::npos ? L"" : result.substr(at + 6, 36);
+}
+static void TestLifecycleAndTransactions() {
+    const auto root = NewRoot(L"lifecycle");
+    Check(aureon::vault::StatusJson().find(L"\"initialized\":false") != std::wstring::npos, "new vault starts uninitialized");
+    Check(aureon::vault::Initialize().find(L"\"ok\":true") != std::wstring::npos, "initialize vault");
+    aureon::vault::Lock();
+    Check(aureon::vault::Unlock().find(L"\"ok\":true") != std::wstring::npos, "unlock DPAPI-wrapped key");
+    const std::wstring payload = L"{\"title\":\"Regression entry\",\"password\":\"vault-test-secret-9f31\"}";
+    const auto saved = aureon::vault::Save(L"", payload); const auto id = SavedId(saved);
+    Check(saved.find(L"\"ok\":true") != std::wstring::npos, "save encrypted entry");
+    Check(id.size() == 36, "save returns UUID record id");
+    Check(aureon::vault::GetJson(id).find(L"vault-test-secret-9f31") != std::wstring::npos, "round-trip decrypts record");
+    aureon::vault::Lock();
+    Check(aureon::vault::GetJson(id).find(L"locked_or_invalid_id") != std::wstring::npos, "locked vault refuses record reads");
+    Check(aureon::vault::Unlock().find(L"\"ok\":true") != std::wstring::npos, "re-unlock after lock");
+    Check(aureon::vault::Remove(id).find(L"\"ok\":true") != std::wstring::npos, "delete record");
+    Check(aureon::vault::Remove(id).find(L"not_found") != std::wstring::npos, "delete missing record fails");
+    aureon::vault::Shutdown();
+    Check(fs::exists(DbPath(root)), "database created in isolated test profile");
+    Check(!ContainsBytes(DbPath(root), "vault-test-secret-9f31"), "database does not contain plaintext secret");
+    fs::remove_all(root);
+}
+static void TestCiphertextTamperingFailsClosed() {
+    const auto root = NewRoot(L"tamper-record");
+    Check(aureon::vault::Initialize().find(L"\"ok\":true") != std::wstring::npos, "initialize tamper test vault");
+    const auto saved = aureon::vault::Save(L"", L"{\"password\":\"ciphertext-tamper-probe\"}");
+    const auto id = SavedId(saved); aureon::vault::Shutdown();
+    const std::string sql = "UPDATE vault_entries SET ciphertext=zeroblob(length(ciphertext)) WHERE id='" + std::string(id.begin(), id.end()) + "'";
+    Check(Sql(DbPath(root), sql.c_str()), "tamper ciphertext in isolated database");
+    Check(aureon::vault::Unlock().find(L"\"ok\":true") != std::wstring::npos, "DPAPI key still unlocks after ciphertext tamper");
+    Check(aureon::vault::GetJson(id).find(L"authentication_failed") != std::wstring::npos, "AES-GCM rejects modified ciphertext");
+    aureon::vault::Shutdown(); fs::remove_all(root);
+}
+static void TestWrappedKeyTamperingFailsClosed() {
+    const auto root = NewRoot(L"tamper-key");
+    Check(aureon::vault::Initialize().find(L"\"ok\":true") != std::wstring::npos, "initialize wrapped-key tamper vault");
+    aureon::vault::Shutdown();
+    Check(Sql(DbPath(root), "UPDATE vault_meta SET meta_value=zeroblob(length(meta_value)) WHERE meta_key='wrapped_dek'"), "tamper wrapped DPAPI key");
+    Check(aureon::vault::Unlock().find(L"account_protection_failed") != std::wstring::npos, "tampered wrapped key cannot unlock");
+    aureon::vault::Shutdown(); fs::remove_all(root);
+}
+int wmain() {
+    TestLifecycleAndTransactions(); TestCiphertextTamperingFailsClosed(); TestWrappedKeyTamperingFailsClosed();
+    aureon::vault::Shutdown();
+    if (failures) { std::cerr << failures << " Vault test(s) failed.\n"; return 1; }
+    std::cout << "All AUREON Vault regression tests passed.\n"; return 0;
+}
