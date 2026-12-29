@@ -75,14 +75,14 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 **Exit criteria:** users can browse documented shortcuts and manage custom bindings; registrations report real OS outcomes, reserved sequences remain protected, and no arbitrary command execution or keystroke logging is used.
 
 ## Phase 6 — Additional Features: Application Control
-- [ ] Non-blocking detection of persistently unresponsive application windows
-- [ ] Graceful close followed by confirmed force termination
-- [ ] File-in-use diagnosis through Windows Restart Manager
-- [ ] Display blocker process, PID, executable path and service details where available
-- [ ] Safe close/stop suggestions and explicit retry of the pending file operation
-- [ ] Critical-process protection, audit events and Windows integration tests
+- [ ] Hung-window scan using IsHungAppWindow with a 5-second persistence threshold (implemented; Windows runtime tests pending)
+- [ ] Graceful close request and separately confirmed force termination (implemented; Windows runtime tests pending)
+- [ ] File-in-use diagnosis for individual files through Windows Restart Manager (implemented; attribution is intentionally not claimed as exhaustive)
+- [ ] Display blocker process, PID, executable path and service details where available (implemented; Windows runtime tests pending)
+- [ ] Directory-wide lock attribution, safe service-stop workflow and retry of a pending file operation (not implemented)
+- [ ] Critical-process protection and local audit events (implemented; Windows integration tests pending)
 
-**Exit criteria:** hung applications are detected without UI stalls; force termination and service stopping are never automatic; file-lock diagnostics show real Windows results and clearly disclose incomplete attribution.
+**Exit criteria:** verify hung-window persistence and Restart Manager attribution on a Windows desktop; force termination and service stopping must never be automatic; file-lock diagnostics must clearly disclose incomplete attribution.
 
 ## Phase 7 — Converter
 - [ ] Local conversion job manager, queue, progress, cancellation and history
