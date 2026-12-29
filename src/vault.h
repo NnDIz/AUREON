@@ -2,6 +2,9 @@
 #include <string>
 
 namespace aureon::vault {
+#ifdef AUREON_VAULT_TESTING
+    void SetTestRoot(const std::wstring& path);
+#endif
     std::wstring StatusJson();
     std::wstring Initialize();
     std::wstring Unlock();
