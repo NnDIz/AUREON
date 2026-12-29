@@ -6,6 +6,10 @@ A modular, local-first Windows desktop application for system management, person
 
 > **Status: pre-alpha, native foundation in progress.** The repository now includes a read-only WebView2 message bridge, a Windows system inventory service for OS/build, CPU, physical memory and logical-volume capacity, and a local SQLite database with versioned schema migration and a bounded event journal. The dashboard renders native inventory and recent events only when the host responds. Most management modules remain planned or are UI/specification prototypes; this is not yet a tested end-user release. A Windows x64 CI workflow builds and packages the portable application.
 
+## Windows Services
+
+See [docs/SERVICE_MANAGER.md](docs/SERVICE_MANAGER.md) for the service inventory, controls, backup and safety boundaries.
+
 ## Principles
 
 - Local-first: core functionality runs on the PC.
