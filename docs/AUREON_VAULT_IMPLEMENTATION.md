@@ -143,6 +143,7 @@ Implemented on the feature branch:
 - One-time recovery-code creation and recovery unlock.
 - Recovery-code rotation.
 - Encrypted backup export and restore.
+- Verify-only backup validation in an isolated in-memory SQLite connection, including authentication of every encrypted record; it does not replace the live database.
 - Native save/open dialogs and no-overwrite backup creation.
 - Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, verify-only validation, wrong backup code, modified backup ciphertext, truncation, appended bytes, unsupported backup versions, corrupted-source backup refusal, and preservation of the live vault after rejected restore. Filesystem fault-injection remains pending.
 
@@ -161,5 +162,5 @@ Do not merge or advertise Vault as release-ready until:
 - Backup/restore corruption and rollback tests pass on Windows.
 - Restore is verified on a clean Windows profile.
 - No plaintext credentials, recovery codes, or decrypted database images are written to disk, logs, or WebView storage.
-- The remaining verification/history and fault-injection work is either completed or explicitly removed from the release scope with documented product behavior.
+- Backup inventory/history and fault-injection work is either completed or explicitly removed from the release scope with documented product behavior.
 - A security review confirms the crypto, key lifecycle, database snapshot, file replacement, and error paths.
