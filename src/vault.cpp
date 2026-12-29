@@ -5,7 +5,7 @@
 
 #include <windows.h>
 #include <bcrypt.h>
-#include <dpapi.h>
+#include <wincrypt.h>
 #include <shlobj.h>
 #include <sqlite3.h>
 #include <filesystem>
@@ -166,13 +166,14 @@ namespace {
         return ok;
     }
 
-    bool Encrypt(const std::string& plain, std::vector<BYTE>& nonce,
+    bool Encrypt(const std::string& plain, const std::string& aad, std::vector<BYTE>& nonce,
                  std::vector<BYTE>& tag, std::vector<BYTE>& cipher) {
         if (!g_unlocked || plain.size() > kMaxPayloadBytes) return false;
         BCRYPT_ALG_HANDLE alg = nullptr;
         BCRYPT_KEY_HANDLE key = nullptr;
         DWORD objectSize = 0, got = 0;
         std::vector<BYTE> keyObject;
+        BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO auth;
         bool ok = false;
         if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_AES_ALGORITHM, nullptr, 0) < 0) return false;
         if (BCryptSetProperty(alg, BCRYPT_CHAINING_MODE,
@@ -185,9 +186,10 @@ namespace {
             g_key.data(), kKeyBytes, 0) < 0) goto cleanup;
         nonce.resize(kNonceBytes); tag.resize(kTagBytes); cipher.resize(plain.size() + 16);
         if (BCryptGenRandom(nullptr, nonce.data(), kNonceBytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) goto cleanup;
-        BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO auth;
         BCRYPT_INIT_AUTH_MODE_INFO(auth);
         auth.pbNonce = nonce.data(); auth.cbNonce = kNonceBytes;
+        auth.pbAuthData = reinterpret_cast<PUCHAR>(const_cast<char*>(aad.data()));
+        auth.cbAuthData = static_cast<ULONG>(aad.size());
         auth.pbTag = tag.data(); auth.cbTag = kTagBytes;
         ULONG written = 0;
         if (BCryptEncrypt(key, reinterpret_cast<PUCHAR>(const_cast<char*>(plain.data())),
@@ -202,7 +204,7 @@ namespace {
         return ok;
     }
 
-    bool Decrypt(const BYTE* nonce, const BYTE* tag, const BYTE* cipher, size_t cipherSize,
+    bool Decrypt(const BYTE* nonce, const BYTE* tag, const BYTE* cipher, size_t cipherSize, const std::string& aad,
                  std::string& plain) {
         if (!g_unlocked || cipherSize > kMaxPayloadBytes + 16) return false;
         BCRYPT_ALG_HANDLE alg = nullptr;
@@ -223,6 +225,8 @@ namespace {
             BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO auth;
             BCRYPT_INIT_AUTH_MODE_INFO(auth);
             auth.pbNonce = const_cast<PUCHAR>(nonce); auth.cbNonce = kNonceBytes;
+            auth.pbAuthData = reinterpret_cast<PUCHAR>(const_cast<char*>(aad.data()));
+            auth.cbAuthData = static_cast<ULONG>(aad.size());
             auth.pbTag = const_cast<PUCHAR>(tag); auth.cbTag = kTagBytes;
             ULONG written = 0;
             if (BCryptDecrypt(key, const_cast<PUCHAR>(cipher), static_cast<ULONG>(cipherSize),
@@ -279,7 +283,7 @@ namespace {
             const int nonceSize = sqlite3_column_bytes(st, 0), tagSize = sqlite3_column_bytes(st, 1), cipherSize = sqlite3_column_bytes(st, 2);
             if (nonce && tag && cipher && nonceSize == kNonceBytes && tagSize == kTagBytes && cipherSize >= 0) {
                 std::string plain;
-                if (Decrypt(nonce, tag, cipher, static_cast<size_t>(cipherSize), plain)) {
+                if (Decrypt(nonce, tag, cipher, static_cast<size_t>(cipherSize), ToUtf8(id), plain)) {
                     result = L"{\"ok\":true,\"id\":\"" + id + L"\",\"payload\":\"" + Escape(ToWide(plain)) + L"\"}";
                     Wipe(plain.data(), plain.size());
                 } else result = Error(L"authentication_failed");
@@ -374,11 +378,11 @@ std::wstring Save(const std::wstring& idValue, const std::wstring& payloadJson) 
     if (payloadJson.empty() || payloadJson.size() > kMaxPayloadBytes) return Error(L"invalid_payload");
     const std::wstring id = idValue.empty() ? NewId() : idValue;
     if (!ValidId(id)) return Error(L"invalid_id");
-    const std::string plain = ToUtf8(payloadJson);
+    std::string plain = ToUtf8(payloadJson);
     if (plain.empty() || plain.size() > kMaxPayloadBytes) return Error(L"invalid_payload");
     std::vector<BYTE> nonce, tag, cipher;
-    if (!Encrypt(plain, nonce, tag, cipher)) return Error(L"encryption_failed");
-    Wipe(const_cast<char*>(plain.data()), plain.size());
+    if (!Encrypt(plain, id8, nonce, tag, cipher)) { Wipe(plain.data(), plain.size()); return Error(L"encryption_failed"); }
+    Wipe(plain.data(), plain.size());
     sqlite3_stmt* st = nullptr;
     const char* sql =
         "INSERT INTO vault_entries(id,nonce,tag,ciphertext,created_at,updated_at) "
