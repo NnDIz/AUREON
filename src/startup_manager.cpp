@@ -403,7 +403,6 @@ namespace {
             SetBackupDword(key, L"type", item.type) &&
             SetBackupBinary(key, L"rawData", item.data);
         if (ok) RegFlushKey(key);
-        if (ok) RegFlushKey(key);
         RegCloseKey(key);
         if (!ok) DeleteBackupKey(item.token);
         return ok;
@@ -432,6 +431,7 @@ namespace {
             SetBackupDword(key, L"fileSizeLow", static_cast<DWORD>(item.size & 0xFFFFFFFFULL)) &&
             SetBackupDword(key, L"fileSizeHigh", static_cast<DWORD>(item.size >> 32)) &&
             SetBackupString(key, L"writeTime", std::to_wstring(item.writeTime));
+        if (ok) RegFlushKey(key);
         RegCloseKey(key);
         if (!ok) DeleteBackupKey(item.token);
         return ok;
