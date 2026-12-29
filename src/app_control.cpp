@@ -241,7 +241,7 @@ std::string BuildHungWindowsJson() {
 }
 
 std::string FindResourceUsersJson(const std::wstring& resourcePath) {
-    if (resourcePath.empty() || resourcePath.size() > 32760)
+    if (resourcePath.empty() || resourcePath.size() > 32760 || resourcePath.find(L'\0') != std::wstring::npos)
         return ToUtf8(L"{\"complete\":false,\"error\":\"invalid_path\",\"users\":[]}");
     std::filesystem::path input(resourcePath);
     if (!input.is_absolute())
