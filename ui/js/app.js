@@ -1632,7 +1632,7 @@
   let vaultIdleTimer = null;
   function scheduleVaultAutoLock() {
     clearTimeout(vaultIdleTimer);
-    if (activeWorkspace !== "AUREON Vault" || !vaultState.status?.unlocked) return;
+    if (activeWorkspace !== "AUREON Vault" || !vaultState.status?.unlocked || vaultState.recoveryCode) return;
     vaultIdleTimer = setTimeout(() => {
       if (activeWorkspace === "AUREON Vault" && vaultState.status?.unlocked) {
         vaultState.entries = []; vaultState.revealId = null; requestVault("lock");
@@ -1688,6 +1688,7 @@
       clearTimeout(vaultIdleTimer);
       vaultState.entries = [];
       vaultState.revealId = null;
+      vaultState.recoveryCode = null;
       vaultState.pendingEntryAction = null;
       const lockRequestId = (window.crypto?.randomUUID) ? crypto.randomUUID() : "vault-lock-" + Date.now();
       vaultState.requestId = lockRequestId;
@@ -1751,7 +1752,7 @@
       return;
     }
     if (event.target.closest("#vault-recovery-saved")) {
-      vaultState.recoveryCode = null; renderVault(); toast("Код скрыт. Проверь, что сохранил его отдельно.");
+      vaultState.recoveryCode = null; renderVault(); scheduleVaultAutoLock(); toast("Код скрыт. Проверь, что сохранил его отдельно.");
       return;
     }
     if (event.target.closest("#vault-unlock")) { vaultState.helloVerified = false; requestVault("hello"); return; }
