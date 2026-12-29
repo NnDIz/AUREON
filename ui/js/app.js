@@ -1583,6 +1583,8 @@
       backup_authentication_failed: "Неверный recovery-код или резервная копия повреждена.",
       backup_stage_failed: "Не удалось подготовить восстановление.",
       backup_validation_failed: "База внутри backup не прошла проверку целостности или recovery-проверку.",
+      backup_verify_success: "Резервная копия проверена: формат, целостность базы и зашифрованные записи корректны.",
+      backup_verify_failed: "Проверка резервной копии не пройдена.",
       backup_replace_failed: "Не удалось безопасно заменить текущую базу.",
       backup_reopen_failed_rolled_back: "Новая база не открылась. Предыдущая база восстановлена.",
       storage_checkpoint_failed: "Не удалось завершить запись базы перед резервированием.",
@@ -1636,7 +1638,7 @@
       '<section class="vault-panel"><div class="eyebrow">ВОССТАНОВЛЕНИЕ ДОСТУПА</div>' +
       (vaultState.recoveryCode ? '<h3>Сохрани recovery-код отдельно</h3><p class="vault-warning">Он показывается только сейчас. Если потеряешь его и доступ к старой учётной записи Windows, восстановить данные будет невозможно.</p><div class="vault-recovery-code">' + esc(vaultState.recoveryCode) + '</div><label class="vault-full">Повтори recovery-код для подтверждения сохранения<input id="vault-recovery-confirm" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Введи все 64 символа"></label><div class="vault-form-footer"><button id="vault-recovery-copy">Копировать код</button><button class="vault-primary" id="vault-recovery-saved" disabled>Подтвердить сохранение</button></div>' :
       (s.recovery_configured ? '<h3>Recovery-код настроен</h3><p>Код не хранится в базе и не может быть показан повторно. Храни его офлайн отдельно от компьютера.</p>' : '<h3>Создай аварийный ключ восстановления</h3><p>Случайный 256-битный код позволит восстановить Vault после потери DPAPI-доступа. Запиши его и храни отдельно от компьютера.</p><button class="vault-primary" id="vault-recovery-create" ' + (vaultState.loading ? "disabled" : "") + '>Создать recovery-код</button>')) + '</section>' +
-      '<section class="vault-panel"><div class="eyebrow">BACKUP / RESTORE</div><h3>Зашифрованные резервные копии</h3><p>Копия шифруется отдельным ключом, производным от recovery-кода. Для восстановления нужен тот же код. Существующие backup-файлы не перезаписываются.</p><label class="vault-full">Recovery-код для резервирования и восстановления<input id="vault-backup-code" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="64 символа A–F и 0–9"></label><div class="vault-form-footer"><button id="vault-backup-export" ' + (vaultState.loading ? "disabled" : "") + '>Создать backup</button><button id="vault-backup-restore" class="vault-primary" ' + (vaultState.loading ? "disabled" : "") + '>Восстановить из backup</button></div><p class="vault-warning">Восстановление заменяет текущее содержимое Vault. Сначала создай отдельную резервную копию текущей базы.</p><div class="vault-form-footer"><span>Старые backup-файлы останутся привязаны к прежнему recovery-коду.</span><button id="vault-recovery-rotate" ' + (vaultState.loading ? "disabled" : "") + '>Сменить recovery-код</button></div></section>' +
+      '<section class="vault-panel"><div class="eyebrow">BACKUP / RESTORE</div><h3>Зашифрованные резервные копии</h3><p>Копия шифруется отдельным ключом, производным от recovery-кода. Для восстановления нужен тот же код. Существующие backup-файлы не перезаписываются.</p><label class="vault-full">Recovery-код для резервирования и восстановления<input id="vault-backup-code" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="64 символа A–F и 0–9"></label><div class="vault-form-footer"><button id="vault-backup-export" ' + (vaultState.loading ? "disabled" : "") + '>Создать backup</button><button id="vault-backup-verify" ' + (vaultState.loading ? "disabled" : "") + '>Проверить backup</button><button id="vault-backup-restore" class="vault-primary" ' + (vaultState.loading ? "disabled" : "") + '>Восстановить из backup</button></div><p class="vault-warning">Восстановление заменяет текущее содержимое Vault. Сначала создай отдельную резервную копию текущей базы.</p><div class="vault-form-footer"><span>Старые backup-файлы останутся привязаны к прежнему recovery-коду.</span><button id="vault-recovery-rotate" ' + (vaultState.loading ? "disabled" : "") + '>Сменить recovery-код</button></div></section>' +
       '<section class="vault-panel"><div class="vault-entry-list">' + (entries || '<div class="vault-empty">Пока нет записей. Добавь первый логин или защищённую заметку.</div>') + '</div></section>' +
       '<section class="vault-panel"><div class="eyebrow">' + (vaultState.editingId ? "РЕДАКТИРОВАНИЕ" : "НОВАЯ ЗАПИСЬ") + '</div><h3>' + (vaultState.editingId ? "Изменить запись" : "Добавить учётные данные") + '</h3><div class="vault-form-grid">' + '<label>Тип записи<select id="vault-entry-type"><option value="login">Учётные данные сайта</option><option value="secure_note">Защищённая заметка</option></select></label>' +
       '<label>Название<input id="vault-title" maxlength="120" placeholder="Например, Почта"></label>' +
@@ -1645,7 +1647,7 @@
       '<label>Пароль<div class="vault-password-row"><input id="vault-password" maxlength="2048" type="password" autocomplete="new-password"><button type="button" id="vault-generate">Сгенерировать</button></div></label>' +
       '<label class="vault-full">Заметка<textarea id="vault-note" maxlength="8000" rows="3" placeholder="Дополнительная информация"></textarea></label>' +
       '</div><div class="vault-form-footer"><span>Все поля записи шифруются целиком.</span><button id="vault-cancel-edit">Очистить форму</button><button class="vault-primary" id="vault-save" ' + (vaultState.loading ? "disabled" : "") + '>Сохранить запись</button></div></section>' +
-      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Текущий уровень защиты</strong><p>AES-256-GCM + DPAPI и дополнительная проверка пользователя Windows с отдельным подтверждением в приложении. Windows может принять PIN вместо биометрии. Мастер-пароль с Argon2id, зашифрованные резервные копии и браузерное расширение ещё не реализованы. Не используй этот ранний модуль как единственное хранилище критически важных секретов.</p></div></section>';
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Текущий уровень защиты</strong><p>AES-256-GCM + DPAPI, Windows Hello с отдельным подтверждением, recovery-код, зашифрованный backup с проверкой перед восстановлением. Windows может принять PIN вместо биометрии. Мастер-пароль с Argon2id и браузерное расширение пока не реализованы. Это ранний модуль без независимого аудита безопасности; не используй его как единственное хранилище критически важных секретов.</p></div></section>';
   }
 
   let vaultIdleTimer = null;
@@ -1811,6 +1813,14 @@
       if (!/^[0-9a-fA-F]{64}$/.test(code)) { toast("Введи корректный recovery-код из 64 символов."); return; }
       if (!window.confirm("Создать зашифрованную резервную копию Vault в выбранном файле?")) return;
       requestVault("backup-export", { recoveryCode: code, confirmed: true });
+      if (field) field.value = "";
+      return;
+    }
+    if (event.target.closest("#vault-backup-verify")) {
+      const field = document.getElementById("vault-backup-code");
+      const code = field?.value.trim() || "";
+      if (!/^[0-9a-fA-F]{64}$/.test(code)) { toast("Введи корректный recovery-код из 64 символов."); return; }
+      requestVault("backup-verify", { recoveryCode: code, confirmed: true });
       if (field) field.value = "";
       return;
     }
@@ -2015,6 +2025,10 @@
         } else if (action === "backup-export") {
           if (data.ok) toast("Зашифрованная резервная копия создана.");
           else { vaultState.error = vaultErrorText(data.error); toast(vaultState.error); }
+          renderVault();
+        } else if (action === "backup-verify") {
+          if (data.ok && data.verified) toast("Резервная копия проверена: данные можно восстановить.");
+          else { vaultState.error = vaultErrorText(data.error || "backup_verify_failed"); toast(vaultState.error); }
           renderVault();
         } else if (action === "backup-restore") {
           if (data.ok) {
