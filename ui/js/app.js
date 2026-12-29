@@ -686,7 +686,8 @@
           invalid_item_id: "Некорректный идентификатор элемента.",
           operation_failed: "Не удалось выполнить операцию."
         };
-        toast(outcomes[status] || "Операция завершилась: " + (status || "неизвестный статус"));
+        if (!message.ok) toast("Не удалось выполнить действие: " + (message.error || "ошибка запроса"));
+        else toast(outcomes[status] || "Операция завершилась: " + (status || "неизвестный статус"));
         if (activeWorkspace === "Автозагрузка") requestStartupItems();
       } else if (message.type === "process-list-result" && message.requestId === bridgeState.processRequestId) {
         bridgeState.processRequestInFlight = false;
