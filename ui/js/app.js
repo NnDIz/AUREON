@@ -568,7 +568,8 @@
       let startupControl = '<span class="service-action-muted">Недоступно</span>';
       if (item.canChangeStartup) {
         const options = [
-          '<option value="automatic"' + (Number(item.startValue) === 2 ? " selected" : "") + '>Автоматически</option>',
+          '<option value="automatic"' + (Number(item.startValue) === 2 && !item.delayedAutoStart ? " selected" : "") + '>Автоматически</option>',
+          '<option value="automatic-delayed"' + (Number(item.startValue) === 2 && item.delayedAutoStart ? " selected" : "") + '>Автоматически · отложенный запуск</option>',
           '<option value="manual"' + (Number(item.startValue) === 3 ? " selected" : "") + '>Вручную</option>'
         ];
         if (!item.protected) options.push('<option value="disabled"' + (Number(item.startValue) === 4 ? " selected" : "") + '>Отключена</option>');
@@ -897,7 +898,6 @@
           restart_start_failed: "Служба остановлена, но повторный запуск не удался.",
           start_failed: "Не удалось запустить службу.",
           stop_failed: "Не удалось остановить службу.",
-          startup_changed: "Тип запуска изменён. Исходная настройка сохранена.",
           scm_access_denied: "Нет доступа к диспетчеру служб Windows.",
           service_open_failed: "Не удалось открыть службу с нужными правами."
         };
