@@ -605,7 +605,9 @@ namespace {
             const std::string integrityMessage=integrityText?integrityText:"<null>";
             const int secondStep=firstStep==SQLITE_ROW?sqlite3_step(check):firstStep;
             const bool integrity=firstStep==SQLITE_ROW&&integrityMessage=="ok"&&secondStep==SQLITE_DONE;
+#ifdef AUREON_VAULT_TESTING
             if(!integrity)fprintf(stderr,"Vault backup integrity diagnostic: first=%d second=%d text=%s\\n",firstStep,secondStep,integrityMessage.c_str());
+#endif
             sqlite3_finalize(check);if(!integrity){if(failure)*failure=L"backup_database_integrity_failed";goto done;}
         }
         {
@@ -759,8 +761,9 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
         container.data()+57,static_cast<ULONG>(length),container.data(),41,plain.data(),written)&&written==length;
     Wipe(container.data(),container.size());Wipe(backupKey.data(),32);
     if(!decrypted){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_authentication_failed");}
-    if(!ValidateBackupDatabaseBytes(plain,recovery)){
-        Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_validation_failed");
+    const wchar_t* restoreValidationFailure=L"backup_validation_failed";
+    if(!ValidateBackupDatabaseBytes(plain,recovery,&restoreValidationFailure)){
+        Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(restoreValidationFailure);
     }
 
     const std::wstring unique=NewId();
