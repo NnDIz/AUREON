@@ -149,7 +149,7 @@ namespace {
                 });
             } catch (...) {
                 const std::wstring response = L"{\"type\":\"process-list-result\",\"requestId\":\"" +
-                    requestId + L"\\",\\"ok\\":false,\\"error\\":\\"Could not start process scan\\"}";
+                    requestId + L"\",\"ok\":false,\"error\":\"Could not start process scan\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }
         } else if (type == L"get-system-info") {
@@ -190,7 +190,7 @@ namespace {
             std::unique_ptr<ProcessScanResult> result(reinterpret_cast<ProcessScanResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
                 const std::wstring response = L"{\"type\":\"process-list-result\",\"requestId\":\"" +
-                    result->requestId + L"\\",\\"ok\\":true,\\"data\\":" + result->data + L"}";
+                    result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
                 g_webView->PostWebMessageAsJson(response.c_str());
             }
             return 0;
