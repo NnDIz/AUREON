@@ -9,6 +9,7 @@
 #include <oleauto.h>
 #include <algorithm>
 #include <cstdint>
+#include <cwchar>
 #include <iomanip>
 #include <iterator>
 #include <sstream>
