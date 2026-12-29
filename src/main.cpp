@@ -17,6 +17,7 @@
 #include "startup_manager.h"
 #include "task_scheduler_manager.h"
 #include "service_manager.h"
+#include "app_control.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -33,18 +34,22 @@ namespace {
     constexpr UINT WM_APP_STARTUP_ACTION_RESULT = WM_APP + 0x34;
     constexpr UINT WM_APP_SERVICE_SCAN_RESULT = WM_APP + 0x35;
     constexpr UINT WM_APP_SERVICE_ACTION_RESULT = WM_APP + 0x36;
+    constexpr UINT WM_APP_APP_CONTROL_SCAN_RESULT = WM_APP + 0x37;
     struct ProcessScanResult { std::wstring requestId; std::wstring data; };
     struct ProcessActionResult { std::wstring requestId; std::wstring data; };
     struct StartupScanResult { std::wstring requestId; std::wstring data; };
     struct StartupActionResult { std::wstring requestId; std::wstring data; };
     struct ServiceScanResult { std::wstring requestId; std::wstring data; };
     struct ServiceActionResult { std::wstring requestId; std::wstring data; };
+    struct AppControlScanResult { std::wstring requestId; std::wstring responseType; std::wstring data; };
     std::thread g_processWorker;
     std::thread g_actionWorker;
     std::thread g_startupWorker;
     std::thread g_startupActionWorker;
     std::thread g_serviceWorker;
     std::thread g_serviceActionWorker;
+    std::thread g_hungScanWorker;
+    std::thread g_resourceScanWorker;
     std::atomic<bool> g_shuttingDown{ false };
 
     std::wstring ToFileUrl(const std::filesystem::path& path)
@@ -187,7 +192,8 @@ namespace {
             type != L"restore-scheduled-task" && type != L"get-services" &&
             type != L"start-service" && type != L"stop-service" &&
             type != L"restart-service" && type != L"set-service-startup" &&
-            type != L"restore-service-startup") return S_OK;
+            type != L"restore-service-startup" && type != L"get-hung-windows" &&
+            type != L"find-resource-users" && type != L"close-process") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -343,7 +349,42 @@ namespace {
             return S_OK;
         }
 
-        if (type == L"terminate-process") {
+        if (type == L"close-process") {
+            const auto pidText = ReadJsonString(message, L"pid");
+            const auto creationText = ReadJsonString(message, L"creationTime");
+            unsigned long long pidValue = 0;
+            unsigned long long creationValue = 0;
+            if (!ParseUnsignedDecimal(pidText, pidValue) || pidValue > 0xFFFFFFFFULL ||
+                !ParseUnsignedDecimal(creationText, creationValue) || !ReadJsonBoolean(message, L"confirmed")) {
+                const std::wstring response = L"{\"type\":\"process-action-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"invalid_action_request\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                if (g_actionWorker.joinable()) g_actionWorker.join();
+                const DWORD targetPid = static_cast<DWORD>(pidValue);
+                g_actionWorker = std::thread([targetWindow, requestId, targetPid, creationValue]() {
+                    auto result = std::make_unique<ProcessActionResult>();
+                    result->requestId = requestId;
+                    try {
+                        result->data = Utf8ToWide(aureon::RequestProcessClose(targetPid, creationValue));
+                    } catch (...) {
+                        result->data = L"{\"status\":\"operation_failed\"}";
+                    }
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_ACTION_RESULT, 0, reinterpret_cast<LPARAM>(rawResult)))
+                        delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring response = L"{\"type\":\"process-action-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+        } else if (type == L"terminate-process") {
             const auto pidText = ReadJsonString(message, L"pid");
             const auto creationText = ReadJsonString(message, L"creationTime");
             unsigned long long pidValue = 0;
@@ -378,6 +419,46 @@ namespace {
             } catch (...) {
                 std::wstring response = L"{\"type\":\"process-action-result\",\"requestId\":\"" + requestId +
                     L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+        } else if (type == L"get-hung-windows" || type == L"find-resource-users") {
+            const bool hungScan = type == L"get-hung-windows";
+            const auto resourcePath = ReadJsonString(message, L"path");
+            if (!hungScan && (resourcePath.empty() || resourcePath.size() > 32760)) {
+                const std::wstring response = L"{\"type\":\"resource-users-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":true,\"data\":{\"complete\":false,\"error\":\"invalid_path\",\"users\":[]}}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                std::thread& worker = hungScan ? g_hungScanWorker : g_resourceScanWorker;
+                if (worker.joinable()) worker.join();
+                const std::wstring capturedRequestId = requestId;
+                worker = std::thread([targetWindow, capturedRequestId, resourcePath, hungScan]() {
+                    auto result = std::make_unique<AppControlScanResult>();
+                    result->requestId = capturedRequestId;
+                    result->responseType = hungScan ? L"hung-windows-result" : L"resource-users-result";
+                    try {
+                        result->data = Utf8ToWide(hungScan
+                            ? aureon::BuildHungWindowsJson()
+                            : aureon::FindResourceUsersJson(resourcePath));
+                    } catch (...) {
+                        result->data = hungScan
+                            ? L"{\"complete\":false,\"error\":\"scan_failed\",\"windows\":[]}"
+                            : L"{\"complete\":false,\"error\":\"scan_failed\",\"users\":[]}";
+                    }
+                    if (result->data.empty()) result->data = L"{\"complete\":false,\"error\":\"scan_failed\"}";
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_APP_CONTROL_SCAN_RESULT, 0, reinterpret_cast<LPARAM>(rawResult)))
+                        delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring responseType = hungScan ? L"hung-windows-result" : L"resource-users-result";
+                const std::wstring response = L"{\"type\":\"" + responseType + L"\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"could_not_start_scan\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }
         } else if (type == L"get-processes") {
@@ -449,6 +530,18 @@ namespace {
             }
             return 0;
         }
+        case WM_APP_APP_CONTROL_SCAN_RESULT: {
+            std::unique_ptr<AppControlScanResult> result(reinterpret_cast<AppControlScanResult*>(lParam));
+            if (result && g_webView && !g_shuttingDown.load()) {
+                const bool success = result->data.find(L"\"complete\":false") == std::wstring::npos;
+                aureon::LogEvent(success ? "info" : "warning", "app_control", "app_control.scan",
+                    success ? "Application Control diagnostic scan completed" : "Application Control diagnostic scan incomplete");
+                const std::wstring response = L"{\"type\":\"" + result->responseType + L"\",\"requestId\":\"" +
+                    result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
+                g_webView->PostWebMessageAsJson(response.c_str());
+            }
+            return 0;
+        }
         case WM_APP_STARTUP_ACTION_RESULT: {
             std::unique_ptr<StartupActionResult> result(reinterpret_cast<StartupActionResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
@@ -515,9 +608,13 @@ namespace {
             if (g_actionWorker.joinable()) g_actionWorker.join();
             if (g_startupWorker.joinable()) g_startupWorker.join();
             if (g_startupActionWorker.joinable()) g_startupActionWorker.join();
+            if (g_serviceWorker.joinable()) g_serviceWorker.join();
+            if (g_serviceActionWorker.joinable()) g_serviceActionWorker.join();
+            if (g_hungScanWorker.joinable()) g_hungScanWorker.join();
+            if (g_resourceScanWorker.joinable()) g_resourceScanWorker.join();
             {
                 MSG pending{};
-                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_SERVICE_ACTION_RESULT, PM_REMOVE)) {
+                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_APP_CONTROL_SCAN_RESULT, PM_REMOVE)) {
                     if (pending.message == WM_APP_PROCESS_RESULT)
                         delete reinterpret_cast<ProcessScanResult*>(pending.lParam);
                     else if (pending.message == WM_APP_ACTION_RESULT)
@@ -530,6 +627,8 @@ namespace {
                         delete reinterpret_cast<ServiceScanResult*>(pending.lParam);
                     else if (pending.message == WM_APP_SERVICE_ACTION_RESULT)
                         delete reinterpret_cast<ServiceActionResult*>(pending.lParam);
+                    else if (pending.message == WM_APP_APP_CONTROL_SCAN_RESULT)
+                        delete reinterpret_cast<AppControlScanResult*>(pending.lParam);
                 }
             }
             aureon::LogEvent("info", "application", "application.closed", "AUREON window closed");
