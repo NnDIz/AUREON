@@ -297,6 +297,8 @@
     bridgeState.settingsError = null;
     const status = document.getElementById("settings-save-status");
     if (status) status.textContent = "Сохранение…";
+    const hotkeyStatus = document.getElementById("hotkey-save-status");
+    if (hotkeyStatus && key === "hotkeys.custom") hotkeyStatus.textContent = "Сохранение…";
     content.querySelectorAll("[data-setting-key]").forEach(field => { field.disabled = true; });
     if (key === "hotkeys.custom") content.querySelectorAll("#hotkey-add,#hotkey-capture,#hotkey-action,[data-hotkey-remove]").forEach(field => { field.disabled = true; });
     window.chrome.webview.postMessage({ type: "set-setting", requestId, key, value });
@@ -362,7 +364,7 @@
       '<label class="hotkey-field"><span>Действие</span><select id="hotkey-action" ' + (!available || busy ? "disabled" : "") + '>' + actionOptions + '</select></label>' +
       '<button type="button" id="hotkey-add" class="hotkey-add-button" ' + (!available || busy ? "disabled" : "") + '>Добавить сочетание</button></div>' +
       '<p class="hotkey-hint">Работают внутри окна AUREON. Для добавления требуется Ctrl или Alt; системные и глобальные сочетания не перехватываются.</p>' +
-      '<p class="hotkey-save-status" id="hotkey-save-status">' + (bridgeState.settingsError ? esc(bridgeState.settingsError) : (bridgeState.settingSaveRequestId ? "Сохранение…" : (available ? "Все сочетания сохраняются локально." : "Подключи системный мост и локальную базу настроек."))) + '</p></section>' +
+      '<p class="hotkey-save-status" id="hotkey-save-status">' + (bridgeState.settingsError ? esc(bridgeState.settingsError) : (bridgeState.settingSaveRequestId ? "Сохранение…" : (available ? "Все сочетания сохранены локально." : "Подключи системный мост и локальную базу настроек."))) + '</p></section>' +
       '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">СПРАВОЧНИК</div><h2>Сочетания Windows и приложений</h2></div><span class="section-hint hotkey-catalog-count">' + hotkeyCatalog.length + ' сочетаний</span></div>' +
       '<div class="hotkey-filter-bar"><input id="hotkey-filter" type="search" placeholder="Поиск по клавише или описанию…"><select id="hotkey-category"><option value="">Все категории</option><option>Windows</option><option>Проводник</option><option>Текст</option><option>Браузер</option><option>AUREON</option></select></div>' +
       '<div class="hotkey-catalog-list" id="hotkey-catalog-list">' + catalogRows + '</div></section>' +
