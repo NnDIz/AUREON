@@ -7,6 +7,8 @@
 #include <shlobj.h>
 #include <sqlite3.h>
 #include <filesystem>
+#include <algorithm>
+#include <iterator>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -191,6 +193,7 @@ std::string ReadRecentEventsJson(int limit)
 }
 }
 
+namespace aureon {
 
 std::string ReadSettingsJson()
 {
