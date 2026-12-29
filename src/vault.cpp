@@ -36,6 +36,7 @@ namespace {
     std::mutex g_mutex;
 #ifdef AUREON_VAULT_TESTING
     std::filesystem::path g_testRoot;
+    bool g_testFailRestoreReplace = false;
 #endif
     std::array<BYTE, kKeyBytes> g_key{};
     bool g_unlocked = false;
@@ -632,6 +633,10 @@ void SetTestRoot(const std::wstring& path) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_db) g_testRoot = std::filesystem::path(path);
 }
+void SetTestRestoreReplaceFailure(bool fail) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_testFailRestoreReplace = fail;
+}
 #endif
 
 
@@ -778,10 +783,16 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
     DeleteFileW((livePath.wstring()+L"-wal").c_str());
     DeleteFileW((livePath.wstring()+L"-shm").c_str());
     BOOL replaced=FALSE;
-    if(std::filesystem::exists(livePath))
-        replaced=ReplaceFileW(livePath.c_str(),temp.c_str(),rollback.c_str(),REPLACEFILE_WRITE_THROUGH,nullptr,nullptr);
-    else
-        replaced=MoveFileExW(temp.c_str(),livePath.c_str(),MOVEFILE_WRITE_THROUGH);
+    bool allowReplace=true;
+#ifdef AUREON_VAULT_TESTING
+    if(g_testFailRestoreReplace){g_testFailRestoreReplace=false;allowReplace=false;}
+#endif
+    if(allowReplace) {
+        if(std::filesystem::exists(livePath))
+            replaced=ReplaceFileW(livePath.c_str(),temp.c_str(),rollback.c_str(),REPLACEFILE_WRITE_THROUGH,nullptr,nullptr);
+        else
+            replaced=MoveFileExW(temp.c_str(),livePath.c_str(),MOVEFILE_WRITE_THROUGH);
+    }
 
     if(!replaced){
         DeleteFileW(temp.c_str());
