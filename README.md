@@ -20,7 +20,7 @@ See [docs/SERVICE_MANAGER.md](docs/SERVICE_MANAGER.md) for the service inventory
 
 ## Planned workspaces
 
-Dashboard; System Control; Personalization; Startup Manager; Performance; Disk Analyzer; PC Cleaner; Automation Studio; Network; Applications; **Converter**; **AUREON Vault**; **Hotkeys Manager**; **Additional Features / Application Control**; **Activity Control**; **Weather**; AUREON Assistant; Extensions & Settings; File Manager; Security Center; Power Manager; Organizer / Profiles; Diagnostics; Notifications & Event Center; Backup & Recovery; Developer Tools; Data Recovery.
+Dashboard; System Control; Personalization; Startup Manager; Performance; Disk Analyzer; PC Cleaner; Automation Studio; Network; Applications; **Converter**; **AUREON Vault**; **Hotkeys Manager**; **Application Control (partial)**; **Activity Control**; **Weather**; AUREON Assistant; Extensions & Settings; File Manager; Security Center; Power Manager; Organizer / Profiles; Diagnostics; Notifications & Event Center; Backup & Recovery; Developer Tools; Data Recovery.
 
 See [architecture](docs/ARCHITECTURE.md), [AUREON Vault specification](docs/AUREON_VAULT.md), [Hotkeys specification](docs/HOTKEYS.md), [Application Control specification](docs/APP_CONTROL.md), [Converter specification](docs/CONVERTER.md), [Activity Control specification](docs/ACTIVITY_CONTROL.md), [Weather specification](docs/WEATHER.md), [roadmap](docs/ROADMAP.md) and [security policy](SECURITY.md).
 
