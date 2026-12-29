@@ -64,6 +64,7 @@ add_executable(aureon WIN32
     src/startup_manager.cpp
     src/task_scheduler_manager.cpp
     src/service_manager.cpp
+    src/app_control.cpp
 )
 target_include_directories(aureon PRIVATE "${WEBVIEW2_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(aureon PRIVATE
@@ -76,6 +77,7 @@ target_link_libraries(aureon PRIVATE
     user32
     advapi32
     psapi
+    rstrtmgr
     shell32
     uuid
 )
