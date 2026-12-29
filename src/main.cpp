@@ -137,9 +137,9 @@ namespace {
                     result->requestId = capturedRequestId;
                     try {
                         result->data = Utf8ToWide(aureon::BuildProcessListJson());
-                        if (result->data.empty()) result->data = L"{\\"processes\\":[],\\"error\\":\\"collection_failed\\"}";
+                        if (result->data.empty()) result->data = L"{\"processes\":[],\"error\":\"collection_failed\"}";
                     } catch (...) {
-                        result->data = L"{\\"processes\\":[],\\"error\\":\\"collection_failed\\"}";
+                        result->data = L"{\"processes\":[],\"error\":\"collection_failed\"}";
                     }
                     if (g_shuttingDown.load()) return;
                     auto* rawResult = result.release();
@@ -148,7 +148,7 @@ namespace {
                     }
                 });
             } catch (...) {
-                const std::wstring response = L"{\\"type\\":\\"process-list-result\\",\\"requestId\\":\\"" +
+                const std::wstring response = L"{\"type\":\"process-list-result\",\"requestId\":\"" +
                     requestId + L"\\",\\"ok\\":false,\\"error\\":\\"Could not start process scan\\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }
@@ -189,7 +189,7 @@ namespace {
         case WM_APP_PROCESS_RESULT: {
             std::unique_ptr<ProcessScanResult> result(reinterpret_cast<ProcessScanResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
-                const std::wstring response = L"{\\"type\\":\\"process-list-result\\",\\"requestId\\":\\"" +
+                const std::wstring response = L"{\"type\":\"process-list-result\",\"requestId\":\"" +
                     result->requestId + L"\\",\\"ok\\":true,\\"data\\":" + result->data + L"}";
                 g_webView->PostWebMessageAsJson(response.c_str());
             }
