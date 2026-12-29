@@ -21,7 +21,7 @@
 namespace aureon {
 namespace {
     constexpr size_t kMaxEntries = 1500;
-    constexpr std::streamoff kMaxResponseBytes = 4 * 1024 * 1024;
+    constexpr std::streamoff kMaxResponseChars = 2 * 1024 * 1024;
 
     std::wstring JsonEscape(const std::wstring& value) {
         std::wstring out;
@@ -118,6 +118,10 @@ namespace {
     bool NormalizePath(const std::wstring& input, std::wstring& fullPath, DWORD& error) {
         if (input.empty() || input.size() > 32760 || input.find(L'\0') != std::wstring::npos) {
             error = ERROR_INVALID_PARAMETER;
+            return false;
+        }
+        if (!std::filesystem::path(input).is_absolute()) {
+            error = ERROR_BAD_PATHNAME;
             return false;
         }
         const DWORD needed = GetFullPathNameW(input.c_str(), 0, nullptr, nullptr);
@@ -309,7 +313,7 @@ std::string BuildFileBrowserJson(const std::wstring& requestedPath) {
                 << L",\"canDelete\":" << (canDelete ? L"true" : L"false")
                 << L",\"canOpen\":" << (canOpen ? L"true" : L"false")
                 << L",\"sizeBytes\":\"" << entry.size << L"\"}";
-            if (static_cast<std::streamoff>(json.tellp()) >= kMaxResponseBytes) {
+            if (static_cast<std::streamoff>(json.tellp()) >= kMaxResponseChars) {
                 truncated = true;
                 break;
             }
