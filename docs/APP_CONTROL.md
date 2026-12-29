@@ -19,7 +19,7 @@ The «Контроль приложений» workspace currently contains two p
 ### Detection
 - Enumerate top-level windows and owning process IDs using documented Win32 APIs.
 - Detect an unresponsive window using bounded, non-blocking checks such as IsHungAppWindow; never block the UI while probing.
-- Track how long the window remains unresponsive and use a configurable persistence threshold to reduce false positives.
+- Track how long the window remains unresponsive and use a fixed five-second persistence threshold to reduce false positives.
 - Distinguish a window that is not responding from a process that is merely busy, waiting, minimized or running a long task.
 - Show application name, window title, PID, executable path when available, time since first detected and current status.
 - Refresh in the background at a conservative interval; pause or reduce polling when the tool is not visible.
@@ -69,7 +69,7 @@ AUREON must not silently close applications, stop services or retry destructive 
 - Resource blocker resolver: Windows Restart Manager API. The result includes process/application name, PID, executable path, service short name, Terminal Services session ID and whether AUREON can safely offer a close action.
 - Typed bridge operations: get-hung-windows, close-process, existing terminate-process, and find-resource-users.
 - The bridge accepts a request ID, a process PID plus creation timestamp, or an absolute existing file path. It does not accept shell commands or arbitrary scripts.
-- Scans and actions run asynchronously. Generic scan/action outcomes are written to the local event journal without recording the target path or unrelated process details.
+- Scans and actions run asynchronously. Explicit file-diagnostic outcomes and process actions are written to the local event journal without recording the target path or unrelated process details. Periodic empty hung-window polls are intentionally not logged, to avoid filling the journal.
 - A successful Restart Manager response means only that the API completed; an empty result is not proof that no open handles exist.
 
 ## Safety and privacy
