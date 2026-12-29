@@ -485,7 +485,7 @@
     const prompt = restore
       ? "Восстановить запуск задачи «" + itemName + "»?"
       : scheduledTask
-        ? "Отключить задачу «" + itemName + "» в Планировщике Windows? Её настройки и действия останутся без изменений. AUREON сохранит возможность повторного включения."
+        ? "Отключить задачу «" + itemName + "» в Планировщике Windows? Её настройки и действия останутся без изменений. Это может нарушить обновления, обслуживание или резервное копирование. AUREON сохранит возможность повторного включения."
         : "Отключить «" + itemName + "»?\n\nЗапись будет удалена из автозапуска, но не удалена с диска. AUREON сохранит резервную копию для восстановления.";
     if (!window.confirm(prompt)) return;
     const requestId = (window.crypto && crypto.randomUUID)
@@ -542,9 +542,9 @@
         taskHost.innerHTML = tasks.length ? tasks.map(item => {
           const action = item.canToggle
             ? '<button class="startup-action-button" type="button" data-startup-action="disable-task" data-item-id="' + esc(item.id) + '" data-item-name="' + esc(item.name || "задача") + '"' + (bridgeState.startupActionRequestId ? " disabled" : "") + '>Отключить</button>'
-            : '<span class="startup-action-muted">Недоступно</span>';
+            : '<span class="startup-action-muted">' + (item.protected ? "Защищено" : "Недоступно") + '</span>';
           return '<tr><td><strong>' + esc(item.name || "Без названия") + '</strong><small class="startup-location">' + esc(item.location || "") + '</small><small class="startup-location">Автор: ' + esc(item.author || "не указан") + '</small></td>' +
-            '<td>' + esc(item.trigger || "Неизвестно") + '</td><td>' + esc(item.state || (item.enabled ? "Включена" : "Отключена")) + '</td>' +
+            '<td>' + esc(item.trigger || "Неизвестно") + '</td><td>' + esc(item.protected ? "Системная · защищена" : (item.state || (item.enabled ? "Включена" : "Отключена"))) + '</td>' +
             '<td class="startup-command" title="' + esc(item.command || "—") + '">' + esc(item.command || "—") + '</td><td>' + action + '</td></tr>';
         }).join("") : '<tr><td colspan="5" class="process-empty">Задачи с триггером входа или запуска системы не найдены.</td></tr>';
       }
@@ -706,6 +706,7 @@
         const outcomes = {
           disabled: "Элемент отключён. Резервная копия сохранена.",
           task_already_disabled: "Задача уже отключена.",
+          protected_task: "Это системная задача Windows. AUREON не разрешает отключать её из этого раздела.",
           backup_exists: "Для этой задачи уже существует резервная запись. Обновите список и восстановите её при необходимости.",
           task_scheduler_unavailable: "Планировщик заданий Windows недоступен.",
           task_com_unavailable: "Не удалось инициализировать COM для Планировщика заданий.",
