@@ -116,7 +116,7 @@ The module is complete only after the release gates pass.
 
 ## Recovery and encrypted backup design (implementation in progress)
 
-Recovery support is now partially implemented in the native Vault core and UI. Encrypted backup/restore remains unimplemented. Do not treat recovery as release-ready until Windows CI and the full release tests pass.
+Recovery, recovery-key rotation, and encrypted backup/restore are implemented in the native Vault core and UI on the feature branch. They remain unreleased until the Windows CI and fault-injection tests pass.
 
 ### Recovery key
 
