@@ -110,9 +110,15 @@ namespace {
 
     bool IsProtectedLocation(const std::wstring& path) {
         const auto& roots = ProtectedRoots();
-        return std::any_of(roots.begin(), roots.end(), [&](const std::wstring& root) {
+        if (std::any_of(roots.begin(), roots.end(), [&](const std::wstring& root) {
             return IsWithinPath(path, root);
-        });
+        })) return true;
+        const std::wstring volumeRoot = std::filesystem::path(path).root_path().wstring();
+        if (!volumeRoot.empty()) {
+            if (IsWithinPath(path, volumeRoot + L"$Recycle.Bin") ||
+                IsWithinPath(path, volumeRoot + L"System Volume Information")) return true;
+        }
+        return false;
     }
 
     bool NormalizePath(const std::wstring& input, std::wstring& fullPath, DWORD& error) {
@@ -332,6 +338,8 @@ std::string DeleteFileToRecycleBinJson(const std::wstring& requestedPath) {
     DWORD error = ERROR_SUCCESS;
     if (!NormalizePath(requestedPath, fullPath, error))
         return ToUtf8(DeleteStatus(L"invalid_path", error));
+    if (fullPath.size() >= MAX_PATH)
+        return ToUtf8(DeleteStatus(L"long_path_not_supported", ERROR_FILENAME_EXCED_RANGE));
 
     const DWORD attributes = GetFileAttributesW(fullPath.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES)
