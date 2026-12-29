@@ -144,7 +144,7 @@
     "Персонализация": "Подключено · Windows",
     "Питание": "Подключено · Windows",
     "Питание": "Подключено · Windows",
-    "AUREON Vault": "Ранний модуль · DPAPI",
+    "AUREON Vault": "Ранний модуль · AES-GCM + DPAPI + Hello",
     "Конвертер": "Спецификация",
     "Службы Windows": "Подключено · Windows",
     "Файловый менеджер": "Подключено · Windows",
@@ -1588,7 +1588,7 @@
     }
     if (!initialized) {
       content.innerHTML = header +
-        '<section class="vault-panel vault-setup"><div class="vault-mark">◇</div><div><div class="eyebrow">ПЕРВИЧНАЯ НАСТРОЙКА</div><h3>Создай локальное хранилище</h3><p>Будет сгенерирован случайный ключ AES-256. Windows защитит его с помощью DPAPI в рамках текущей учётной записи. Файл базы будет находиться в профиле пользователя.</p><p class="vault-warning">Важно: это пока не Windows Hello. Биометрическая проверка и дополнительное подтверждение ещё не подключены. Доступ защищён учётной записью Windows.</p><button class="vault-primary" id="vault-initialize" ' + (vaultState.loading ? "disabled" : "") + '>Создать защищённое хранилище</button></div></section>';
+        '<section class="vault-panel vault-setup"><div class="vault-mark">◇</div><div><div class="eyebrow">ПЕРВИЧНАЯ НАСТРОЙКА</div><h3>Создай локальное хранилище</h3><p>Будет сгенерирован случайный ключ AES-256. Windows защитит его с помощью DPAPI в рамках текущей учётной записи. Файл базы будет находиться в профиле пользователя.</p><p class="vault-warning">После создания хранилище будет заблокировано. Для каждого входа потребуется проверка Windows Hello и отдельное подтверждение в AUREON. Windows может использовать PIN вместо биометрии.</p><button class="vault-primary" id="vault-initialize" ' + (vaultState.loading ? "disabled" : "") + '>Создать защищённое хранилище</button></div></section>';
       return;
     }
     if (!unlocked) {
