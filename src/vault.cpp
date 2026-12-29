@@ -235,6 +235,7 @@ namespace {
                 &auth, nullptr, 0, output.data(), static_cast<ULONG>(output.size()), &written, 0) < 0)
                 goto cleanup;
             plain.assign(reinterpret_cast<const char*>(output.data()), written);
+            Wipe(output.data(), output.size());
             ok = true;
         }
     cleanup:
@@ -261,7 +262,7 @@ namespace {
         wchar_t value[39]{};
         if (StringFromGUID2(guid, value, 39) != 39) return {};
         std::wstring id(value + 1, value + 37);
-        std::transform(id.begin(), id.end(), id.begin(), towlower);
+        std::transform(id.begin(), id.end(), id.begin(), [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
         return id;
     }
 
