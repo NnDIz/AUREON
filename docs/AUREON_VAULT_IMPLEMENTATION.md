@@ -134,7 +134,7 @@ This feature is implemented on the feature branch but is not release-approved. T
 - Backup key derivation uses HKDF-SHA-256 with a distinct context, `AUREON Vault encrypted backup v1`, so it is not interchangeable with the recovery wrapping key.
 - The database is checkpointed from WAL before the encrypted database image is read. The image is encrypted in memory; no plaintext backup staging file is created.
 - The file is created with `CREATE_NEW`, write-through semantics, and is never silently overwritten.
-- Restore validates the container bounds, format version, exact length, GCM authentication, SQLite integrity, required tables, and recovery wrapper before replacing the live database. The previous database is retained as a rollback file until the restored database reopens successfully. The recovered data key is re-wrapped with the current Windows account's DPAPI.
+- Backup creation and verify-only validation authenticate every encrypted record. Restore validates the container bounds, format version, exact length, GCM authentication, SQLite integrity, required tables, recovery wrapper, and every record tag before replacing the live database. The previous database is retained as a rollback file until the restored database reopens successfully. The recovered data key is re-wrapped with the current Windows account's DPAPI.
 - The Windows bridge uses native file dialogs. The UI exposes separate create, verify-only, and restore actions. Verification decrypts only into process memory, checks SQLite integrity, validates the recovery wrapper, and authenticates each record without replacing the live database. The UI requires explicit confirmation for export/restore and asks for the recovery code; the native layer independently enforces confirmation and validates the code.
 
 ### Current implementation status
@@ -144,7 +144,7 @@ Implemented on the feature branch:
 - Recovery-code rotation.
 - Encrypted backup export and restore.
 - Native save/open dialogs and no-overwrite backup creation.
-- Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, wrong backup code, modified backup ciphertext, truncation, appended bytes, unsupported backup versions, and preservation of the live vault after rejected restore. Filesystem fault-injection remains pending.
+- Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, verify-only validation, wrong backup code, modified backup ciphertext, truncation, appended bytes, unsupported backup versions, corrupted-source backup refusal, and preservation of the live vault after rejected restore. Filesystem fault-injection remains pending.
 
 Not yet release-complete:
 - Backup inventory/history (the application deliberately does not maintain a plaintext catalog of backup paths).
