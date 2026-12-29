@@ -1570,7 +1570,24 @@
       invalid_recovery_code: "Введи recovery-код из 64 шестнадцатеричных символов.",
       unsupported_recovery_format: "Формат recovery-обёртки не поддерживается.",
       recovery_authentication_failed: "Recovery-код неверен или данные восстановления повреждены.",
-      recovery_rewrap_failed: "Не удалось защитить восстановленный ключ текущей учётной записью Windows."
+      recovery_rewrap_failed: "Не удалось защитить восстановленный ключ текущей учётной записью Windows.",
+      recovery_code_invalid: "Recovery-код неверен или не соответствует текущему Vault.",
+      recovery_rotation_failed: "Не удалось подготовить новый recovery-код.",
+      backup_source_invalid: "Не удалось прочитать базу Vault для резервирования.",
+      backup_key_derivation_failed: "Не удалось подготовить ключ резервной копии.",
+      backup_encryption_failed: "Не удалось зашифровать резервную копию.",
+      backup_write_failed: "Не удалось создать файл. Выбери новое имя: существующие backup-файлы не перезаписываются.",
+      backup_file_invalid: "Файл резервной копии отсутствует, пуст или превышает допустимый размер.",
+      backup_format_unsupported: "Версия или формат резервной копии не поддерживается.",
+      backup_length_invalid: "Размеры данных в резервной копии некорректны.",
+      backup_authentication_failed: "Неверный recovery-код или резервная копия повреждена.",
+      backup_stage_failed: "Не удалось подготовить восстановление.",
+      backup_validation_failed: "База внутри backup не прошла проверку целостности или recovery-проверку.",
+      backup_replace_failed: "Не удалось безопасно заменить текущую базу.",
+      backup_reopen_failed_rolled_back: "Новая база не открылась. Предыдущая база восстановлена.",
+      storage_checkpoint_failed: "Не удалось завершить запись базы перед резервированием.",
+      storage_flush_failed: "Не удалось сбросить изменения базы на диск.",
+      dialog_cancelled: "Операция отменена."
     };
     return errors[code] || ("Операция не выполнена: " + (code || "неизвестная ошибка"));
   }
@@ -1618,6 +1635,7 @@
       '<section class="vault-panel"><div class="eyebrow">ВОССТАНОВЛЕНИЕ ДОСТУПА</div>' +
       (vaultState.recoveryCode ? '<h3>Сохрани recovery-код отдельно</h3><p class="vault-warning">Он показывается только сейчас. Если потеряешь его и доступ к старой учётной записи Windows, восстановить данные будет невозможно.</p><div class="vault-recovery-code">' + esc(vaultState.recoveryCode) + '</div><label class="vault-full">Повтори recovery-код для подтверждения сохранения<input id="vault-recovery-confirm" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Введи все 64 символа"></label><div class="vault-form-footer"><button id="vault-recovery-copy">Копировать код</button><button class="vault-primary" id="vault-recovery-saved" disabled>Подтвердить сохранение</button></div>' :
       (s.recovery_configured ? '<h3>Recovery-код настроен</h3><p>Код не хранится в базе и не может быть показан повторно. Храни его офлайн отдельно от компьютера.</p>' : '<h3>Создай аварийный ключ восстановления</h3><p>Случайный 256-битный код позволит восстановить Vault после потери DPAPI-доступа. Запиши его и храни отдельно от компьютера.</p><button class="vault-primary" id="vault-recovery-create" ' + (vaultState.loading ? "disabled" : "") + '>Создать recovery-код</button>')) + '</section>' +
+      '<section class="vault-panel"><div class="eyebrow">BACKUP / RESTORE</div><h3>Зашифрованные резервные копии</h3><p>Копия шифруется отдельным ключом, производным от recovery-кода. Для восстановления нужен тот же код. Существующие backup-файлы не перезаписываются.</p><label class="vault-full">Recovery-код для резервирования и восстановления<input id="vault-backup-code" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="64 символа A–F и 0–9"></label><div class="vault-form-footer"><button id="vault-backup-export" ' + (vaultState.loading ? "disabled" : "") + '>Создать backup</button><button id="vault-backup-restore" class="vault-primary" ' + (vaultState.loading ? "disabled" : "") + '>Восстановить из backup</button></div><p class="vault-warning">Восстановление заменяет текущее содержимое Vault. Сначала создай отдельную резервную копию текущей базы.</p><div class="vault-form-footer"><span>Старые backup-файлы останутся привязаны к прежнему recovery-коду.</span><button id="vault-recovery-rotate" ' + (vaultState.loading ? "disabled" : "") + '>Сменить recovery-код</button></div></section>' +
       '<section class="vault-panel"><div class="vault-entry-list">' + (entries || '<div class="vault-empty">Пока нет записей. Добавь первый логин или защищённую заметку.</div>') + '</div></section>' +
       '<section class="vault-panel"><div class="eyebrow">НОВАЯ ЗАПИСЬ</div><h3>Добавить учётные данные</h3><div class="vault-form-grid">' +
       '<label>Название<input id="vault-title" maxlength="120" placeholder="Например, Почта"></label>' +
@@ -1759,6 +1777,29 @@
       const confirmation = document.getElementById("vault-recovery-confirm")?.value || "";
       if (!vaultState.recoveryCode || confirmation !== vaultState.recoveryCode) { toast("Код не совпадает. Введи его полностью."); return; }
       vaultState.recoveryCode = null; renderVault(); scheduleVaultAutoLock(); toast("Recovery-код подтверждён и скрыт.");
+      return;
+    }
+    if (event.target.closest("#vault-backup-export")) {
+      const field = document.getElementById("vault-backup-code");
+      const code = field?.value.trim() || "";
+      if (!/^[0-9a-fA-F]{64}$/.test(code)) { toast("Введи корректный recovery-код из 64 символов."); return; }
+      if (!window.confirm("Создать зашифрованную резервную копию Vault в выбранном файле?")) return;
+      requestVault("backup-export", { recoveryCode: code, confirmed: true });
+      if (field) field.value = "";
+      return;
+    }
+    if (event.target.closest("#vault-backup-restore")) {
+      const field = document.getElementById("vault-backup-code");
+      const code = field?.value.trim() || "";
+      if (!/^[0-9a-fA-F]{64}$/.test(code)) { toast("Введи корректный recovery-код из 64 символов."); return; }
+      if (!window.confirm("Восстановление заменит текущую базу Vault. Продолжить только если у тебя есть backup текущего состояния?")) return;
+      requestVault("backup-restore", { recoveryCode: code, confirmed: true });
+      if (field) field.value = "";
+      return;
+    }
+    if (event.target.closest("#vault-recovery-rotate")) {
+      if (!window.confirm("Сменить recovery-код? Старые backup-файлы останутся зашифрованы прежним кодом. Новый код будет показан один раз.")) return;
+      requestVault("recovery-rotate", { confirmed: true });
       return;
     }
     if (event.target.closest("#vault-unlock")) { vaultState.helloVerified = false; requestVault("hello"); return; }
@@ -1937,6 +1978,25 @@
             toast(action === "recovery-unlock" ? "Доступ восстановлен. Ключ повторно защищён текущей учётной записью Windows." : "Vault разблокирован после двухэтапного подтверждения.");
             requestVault("list");
           } else { vaultState.helloVerified = false; vaultState.error = vaultErrorText(data.error); refreshVaultStatus(); }
+        } else if (action === "backup-export") {
+          if (data.ok) toast("Зашифрованная резервная копия создана.");
+          else { vaultState.error = vaultErrorText(data.error); toast(vaultState.error); }
+          renderVault();
+        } else if (action === "backup-restore") {
+          if (data.ok) {
+            vaultState.status = { ok: true, initialized: true, unlocked: true, recovery_configured: true, protection: "windows-account" };
+            vaultState.entries = []; vaultState.revealId = null; vaultState.error = null;
+            toast("Резервная копия проверена и восстановлена.");
+            requestVault("list");
+          } else { vaultState.error = vaultErrorText(data.error); toast(vaultState.error); renderVault(); }
+        } else if (action === "recovery-rotate") {
+          if (data.ok && typeof data.recovery_code === "string") {
+            vaultState.recoveryCode = data.recovery_code;
+            vaultState.status.recovery_configured = true;
+            vaultState.error = null;
+            toast("Новый recovery-код создан. Сохрани его отдельно.");
+          } else { vaultState.error = vaultErrorText(data.error); }
+          renderVault();
         } else if (action === "recovery-create") {
           if (data.ok && typeof data.recovery_code === "string") {
             vaultState.recoveryCode = data.recovery_code;
