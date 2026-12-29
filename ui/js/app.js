@@ -158,7 +158,7 @@
   const search = document.getElementById("nav-search");
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
-  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null, pendingEntryAction: null };
+  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null, pendingEntryAction: null, helloVerified: false };
   let toastTimer;
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
@@ -1555,6 +1555,8 @@
       key_protection_failed: "Не удалось защитить ключ средствами Windows.",
       not_initialized: "Сначала создайте хранилище.",
       account_protection_failed: "Windows не смогла разблокировать ключ этой учётной записью.",
+      hello_required: "Сначала пройди проверку Windows Hello.",
+      hello_confirmation_expired: "Время подтверждения истекло. Пройди Windows Hello ещё раз.",
       locked: "Сначала разблокируйте хранилище.",
       invalid_payload: "Данные записи слишком велики или некорректны.",
       encryption_failed: "Не удалось зашифровать запись.",
@@ -1591,7 +1593,7 @@
     }
     if (!unlocked) {
       content.innerHTML = header +
-        '<section class="vault-panel vault-setup"><div class="vault-mark">◈</div><div><div class="eyebrow">ХРАНИЛИЩЕ ЗАБЛОКИРОВАНО</div><h3>Разблокировка через Windows</h3><p>Ключ зашифрован DPAPI и доступен только в текущем профиле Windows. После разблокировки записи будут расшифровываться только по запросу приложения.</p><p class="vault-warning">Windows Hello пока не подключён. Не считай этот этап биометрической защитой.</p><button class="vault-primary" id="vault-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Разблокировать</button></div></section>';
+        '<section class="vault-panel vault-setup"><div class="vault-mark">◈</div><div><div class="eyebrow">ДВУХЭТАПНАЯ РАЗБЛОКИРОВКА</div><h3>' + (vaultState.helloVerified ? "Проверка Windows Hello пройдена" : "Подтверди личность") + '</h3><p>Сначала Windows проверит пользователя через Windows Hello. После успешной проверки появится отдельная кнопка подтверждения. Только второе действие откроет ключ Vault.</p><p class="vault-warning">Windows может использовать настроенный PIN вместо биометрии. Это проверка пользователя устройством, а не гарантия именно отпечатка или лица.</p>' + (vaultState.helloVerified ? '<button class="vault-primary" id="vault-confirm-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Подтвердить и открыть Vault</button>' : '<button class="vault-primary" id="vault-unlock" ' + (vaultState.loading ? "disabled" : "") + '>Проверить через Windows Hello</button>') + '</div></section>';
       return;
     }
     const entries = vaultState.entries.map(entry => {
@@ -1718,7 +1720,8 @@
       if (window.confirm("Создать локальное хранилище? Ключ будет защищён учётной записью Windows.")) requestVault("initialize");
       return;
     }
-    if (event.target.closest("#vault-unlock")) { requestVault("unlock"); return; }
+    if (event.target.closest("#vault-unlock")) { vaultState.helloVerified = false; requestVault("hello"); return; }
+    if (event.target.closest("#vault-confirm-unlock")) { requestVault("confirm-unlock"); return; }
     if (event.target.closest("#vault-lock")) {
       if (window.confirm("Заблокировать Vault и очистить расшифрованные данные из интерфейса?")) requestVault("lock");
       return;
@@ -1852,6 +1855,24 @@
   if (window.chrome && window.chrome.webview) {
     window.chrome.webview.addEventListener("message", event => {
       const message = event.data || {};
+      if (message.type === "vault-hello-result" && message.requestId === vaultState.requestId) {
+        vaultState.requestId = null; vaultState.loading = false;
+        vaultState.helloVerified = message.verified === true;
+        const helloMessages = {
+          hello_device_missing: "На устройстве не найдено подходящее средство Windows Hello.",
+          hello_not_configured: "Windows Hello не настроен для этой учётной записи Windows.",
+          hello_disabled_by_policy: "Проверка Windows Hello отключена системной политикой.",
+          hello_device_busy: "Устройство проверки занято. Повтори попытку позже.",
+          retries_exhausted: "Windows заблокировала повторные попытки проверки. Попробуй позже.",
+          cancelled: "Проверка отменена.", verification_busy: "Проверка уже выполняется.",
+          hello_api_error: "Windows не смогла запустить проверку пользователя.",
+          could_not_start_verification: "Не удалось запустить проверку Windows Hello."
+        };
+        vaultState.error = message.verified ? null : (helloMessages[message.status] || "Проверка Windows Hello не пройдена.");
+        if (message.verified) toast("Windows Hello подтверждён. Теперь нажми отдельную кнопку подтверждения.");
+        else toast(vaultState.error);
+        renderVault(); return;
+      }
       if (message.type === "vault-result" && message.requestId === vaultState.requestId) {
         vaultState.requestId = null;
         vaultState.loading = false;
@@ -1862,16 +1883,18 @@
           vaultState.error = data.ok ? null : vaultErrorText(data.error);
           if (data.ok && data.unlocked) { scheduleVaultAutoLock(); requestVault("list"); }
           else { clearTimeout(vaultIdleTimer); vaultState.entries = []; vaultState.revealId = null; renderVault(); }
-        } else if (action === "initialize" || action === "unlock") {
+        } else if (action === "initialize") {
+          if (data.ok) {
+            vaultState.status = { ok: true, initialized: true, unlocked: false, protection: "windows-account" };
+            vaultState.helloVerified = false; vaultState.error = null;
+            toast("Хранилище создано. Для входа пройди Windows Hello."); renderVault();
+          } else { vaultState.error = vaultErrorText(data.error); refreshVaultStatus(); }
+        } else if (action === "unlock" || action === "confirm-unlock") {
           if (data.ok) {
             vaultState.status = { ok: true, initialized: true, unlocked: true, protection: "windows-account" };
-            vaultState.error = null;
-            toast(action === "initialize" ? "Хранилище создано." : "Vault разблокирован.");
-            requestVault("list");
-          } else {
-            vaultState.error = vaultErrorText(data.error);
-            refreshVaultStatus();
-          }
+            vaultState.helloVerified = false; vaultState.error = null;
+            toast("Vault разблокирован после двухэтапного подтверждения."); requestVault("list");
+          } else { vaultState.helloVerified = false; vaultState.error = vaultErrorText(data.error); refreshVaultStatus(); }
         } else if (action === "list") {
           if (data.ok && Array.isArray(data.entries)) {
             vaultState.entries = data.entries.filter(item => item && typeof item.id === "string").map(item => ({ id: item.id, payload: null }));
@@ -1921,6 +1944,7 @@
         } else if (action === "lock") {
           if (data.ok) {
             vaultState.status = { ok: true, initialized: true, unlocked: false, protection: "windows-account" };
+            vaultState.helloVerified = false;
             clearTimeout(vaultIdleTimer);
             vaultState.entries = [];
             vaultState.revealId = null;
