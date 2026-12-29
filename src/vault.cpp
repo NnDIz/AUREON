@@ -1,0 +1,425 @@
+#define UNICODE
+#define _UNICODE
+
+#include "vault.h"
+
+#include <windows.h>
+#include <bcrypt.h>
+#include <dpapi.h>
+#include <shlobj.h>
+#include <sqlite3.h>
+#include <filesystem>
+#include <array>
+#include <vector>
+#include <mutex>
+#include <sstream>
+#include <algorithm>
+#include <memory>
+
+#pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "crypt32.lib")
+
+namespace aureon::vault {
+namespace {
+    constexpr ULONG kKeyBytes = 32;
+    constexpr ULONG kNonceBytes = 12;
+    constexpr ULONG kTagBytes = 16;
+    constexpr size_t kMaxPayloadBytes = 128 * 1024;
+    sqlite3* g_db = nullptr;
+    std::mutex g_mutex;
+    std::array<BYTE, kKeyBytes> g_key{};
+    bool g_unlocked = false;
+
+    void Wipe(void* data, size_t size) {
+        if (data && size) SecureZeroMemory(data, size);
+    }
+
+    std::string ToUtf8(const std::wstring& value) {
+        if (value.empty()) return {};
+        const int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+            static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+        if (n <= 0) return {};
+        std::string out(static_cast<size_t>(n), '\0');
+        if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+            static_cast<int>(value.size()), out.data(), n, nullptr, nullptr)) return {};
+        return out;
+    }
+
+    std::wstring ToWide(const std::string& value) {
+        if (value.empty()) return {};
+        const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
+            static_cast<int>(value.size()), nullptr, 0);
+        if (n <= 0) return {};
+        std::wstring out(static_cast<size_t>(n), L'\0');
+        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
+            static_cast<int>(value.size()), out.data(), n)) return {};
+        return out;
+    }
+
+    std::wstring Escape(const std::wstring& value) {
+        std::wstring out;
+        for (wchar_t ch : value) {
+            switch (ch) {
+            case L'"': out += L"\\\""; break;
+            case L'\\': out += L"\\\\"; break;
+            case L'\b': out += L"\\b"; break;
+            case L'\f': out += L"\\f"; break;
+            case L'\n': out += L"\\n"; break;
+            case L'\r': out += L"\\r"; break;
+            case L'\t': out += L"\\t"; break;
+            default:
+                if (ch < 0x20) {
+                    wchar_t buffer[7]{};
+                    swprintf_s(buffer, L"\\u%04x", static_cast<unsigned int>(ch));
+                    out += buffer;
+                } else out += ch;
+            }
+        }
+        return out;
+    }
+
+    std::filesystem::path VaultPath() {
+        PWSTR local = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &local)) || !local)
+            return {};
+        std::filesystem::path dir = std::filesystem::path(local) / L"AUREON" / L"Vault";
+        CoTaskMemFree(local);
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        if (ec) return {};
+        return dir / L"vault.db";
+    }
+
+    bool OpenDb() {
+        if (g_db) return true;
+        const auto path = VaultPath();
+        if (path.empty()) return false;
+        if (sqlite3_open16(path.c_str(), &g_db) != SQLITE_OK) {
+            if (g_db) sqlite3_close(g_db);
+            g_db = nullptr;
+            return false;
+        }
+        sqlite3_busy_timeout(g_db, 3000);
+        char* error = nullptr;
+        const char* schema =
+            "PRAGMA journal_mode=WAL;"
+            "PRAGMA foreign_keys=ON;"
+            "PRAGMA secure_delete=ON;"
+            "CREATE TABLE IF NOT EXISTS vault_meta("
+            "meta_key TEXT PRIMARY KEY, meta_value BLOB NOT NULL);"
+            "CREATE TABLE IF NOT EXISTS vault_entries("
+            "id TEXT PRIMARY KEY, nonce BLOB NOT NULL, tag BLOB NOT NULL,"
+            "ciphertext BLOB NOT NULL, created_at TEXT NOT NULL,"
+            "updated_at TEXT NOT NULL);"
+            "CREATE INDEX IF NOT EXISTS idx_vault_entries_updated ON vault_entries(updated_at DESC);";
+        const int rc = sqlite3_exec(g_db, schema, nullptr, nullptr, &error);
+        if (error) sqlite3_free(error);
+        if (rc != SQLITE_OK) {
+            sqlite3_close(g_db);
+            g_db = nullptr;
+            return false;
+        }
+        return true;
+    }
+
+    bool ReadWrappedKey(std::vector<BYTE>& wrapped) {
+        sqlite3_stmt* st = nullptr;
+        if (sqlite3_prepare_v2(g_db, "SELECT meta_value FROM vault_meta WHERE meta_key='wrapped_dek'", -1, &st, nullptr) != SQLITE_OK)
+            return false;
+        const bool found = sqlite3_step(st) == SQLITE_ROW;
+        if (found) {
+            const auto* p = static_cast<const BYTE*>(sqlite3_column_blob(st, 0));
+            const int n = sqlite3_column_bytes(st, 0);
+            if (p && n > 0 && n <= 4096) wrapped.assign(p, p + n);
+        }
+        sqlite3_finalize(st);
+        return found && !wrapped.empty();
+    }
+
+    bool ProtectKey(const BYTE* key, std::vector<BYTE>& wrapped) {
+        DATA_BLOB input{ kKeyBytes, const_cast<BYTE*>(key) }, output{};
+        if (!CryptProtectData(&input, L"AUREON Vault data key", nullptr, nullptr, nullptr,
+            CRYPTPROTECT_UI_FORBIDDEN, &output)) return false;
+        wrapped.assign(output.pbData, output.pbData + output.cbData);
+        LocalFree(output.pbData);
+        return true;
+    }
+
+    bool UnprotectKey(const std::vector<BYTE>& wrapped, BYTE* key) {
+        DATA_BLOB input{ static_cast<DWORD>(wrapped.size()), const_cast<BYTE*>(wrapped.data()) }, output{};
+        if (!CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr,
+            CRYPTPROTECT_UI_FORBIDDEN, &output)) return false;
+        const bool valid = output.cbData == kKeyBytes;
+        if (valid) memcpy(key, output.pbData, kKeyBytes);
+        Wipe(output.pbData, output.cbData);
+        LocalFree(output.pbData);
+        return valid;
+    }
+
+    bool StoreWrappedKey(const std::vector<BYTE>& wrapped) {
+        sqlite3_stmt* st = nullptr;
+        const char* sql = "INSERT INTO vault_meta(meta_key,meta_value) VALUES('wrapped_dek',?)";
+        if (sqlite3_prepare_v2(g_db, sql, -1, &st, nullptr) != SQLITE_OK) return false;
+        sqlite3_bind_blob(st, 1, wrapped.data(), static_cast<int>(wrapped.size()), SQLITE_TRANSIENT);
+        const bool ok = sqlite3_step(st) == SQLITE_DONE;
+        sqlite3_finalize(st);
+        return ok;
+    }
+
+    bool Encrypt(const std::string& plain, std::vector<BYTE>& nonce,
+                 std::vector<BYTE>& tag, std::vector<BYTE>& cipher) {
+        if (!g_unlocked || plain.size() > kMaxPayloadBytes) return false;
+        BCRYPT_ALG_HANDLE alg = nullptr;
+        BCRYPT_KEY_HANDLE key = nullptr;
+        DWORD objectSize = 0, got = 0;
+        std::vector<BYTE> keyObject;
+        bool ok = false;
+        if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_AES_ALGORITHM, nullptr, 0) < 0) return false;
+        if (BCryptSetProperty(alg, BCRYPT_CHAINING_MODE,
+            reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)),
+            sizeof(BCRYPT_CHAIN_MODE_GCM), 0) < 0) goto cleanup;
+        if (BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectSize),
+            sizeof(objectSize), &got, 0) < 0) goto cleanup;
+        keyObject.resize(objectSize);
+        if (BCryptGenerateSymmetricKey(alg, &key, keyObject.data(), objectSize,
+            g_key.data(), kKeyBytes, 0) < 0) goto cleanup;
+        nonce.resize(kNonceBytes); tag.resize(kTagBytes); cipher.resize(plain.size() + 16);
+        if (BCryptGenRandom(nullptr, nonce.data(), kNonceBytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) goto cleanup;
+        BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO auth;
+        BCRYPT_INIT_AUTH_MODE_INFO(auth);
+        auth.pbNonce = nonce.data(); auth.cbNonce = kNonceBytes;
+        auth.pbTag = tag.data(); auth.cbTag = kTagBytes;
+        ULONG written = 0;
+        if (BCryptEncrypt(key, reinterpret_cast<PUCHAR>(const_cast<char*>(plain.data())),
+            static_cast<ULONG>(plain.size()), &auth, nullptr, 0, cipher.data(),
+            static_cast<ULONG>(cipher.size()), &written, 0) < 0) goto cleanup;
+        cipher.resize(written);
+        ok = true;
+    cleanup:
+        if (key) BCryptDestroyKey(key);
+        if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+        Wipe(keyObject.data(), keyObject.size());
+        return ok;
+    }
+
+    bool Decrypt(const BYTE* nonce, const BYTE* tag, const BYTE* cipher, size_t cipherSize,
+                 std::string& plain) {
+        if (!g_unlocked || cipherSize > kMaxPayloadBytes + 16) return false;
+        BCRYPT_ALG_HANDLE alg = nullptr;
+        BCRYPT_KEY_HANDLE key = nullptr;
+        DWORD objectSize = 0, got = 0;
+        std::vector<BYTE> keyObject, output(cipherSize + 1);
+        bool ok = false;
+        if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_AES_ALGORITHM, nullptr, 0) < 0) return false;
+        if (BCryptSetProperty(alg, BCRYPT_CHAINING_MODE,
+            reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)),
+            sizeof(BCRYPT_CHAIN_MODE_GCM), 0) < 0) goto cleanup;
+        if (BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectSize),
+            sizeof(objectSize), &got, 0) < 0) goto cleanup;
+        keyObject.resize(objectSize);
+        if (BCryptGenerateSymmetricKey(alg, &key, keyObject.data(), objectSize,
+            g_key.data(), kKeyBytes, 0) < 0) goto cleanup;
+        {
+            BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO auth;
+            BCRYPT_INIT_AUTH_MODE_INFO(auth);
+            auth.pbNonce = const_cast<PUCHAR>(nonce); auth.cbNonce = kNonceBytes;
+            auth.pbTag = const_cast<PUCHAR>(tag); auth.cbTag = kTagBytes;
+            ULONG written = 0;
+            if (BCryptDecrypt(key, const_cast<PUCHAR>(cipher), static_cast<ULONG>(cipherSize),
+                &auth, nullptr, 0, output.data(), static_cast<ULONG>(output.size()), &written, 0) < 0)
+                goto cleanup;
+            plain.assign(reinterpret_cast<const char*>(output.data()), written);
+            ok = true;
+        }
+    cleanup:
+        if (!ok) Wipe(output.data(), output.size());
+        if (key) BCryptDestroyKey(key);
+        if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+        Wipe(keyObject.data(), keyObject.size());
+        return ok;
+    }
+
+    bool ValidId(const std::wstring& id) {
+        if (id.size() != 36) return false;
+        for (size_t i = 0; i < id.size(); ++i) {
+            const wchar_t c = id[i];
+            if (i == 8 || i == 13 || i == 18 || i == 23) { if (c != L'-') return false; }
+            else if (!((c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f'))) return false;
+        }
+        return true;
+    }
+
+    std::wstring NewId() {
+        GUID guid{};
+        if (CoCreateGuid(&guid) != S_OK) return {};
+        wchar_t value[37]{};
+        if (StringFromGUID2(guid, value, 37) != 37) return {};
+        std::wstring id(value + 1, value + 37);
+        id.pop_back();
+        std::transform(id.begin(), id.end(), id.begin(), towlower);
+        return id;
+    }
+
+    std::wstring Error(const wchar_t* code) {
+        return L"{\"ok\":false,\"error\":\"" + std::wstring(code) + L"\"}";
+    }
+
+    std::wstring ReadEntry(const std::wstring& id) {
+        if (!g_unlocked || !ValidId(id)) return Error(L"locked_or_invalid_id");
+        sqlite3_stmt* st = nullptr;
+        if (sqlite3_prepare_v2(g_db, "SELECT nonce,tag,ciphertext FROM vault_entries WHERE id=?", -1, &st, nullptr) != SQLITE_OK)
+            return Error(L"storage_error");
+        const std::string id8 = ToUtf8(id);
+        sqlite3_bind_text(st, 1, id8.c_str(), -1, SQLITE_TRANSIENT);
+        std::wstring result = Error(L"not_found");
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            const auto* nonce = static_cast<const BYTE*>(sqlite3_column_blob(st, 0));
+            const auto* tag = static_cast<const BYTE*>(sqlite3_column_blob(st, 1));
+            const auto* cipher = static_cast<const BYTE*>(sqlite3_column_blob(st, 2));
+            const int nonceSize = sqlite3_column_bytes(st, 0), tagSize = sqlite3_column_bytes(st, 1), cipherSize = sqlite3_column_bytes(st, 2);
+            if (nonce && tag && cipher && nonceSize == kNonceBytes && tagSize == kTagBytes && cipherSize >= 0) {
+                std::string plain;
+                if (Decrypt(nonce, tag, cipher, static_cast<size_t>(cipherSize), plain)) {
+                    result = L"{\"ok\":true,\"id\":\"" + id + L"\",\"payload\":\"" + Escape(ToWide(plain)) + L"\"}";
+                    Wipe(plain.data(), plain.size());
+                } else result = Error(L"authentication_failed");
+            } else result = Error(L"corrupt_record");
+        }
+        sqlite3_finalize(st);
+        return result;
+    }
+}
+
+std::wstring StatusJson() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!OpenDb()) return L"{\"ok\":false,\"error\":\"storage_unavailable\"}";
+    std::vector<BYTE> wrapped;
+    const bool exists = ReadWrappedKey(wrapped);
+    return L"{\"ok\":true,\"initialized\":" + std::wstring(exists ? L"true" : L"false") +
+        L",\"unlocked\":" + std::wstring(g_unlocked ? L"true" : L"false") +
+        L",\"protection\":\"windows-account\"}";
+}
+
+std::wstring Initialize() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!OpenDb()) return Error(L"storage_unavailable");
+    std::vector<BYTE> existing;
+    if (ReadWrappedKey(existing)) return Error(L"already_initialized");
+    if (BCryptGenRandom(nullptr, g_key.data(), kKeyBytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0)
+        return Error(L"random_generation_failed");
+    std::vector<BYTE> wrapped;
+    if (!ProtectKey(g_key.data(), wrapped) || !StoreWrappedKey(wrapped)) {
+        Wipe(g_key.data(), g_key.size());
+        Wipe(wrapped.data(), wrapped.size());
+        return Error(L"key_protection_failed");
+    }
+    Wipe(wrapped.data(), wrapped.size());
+    g_unlocked = true;
+    return L"{\"ok\":true,\"initialized\":true,\"unlocked\":true}";
+}
+
+std::wstring Unlock() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!OpenDb()) return Error(L"storage_unavailable");
+    std::vector<BYTE> wrapped;
+    if (!ReadWrappedKey(wrapped)) return Error(L"not_initialized");
+    std::array<BYTE, kKeyBytes> candidate{};
+    const bool ok = UnprotectKey(wrapped, candidate.data());
+    Wipe(wrapped.data(), wrapped.size());
+    if (!ok) { Wipe(candidate.data(), candidate.size()); return Error(L"account_protection_failed"); }
+    g_key = candidate;
+    Wipe(candidate.data(), candidate.size());
+    g_unlocked = true;
+    return L"{\"ok\":true,\"unlocked\":true}";
+}
+
+void Lock() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    Wipe(g_key.data(), g_key.size());
+    g_unlocked = false;
+}
+
+std::wstring ListJson() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!OpenDb()) return Error(L"storage_unavailable");
+    if (!g_unlocked) return Error(L"locked");
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(g_db, "SELECT id FROM vault_entries ORDER BY updated_at DESC LIMIT 500", -1, &st, nullptr) != SQLITE_OK)
+        return Error(L"storage_error");
+    std::wstring out = L"{\"ok\":true,\"entries\":[";
+    bool first = true;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        const auto* raw = reinterpret_cast<const char*>(sqlite3_column_text(st, 0));
+        if (!raw) continue;
+        const std::wstring id = ToWide(raw);
+        if (!first) out += L",";
+        first = false;
+        out += ReadEntry(id);
+    }
+    sqlite3_finalize(st);
+    out += L"]}";
+    return out;
+}
+
+std::wstring GetJson(const std::wstring& id) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!OpenDb()) return Error(L"storage_unavailable");
+    return ReadEntry(id);
+}
+
+std::wstring Save(const std::wstring& idValue, const std::wstring& payloadJson) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!OpenDb()) return Error(L"storage_unavailable");
+    if (!g_unlocked) return Error(L"locked");
+    if (payloadJson.empty() || payloadJson.size() > kMaxPayloadBytes) return Error(L"invalid_payload");
+    const std::wstring id = idValue.empty() ? NewId() : idValue;
+    if (!ValidId(id)) return Error(L"invalid_id");
+    const std::string plain = ToUtf8(payloadJson);
+    if (plain.empty() || plain.size() > kMaxPayloadBytes) return Error(L"invalid_payload");
+    std::vector<BYTE> nonce, tag, cipher;
+    if (!Encrypt(plain, nonce, tag, cipher)) return Error(L"encryption_failed");
+    Wipe(const_cast<char*>(plain.data()), plain.size());
+    sqlite3_stmt* st = nullptr;
+    const char* sql =
+        "INSERT INTO vault_entries(id,nonce,tag,ciphertext,created_at,updated_at) "
+        "VALUES(?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now')) "
+        "ON CONFLICT(id) DO UPDATE SET nonce=excluded.nonce,tag=excluded.tag,"
+        "ciphertext=excluded.ciphertext,updated_at=excluded.updated_at";
+    if (sqlite3_prepare_v2(g_db, sql, -1, &st, nullptr) != SQLITE_OK) return Error(L"storage_error");
+    const std::string id8 = ToUtf8(id);
+    sqlite3_bind_text(st, 1, id8.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_blob(st, 2, nonce.data(), static_cast<int>(nonce.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_blob(st, 3, tag.data(), static_cast<int>(tag.size()), SQLITE_TRANSIENT);
+    sqlite3_bind_blob(st, 4, cipher.data(), static_cast<int>(cipher.size()), SQLITE_TRANSIENT);
+    const bool ok = sqlite3_step(st) == SQLITE_DONE;
+    sqlite3_finalize(st);
+    Wipe(cipher.data(), cipher.size());
+    if (!ok) return Error(L"storage_error");
+    return L"{\"ok\":true,\"id\":\"" + id + L"\"}";
+}
+
+std::wstring Remove(const std::wstring& id) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!OpenDb()) return Error(L"storage_unavailable");
+    if (!g_unlocked) return Error(L"locked");
+    if (!ValidId(id)) return Error(L"invalid_id");
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(g_db, "DELETE FROM vault_entries WHERE id=?", -1, &st, nullptr) != SQLITE_OK)
+        return Error(L"storage_error");
+    const std::string id8 = ToUtf8(id);
+    sqlite3_bind_text(st, 1, id8.c_str(), -1, SQLITE_TRANSIENT);
+    const bool ok = sqlite3_step(st) == SQLITE_DONE && sqlite3_changes(g_db) == 1;
+    sqlite3_finalize(st);
+    return ok ? L"{\"ok\":true}" : Error(L"not_found");
+}
+
+void Shutdown() {
+    Lock();
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_db) {
+        sqlite3_wal_checkpoint_v2(g_db, nullptr, SQLITE_CHECKPOINT_TRUNCATE, nullptr, nullptr);
+        sqlite3_close(g_db);
+        g_db = nullptr;
+    }
+}
+}
