@@ -95,7 +95,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processError: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -393,6 +393,28 @@
     return (bytes / (1024 ** 2)).toFixed(1).replace(".", ",") + " МБ";
   }
 
+  function requestProcessTermination(pid, creationTime) {
+    if (!window.chrome?.webview || bridgeState.processActionRequestId) return;
+    const confirmed = window.confirm("AUREON сначала попросит приложение закрыться обычным способом. Если оно не завершится, процесс будет принудительно остановлен. Несохранённые данные могут быть потеряны. Продолжить?");
+    if (!confirmed) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "kill-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+    bridgeState.processActionRequestId = requestId;
+    renderProcessRows();
+    try {
+      window.chrome.webview.postMessage({
+        type: "terminate-process",
+        requestId,
+        pid: String(pid),
+        creationTime: String(creationTime),
+        forceConfirmed: true
+      });
+    } catch (error) {
+      bridgeState.processActionRequestId = null;
+      toast("Не удалось отправить команду завершения процесса.");
+      renderProcessRows();
+    }
+  }
+
   function requestProcesses() {
     if (!window.chrome || !window.chrome.webview || activeWorkspace !== "Производительность" || bridgeState.processRequestInFlight) return;
     const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "proc-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
@@ -415,17 +437,27 @@
     const rows = bridgeState.processes.filter(p => p.name.toLocaleLowerCase("ru").includes(filter) || String(p.pid).includes(filter));
     rows.sort((a,b) => sort === "name" ? a.name.localeCompare(b.name,"ru") : sort === "memory" ? (Number(b.memoryBytes)||0)-(Number(a.memoryBytes)||0) : (Number(b.cpuPercent)||-1)-(Number(a.cpuPercent)||-1));
     host.innerHTML = bridgeState.processError
-      ? '<tr><td colspan="5" class="process-empty process-error">'+esc(bridgeState.processError)+'</td></tr>'
-      : rows.length ? rows.map(p => '<tr><td><strong>'+esc(p.name)+'</strong>'+(p.protected?'<span class="process-protected">СИСТЕМНЫЙ</span>':'')+'</td><td>'+esc(p.pid)+'</td><td>'+(p.cpuPercent===null?'—':Number(p.cpuPercent).toFixed(1).replace(".",",")+'%')+'</td><td>'+formatProcessMemory(p.memoryBytes)+'</td><td><span class="process-access '+(p.accessible?'available':'limited')+'">'+(p.accessible?'Доступен':'Ограничен Windows')+'</span></td></tr>').join("")
-      : '<tr><td colspan="5" class="process-empty">Нет процессов по этому запросу.</td></tr>';
+      ? '<tr><td colspan="6" class="process-empty process-error">'+esc(bridgeState.processError)+'</td></tr>'
+      : rows.length ? rows.map(p => {
+          const canTerminate = !p.protected && p.creationTime !== null && p.creationTime !== undefined;
+          const action = canTerminate
+            ? '<button type="button" class="process-terminate" data-pid="'+esc(p.pid)+'" data-created="'+esc(p.creationTime)+'" '+(bridgeState.processActionRequestId?'disabled':'')+'>Завершить</button>'
+            : '<span class="process-action-muted">Недоступно</span>';
+          return '<tr><td><strong>'+esc(p.name)+'</strong>'+(p.protected?'<span class="process-protected">ЗАЩИЩЁН</span>':'')+'</td><td>'+esc(p.pid)+'</td><td>'+(p.cpuPercent===null?'—':Number(p.cpuPercent).toFixed(1).replace(".",",")+'%')+'</td><td>'+formatProcessMemory(p.memoryBytes)+'</td><td><span class="process-access '+(p.accessible?'available':'limited')+'">'+(p.accessible?'Доступен':'Ограничен Windows')+'</span></td><td>'+action+'</td></tr>';
+        }).join("")
+      : '<tr><td colspan="6" class="process-empty">Нет процессов по этому запросу.</td></tr>';
     const count=document.getElementById("process-count"); if(count) count.textContent=bridgeState.processError ? "Нет данных" : rows.length+" из "+bridgeState.processes.length+" процессов";
     const updated=document.getElementById("process-updated"); if(updated) updated.textContent=bridgeState.processUpdatedAt?"Обновлено: "+bridgeState.processUpdatedAt.toLocaleTimeString("ru-RU"):"Ожидаем первый замер";
   }
   function renderPerformance() {
-    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⌁</div><div class="workspace-copy"><div class="eyebrow">AUREON / LIVE MONITOR</div><h2>Процессы и нагрузка</h2><p>Список запущенных процессов Windows с оценкой CPU и фактическим объёмом занятой физической памяти.</p></div><span class="workspace-status">РЕАЛЬНЫЕ ДАННЫЕ</span></section><section class="section-block process-panel"><div class="section-heading"><div><div class="eyebrow">МОНИТОР ПРОЦЕССОВ</div><h2>Запущенные процессы</h2></div><span class="section-hint" id="process-count">Загрузка…</span></div><div class="process-toolbar"><input id="process-search" type="search" placeholder="Поиск по имени или PID" aria-label="Поиск процессов"><select id="process-sort" aria-label="Сортировка"><option value="cpu">Сначала высокая нагрузка CPU</option><option value="memory">Сначала больше памяти</option><option value="name">По имени</option></select><button id="process-refresh" type="button">Обновить</button></div><div class="process-table-wrap"><table class="process-table"><thead><tr><th>Процесс</th><th>PID</th><th>CPU</th><th>Память</th><th>Доступ</th></tr></thead><tbody id="process-table-body"><tr><td colspan="5" class="process-empty">Получаем список процессов Windows…</td></tr></tbody></table></div><div class="process-footnote"><span id="process-updated">Ожидаем первый замер</span><span>Автообновление каждые 3 секунды · CPU нормализован по всем логическим процессорам</span></div></section><section class="module-note"><div class="note-symbol">i</div><div><strong>Почему некоторые значения недоступны?</strong><p>Windows ограничивает доступ к защищённым и системным процессам. Для них память или CPU могут отображаться как «—». Нагрузка CPU рассчитывается по двум последовательным замерам; после первого запроса значение может быть пустым.</p></div></section>';
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⌁</div><div class="workspace-copy"><div class="eyebrow">AUREON / LIVE MONITOR</div><h2>Процессы и нагрузка</h2><p>Список запущенных процессов Windows с оценкой CPU и фактическим объёмом занятой физической памяти.</p></div><span class="workspace-status">РЕАЛЬНЫЕ ДАННЫЕ</span></section><section class="section-block process-panel"><div class="section-heading"><div><div class="eyebrow">МОНИТОР ПРОЦЕССОВ</div><h2>Запущенные процессы</h2></div><span class="section-hint" id="process-count">Загрузка…</span></div><div class="process-toolbar"><input id="process-search" type="search" placeholder="Поиск по имени или PID" aria-label="Поиск процессов"><select id="process-sort" aria-label="Сортировка"><option value="cpu">Сначала высокая нагрузка CPU</option><option value="memory">Сначала больше памяти</option><option value="name">По имени</option></select><button id="process-refresh" type="button">Обновить</button></div><div class="process-table-wrap"><table class="process-table"><thead><tr><th>Процесс</th><th>PID</th><th>CPU</th><th>Память</th><th>Доступ</th><th>Действие</th></tr></thead><tbody id="process-table-body"><tr><td colspan="5" class="process-empty">Получаем список процессов Windows…</td></tr></tbody></table></div><div class="process-footnote"><span id="process-updated">Ожидаем первый замер</span><span>Автообновление каждые 3 секунды · CPU нормализован по всем логическим процессорам</span></div></section><section class="module-note"><div class="note-symbol">i</div><div><strong>Почему некоторые значения недоступны?</strong><p>Windows ограничивает доступ к защищённым и системным процессам. Для них память или CPU могут отображаться как «—». Нагрузка CPU рассчитывается по двум последовательным замерам; после первого запроса значение может быть пустым.</p></div></section>';
     document.getElementById("process-search").addEventListener("input",renderProcessRows);
     document.getElementById("process-sort").addEventListener("change",renderProcessRows);
     document.getElementById("process-refresh").addEventListener("click",requestProcesses);
+    document.getElementById("process-table-body").addEventListener("click", event => {
+      const button = event.target.closest(".process-terminate");
+      if (button && !button.disabled) requestProcessTermination(button.dataset.pid, button.dataset.created);
+    });
     renderProcessRows(); if(bridgeState.connected) startProcessPolling();
   }
   function renderWorkspace(name) {
@@ -523,6 +555,25 @@
             : (message.error || "Не удалось получить список процессов Windows.");
         }
         renderProcessRows();
+      } else if (message.type === "process-action-result" && message.requestId === bridgeState.processActionRequestId) {
+        bridgeState.processActionRequestId = null;
+        const status = message.data?.status;
+        const outcomes = {
+          graceful_closed: "Приложение корректно закрылось.",
+          force_terminated: "Процесс принудительно завершён.",
+          protected_process: "Этот системный или критический процесс защищён.",
+          access_denied_or_exited: "Windows запретила доступ или процесс уже завершился.",
+          process_identity_unavailable: "Не удалось безопасно проверить идентификатор процесса.",
+          process_identity_changed: "PID уже принадлежит другому процессу. Действие отменено.",
+          already_exited: "Процесс уже завершился.",
+          graceful_timeout: "Приложение не закрылось. Повторите действие, если готовы к принудительному завершению.",
+          terminate_failed: "Windows не смогла завершить процесс.",
+          termination_unconfirmed: "Windows не подтвердила завершение процесса.",
+          operation_failed: "Не удалось выполнить операцию."
+        };
+        toast(message.ok ? (outcomes[status] || "Операция завершена с неизвестным результатом.") : "Не удалось выполнить действие: " + (message.error || "ошибка"));
+        renderProcessRows();
+        requestProcesses();
       } else if (message.type === "system-info-result" && message.requestId === bridgeState.requestId) {
         if (message.ok && message.data) applySystemInfo(message.data);
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
