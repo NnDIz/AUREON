@@ -268,3 +268,5 @@ bool SetAppSetting(const std::string& key, const std::string& value)
     sqlite3_finalize(statement);
     return success;
 }
+
+} // namespace aureon
