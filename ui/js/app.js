@@ -298,6 +298,7 @@
     const status = document.getElementById("settings-save-status");
     if (status) status.textContent = "Сохранение…";
     content.querySelectorAll("[data-setting-key]").forEach(field => { field.disabled = true; });
+    if (key === "hotkeys.custom") content.querySelectorAll("#hotkey-add,#hotkey-capture,#hotkey-action,[data-hotkey-remove]").forEach(field => { field.disabled = true; });
     window.chrome.webview.postMessage({ type: "set-setting", requestId, key, value });
   }
 
