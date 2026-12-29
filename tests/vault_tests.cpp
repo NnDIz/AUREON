@@ -158,6 +158,14 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     Check(aureon::vault::Remove(id).find(L"\"ok\":true")!=std::wstring::npos, "mutate vault after backup");
     Check(aureon::vault::RestoreBackup(backup.wstring(),oldCode).find(L"\"restored\":true")!=std::wstring::npos, "restore authenticated backup");
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "restored backup decrypts original entry");
+    aureon::vault::Shutdown();
+    std::string id8; for(wchar_t ch:id) id8.push_back(static_cast<char>(ch));
+    const std::string corruptSql = "UPDATE vault_entries SET ciphertext=zeroblob(length(ciphertext)) WHERE id='" + id8 + "'";
+    Check(Sql(DbPath(root),corruptSql.c_str()), "corrupt live record for backup refusal test");
+    Check(aureon::vault::Recover(oldCode).find(L"\"recovered\":true")!=std::wstring::npos, "recover key after simulated record corruption");
+    Check(aureon::vault::CreateBackup((root/L"corrupt-source.auvault").wstring(),oldCode).find(L"backup_source_corrupt")!=std::wstring::npos, "backup refuses source with unauthentic record");
+    Check(aureon::vault::RestoreBackup(backup.wstring(),oldCode).find(L"\"restored\":true")!=std::wstring::npos, "restore known-good backup after source corruption");
+    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "known-good backup repairs corrupted source");
     const auto rotated = aureon::vault::RotateRecoveryCode();
     const auto newCode = RecoveryCode(rotated);
     Check(rotated.find(L"\"ok\":true")!=std::wstring::npos && newCode.size()==64, "rotate recovery code");
