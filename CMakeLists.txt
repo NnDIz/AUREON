@@ -96,3 +96,15 @@ add_custom_command(TARGET aureon POST_BUILD
         "$<TARGET_FILE_DIR:aureon>/ui"
     COMMENT "Copying AUREON web interface"
 )
+
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(aureon_vault_tests
+        tests/vault_tests.cpp
+        src/vault.cpp
+    )
+    target_include_directories(aureon_vault_tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${SQLITE3_AMALGAMATION_DIR}")
+    target_link_libraries(aureon_vault_tests PRIVATE sqlite3 bcrypt crypt32 ole32 shell32 uuid)
+    add_test(NAME aureon_vault_tests COMMAND aureon_vault_tests)
+endif()
