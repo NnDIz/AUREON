@@ -756,6 +756,8 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
     if(!replaced){DeleteFileW(temp.c_str());Wipe(candidate.data(),32);return Error(L"backup_replace_failed");}
     if(!OpenDb()){
         DeleteFileW(livePath.c_str());
+        DeleteFileW((livePath.wstring()+L"-wal").c_str());
+        DeleteFileW((livePath.wstring()+L"-shm").c_str());
         if(std::filesystem::exists(rollback))MoveFileExW(rollback.c_str(),livePath.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
         Wipe(candidate.data(),32);return Error(L"backup_reopen_failed_rolled_back");
     }
