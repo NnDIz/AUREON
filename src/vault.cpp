@@ -29,6 +29,9 @@ namespace {
     constexpr size_t kMaxPayloadBytes = 128 * 1024;
     sqlite3* g_db = nullptr;
     std::mutex g_mutex;
+#ifdef AUREON_VAULT_TESTING
+    std::filesystem::path g_testRoot;
+#endif
     std::array<BYTE, kKeyBytes> g_key{};
     bool g_unlocked = false;
 
@@ -81,6 +84,14 @@ namespace {
     }
 
     std::filesystem::path VaultPath() {
+#ifdef AUREON_VAULT_TESTING
+        if (!g_testRoot.empty()) {
+            std::error_code testEc;
+            std::filesystem::create_directories(g_testRoot, testEc);
+            if (testEc) return {};
+            return g_testRoot / L"vault.db";
+        }
+#endif
         PWSTR local = nullptr;
         if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &local)) || !local)
             return {};
@@ -308,6 +319,13 @@ namespace {
         return result;
     }
 }
+
+#ifdef AUREON_VAULT_TESTING
+void SetTestRoot(const std::wstring& path) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_db) g_testRoot = std::filesystem::path(path);
+}
+#endif
 
 std::wstring StatusJson() {
     std::lock_guard<std::mutex> lock(g_mutex);
