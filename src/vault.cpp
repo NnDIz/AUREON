@@ -655,6 +655,33 @@ std::wstring CreateBackup(const std::wstring& destination,const std::wstring& re
     return written?L"{\"ok\":true,\"format\":1}":Error(L"backup_write_failed");
 }
 
+std::wstring ValidateBackup(const std::wstring& source,const std::wstring& recoveryCode) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if(source.empty())return Error(L"backup_file_invalid");
+    std::vector<BYTE> container;
+    if(!ReadBoundedFile(std::filesystem::path(source),container,kMaxBackupBytes+57))return Error(L"backup_file_invalid");
+    if(container.size()<57||memcmp(container.data(),"AUVB",4)!=0||container[4]!=1){
+        Wipe(container.data(),container.size());return Error(L"backup_format_unsupported");
+    }
+    uint64_t length=0;for(int i=0;i<8;i++)length|=static_cast<uint64_t>(container[33+i])<<(i*8);
+    if(length==0||length>kMaxBackupBytes||container.size()!=57+length){
+        Wipe(container.data(),container.size());return Error(L"backup_length_invalid");
+    }
+    std::array<BYTE,32> recovery{},backupKey{};
+    if(!ParseRecoveryCode(recoveryCode,recovery)||!DeriveBackupKey(recovery.data(),container.data()+5,backupKey.data())){
+        Wipe(container.data(),container.size());Wipe(recovery.data(),32);Wipe(backupKey.data(),32);
+        return Error(L"recovery_code_invalid");
+    }
+    std::vector<BYTE> plain(static_cast<size_t>(length));ULONG written=static_cast<ULONG>(plain.size());
+    const bool decrypted=AesGcmDecrypt(backupKey.data(),container.data()+21,container.data()+41,container.data()+57,
+        static_cast<ULONG>(length),container.data(),41,plain.data(),written)&&written==length;
+    Wipe(container.data(),container.size());Wipe(backupKey.data(),32);
+    if(!decrypted){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_authentication_failed");}
+    const bool valid=ValidateBackupDatabaseBytes(plain,recovery);
+    Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);
+    return valid?L"{\\"ok\\":true,\\"verified\\":true,\\"format\\":1}":Error(L"backup_validation_failed");
+}
+
 std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recoveryCode) {
     std::lock_guard<std::mutex> lock(g_mutex);
     const auto livePath=VaultPath();if(livePath.empty()||source.empty())return Error(L"storage_unavailable");
@@ -671,6 +698,9 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
         static_cast<ULONG>(length),container.data(),41,plain.data(),written)&&written==length;
     Wipe(container.data(),container.size());Wipe(backupKey.data(),32);
     if(!decrypted){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_authentication_failed");}
+    if(!ValidateBackupDatabaseBytes(plain,recovery)){
+        Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_validation_failed");
+    }
     if(g_db){
         if(sqlite3_db_cacheflush(g_db)!=SQLITE_OK){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"storage_flush_failed");}
         if(sqlite3_wal_checkpoint_v2(g_db,nullptr,SQLITE_CHECKPOINT_TRUNCATE,nullptr,nullptr)!=SQLITE_OK){
