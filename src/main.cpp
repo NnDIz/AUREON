@@ -335,12 +335,14 @@ namespace {
                 g_fileActionWorker = std::thread([targetWindow, requestId, requestedPath]() {
                     auto result = std::make_unique<FileActionResult>();
                     result->requestId = requestId;
+                    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
                     try {
                         result->data = Utf8ToWide(aureon::DeleteFileToRecycleBinJson(requestedPath));
                         if (result->data.empty()) result->data = L"{\"status\":\"operation_failed\",\"win32Error\":0}";
                     } catch (...) {
                         result->data = L"{\"status\":\"operation_failed\",\"win32Error\":0}";
                     }
+                    if (SUCCEEDED(comResult)) CoUninitialize();
                     if (g_shuttingDown.load()) return;
                     auto* rawResult = result.release();
                     if (!PostMessageW(targetWindow, WM_APP_FILE_ACTION_RESULT, 0, reinterpret_cast<LPARAM>(rawResult)))
