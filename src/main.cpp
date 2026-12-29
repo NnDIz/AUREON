@@ -164,7 +164,8 @@ namespace {
         }
         if (type != L"get-system-info" && type != L"get-recent-events" &&
             type != L"get-processes" && type != L"terminate-process" &&
-            type != L"get-startup-items" && type != L"disable-startup-item" &&\n            type != L"restore-startup-item") return S_OK;
+            type != L"get-startup-items" && type != L"disable-startup-item" &&
+            type != L"restore-startup-item") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -175,8 +176,8 @@ namespace {
         if (type == L"disable-startup-item" || type == L"restore-startup-item") {
             const auto itemId = ReadJsonString(message, L"itemId");
             if (!ValidStartupToken(itemId) || !ReadJsonBoolean(message, L"confirmed")) {
-                const std::wstring response = L"{\\"type\\":\\"startup-action-result\\",\\"requestId\\":\\"" +
-                    requestId + L"\\",\\"ok\\":false,\\"error\\":\\"invalid_action_request\\"}";
+                const std::wstring response = L"{\"type\":\"startup-action-result\",\"requestId\":\"" +
+                    requestId + L"\",\"ok\":false,\"error\":\"invalid_action_request\"}";
                 sender->PostWebMessageAsJson(response.c_str());
                 return S_OK;
             }
@@ -192,9 +193,9 @@ namespace {
                         result->data = Utf8ToWide(restore
                             ? aureon::RestoreStartupItem(itemId)
                             : aureon::DisableStartupItem(itemId));
-                        if (result->data.empty()) result->data = L"{\\"status\\":\\"operation_failed\\"}";
+                        if (result->data.empty()) result->data = L"{\"status\":\"operation_failed\"}";
                     } catch (...) {
-                        result->data = L"{\\"status\\":\\"operation_failed\\"}";
+                        result->data = L"{\"status\":\"operation_failed\"}";
                     }
                     if (g_shuttingDown.load()) return;
                     auto* rawResult = result.release();
@@ -202,8 +203,8 @@ namespace {
                         delete rawResult;
                 });
             } catch (...) {
-                const std::wstring response = L"{\\"type\\":\\"startup-action-result\\",\\"requestId\\":\\"" +
-                    requestId + L"\\",\\"ok\\":false,\\"error\\":\\"Could not start startup action\\"}";
+                const std::wstring response = L"{\"type\":\"startup-action-result\",\"requestId\":\"" +
+                    requestId + L"\",\"ok\":false,\"error\":\"Could not start startup action\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }
             return S_OK;
@@ -214,7 +215,6 @@ namespace {
             if (!targetWindow || g_shuttingDown.load()) return S_OK;
             try {
                 if (g_startupWorker.joinable()) g_startupWorker.join();
-            if (g_startupActionWorker.joinable()) g_startupActionWorker.join();
                 g_startupWorker = std::thread([targetWindow, requestId]() {
                     auto result = std::make_unique<StartupScanResult>();
                     result->requestId = requestId;
@@ -349,8 +349,8 @@ namespace {
                 const bool success = actionStatus == L"disabled" || actionStatus == L"restored";
                 aureon::LogEvent(success ? "info" : "warning", "startup", "startup.action.result",
                     success ? "Startup entry change completed" : "Startup entry change did not complete");
-                const std::wstring response = L"{\\"type\\":\\"startup-action-result\\",\\"requestId\\":\\"" +
-                    result->requestId + L"\\",\\"ok\\":true,\\"data\\":" + result->data + L"}";
+                const std::wstring response = L"{\"type\":\"startup-action-result\",\"requestId\":\"" +
+                    result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
                 g_webView->PostWebMessageAsJson(response.c_str());
             }
             return 0;
