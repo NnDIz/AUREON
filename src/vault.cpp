@@ -527,7 +527,7 @@ namespace {
             sqlite3_stmt* tables=nullptr;
             if(sqlite3_prepare_v2(db,"SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('vault_meta','vault_entries')",-1,&tables,nullptr)!=SQLITE_OK)goto done;
             const bool valid=sqlite3_step(tables)==SQLITE_ROW&&sqlite3_column_int(tables,0)==2;
-            sqlite3_finalize(tables);if(!valid){if(failure)*failure=L\"backup_database_schema_invalid\";goto done;}
+            sqlite3_finalize(tables);if(!valid)goto done;
         }
         {
             sqlite3_stmt* st=nullptr;
@@ -535,7 +535,7 @@ namespace {
             if(sqlite3_step(st)!=SQLITE_ROW){sqlite3_finalize(st);goto done;}
             const auto* p=static_cast<const BYTE*>(sqlite3_column_blob(st,0));const int n=sqlite3_column_bytes(st,0);
             std::vector<BYTE> blob;if(p&&n==77)blob.assign(p,p+n);sqlite3_finalize(st);
-            if(blob.size()!=77||blob[0]!=1){Wipe(blob.data(),blob.size());if(failure)*failure=L\"backup_recovery_wrapper_invalid\";goto done;}
+            if(blob.size()!=77||blob[0]!=1){Wipe(blob.data(),blob.size());goto done;}
             std::array<BYTE,32> key{};
             const bool derived=DeriveRecoveryKey(recovery.data(),blob.data()+1,key.data());
             static constexpr BYTE aad[]="AUREON_VAULT_RECOVERY_WRAPPER_V1";ULONG written=32;
@@ -696,54 +696,97 @@ std::wstring ValidateBackup(const std::wstring& source,const std::wstring& recov
 
 std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recoveryCode) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    const auto livePath=VaultPath();if(livePath.empty()||source.empty())return Error(L"storage_unavailable");
-    std::vector<BYTE> container;if(!ReadBoundedFile(std::filesystem::path(source),container,256ull*1024ull*1024ull+57))return Error(L"backup_file_invalid");
-    if(container.size()<57||memcmp(container.data(),"AUVB",4)!=0||container[4]!=1){Wipe(container.data(),container.size());return Error(L"backup_format_unsupported");}
-    uint64_t length=0;for(int i=0;i<8;i++)length|=static_cast<uint64_t>(container[33+i])<<(i*8);
-    if(length==0||length>256ull*1024ull*1024ull||container.size()!=57+length){Wipe(container.data(),container.size());return Error(L"backup_length_invalid");}
-    std::array<BYTE,32> recovery{},backupKey{},candidate{};
-    if(!ParseRecoveryCode(recoveryCode,recovery)||!DeriveBackupKey(recovery.data(),container.data()+5,backupKey.data())){
-        Wipe(container.data(),container.size());Wipe(recovery.data(),32);Wipe(backupKey.data(),32);return Error(L"recovery_code_invalid");
+    const auto livePath=VaultPath();
+    if(livePath.empty()||source.empty())return Error(L"storage_unavailable");
+
+    std::vector<BYTE> container;
+    if(!ReadBoundedFile(std::filesystem::path(source),container,kMaxBackupBytes+57))return Error(L"backup_file_invalid");
+    if(container.size()<57||memcmp(container.data(),"AUVB",4)!=0||container[4]!=1){
+        Wipe(container.data(),container.size());return Error(L"backup_format_unsupported");
     }
-    std::vector<BYTE> plain(static_cast<size_t>(length));ULONG written=static_cast<ULONG>(plain.size());
-    const bool decrypted=AesGcmDecrypt(backupKey.data(),container.data()+21,container.data()+41,container.data()+57,
-        static_cast<ULONG>(length),container.data(),41,plain.data(),written)&&written==length;
+    uint64_t length=0;
+    for(int i=0;i<8;i++)length|=static_cast<uint64_t>(container[33+i])<<(i*8);
+    if(length==0||length>kMaxBackupBytes||container.size()!=57+length){
+        Wipe(container.data(),container.size());return Error(L"backup_length_invalid");
+    }
+
+    std::array<BYTE,32> recovery{},backupKey{},candidate{},previousKey{};
+    if(!ParseRecoveryCode(recoveryCode,recovery)||!DeriveBackupKey(recovery.data(),container.data()+5,backupKey.data())){
+        Wipe(container.data(),container.size());Wipe(recovery.data(),32);Wipe(backupKey.data(),32);
+        return Error(L"recovery_code_invalid");
+    }
+    std::vector<BYTE> plain(static_cast<size_t>(length));
+    ULONG written=static_cast<ULONG>(plain.size());
+    const bool decrypted=AesGcmDecrypt(backupKey.data(),container.data()+21,container.data()+41,
+        container.data()+57,static_cast<ULONG>(length),container.data(),41,plain.data(),written)&&written==length;
     Wipe(container.data(),container.size());Wipe(backupKey.data(),32);
     if(!decrypted){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_authentication_failed");}
     if(!ValidateBackupDatabaseBytes(plain,recovery)){
         Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_validation_failed");
     }
-    if(g_db){
-        if(sqlite3_db_cacheflush(g_db)!=SQLITE_OK){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"storage_flush_failed");}
-        if(sqlite3_wal_checkpoint_v2(g_db,nullptr,SQLITE_CHECKPOINT_TRUNCATE,nullptr,nullptr)!=SQLITE_OK){
-            Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"storage_checkpoint_failed");
-        }
-        if(sqlite3_close(g_db)!=SQLITE_OK){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"storage_close_failed");}
-        g_db=nullptr;
-    }
-    Wipe(g_key.data(),g_key.size());g_unlocked=false;
-    std::filesystem::path temp=livePath;temp+=L".restore.tmp";
-    std::filesystem::path rollback=livePath;rollback+=L".restore.rollback";
-    DeleteFileW(temp.c_str());
-    const bool staged=WriteNewFile(temp,plain.data(),plain.size());Wipe(plain.data(),plain.size());
-    if(!staged){Wipe(recovery.data(),32);return Error(L"backup_stage_failed");}
+
+    const std::wstring unique=NewId();
+    if(unique.empty()){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_stage_failed");}
+    std::filesystem::path temp=livePath;temp+=L".restore."+unique+L".tmp";
+    std::filesystem::path rollback=livePath;rollback+=L".restore."+unique+L".rollback";
+    const bool wasUnlocked=g_unlocked;
+    if(wasUnlocked)memcpy(previousKey.data(),g_key.data(),g_key.size());
+
+    const bool staged=WriteNewFile(temp,plain.data(),plain.size());
+    Wipe(plain.data(),plain.size());
+    if(!staged){Wipe(recovery.data(),32);Wipe(previousKey.data(),32);return Error(L"backup_stage_failed");}
     if(!ValidateAndRewrapBackupDatabase(temp,recovery,candidate)){
-        DeleteFileW(temp.c_str());Wipe(recovery.data(),32);Wipe(candidate.data(),32);return Error(L"backup_validation_failed");
+        DeleteFileW(temp.c_str());Wipe(recovery.data(),32);Wipe(candidate.data(),32);
+        Wipe(previousKey.data(),32);return Error(L"backup_validation_failed");
     }
     Wipe(recovery.data(),32);
-    DeleteFileW((livePath.wstring()+L"-wal").c_str());DeleteFileW((livePath.wstring()+L"-shm").c_str());DeleteFileW(rollback.c_str());
+
+    if(g_db){
+        if(sqlite3_db_cacheflush(g_db)!=SQLITE_OK||
+           sqlite3_wal_checkpoint_v2(g_db,nullptr,SQLITE_CHECKPOINT_TRUNCATE,nullptr,nullptr)!=SQLITE_OK){
+            DeleteFileW(temp.c_str());Wipe(candidate.data(),32);Wipe(previousKey.data(),32);
+            return Error(L"storage_flush_failed");
+        }
+        if(sqlite3_close(g_db)!=SQLITE_OK){
+            DeleteFileW(temp.c_str());Wipe(candidate.data(),32);Wipe(previousKey.data(),32);
+            return Error(L"storage_close_failed");
+        }
+        g_db=nullptr;
+    }
+
+    DeleteFileW((livePath.wstring()+L"-wal").c_str());
+    DeleteFileW((livePath.wstring()+L"-shm").c_str());
     BOOL replaced=FALSE;
-    if(std::filesystem::exists(livePath))replaced=ReplaceFileW(livePath.c_str(),temp.c_str(),rollback.c_str(),REPLACEFILE_WRITE_THROUGH,nullptr,nullptr);
-    else replaced=MoveFileExW(temp.c_str(),livePath.c_str(),MOVEFILE_WRITE_THROUGH);
-    if(!replaced){DeleteFileW(temp.c_str());Wipe(candidate.data(),32);return Error(L"backup_replace_failed");}
+    if(std::filesystem::exists(livePath))
+        replaced=ReplaceFileW(livePath.c_str(),temp.c_str(),rollback.c_str(),REPLACEFILE_WRITE_THROUGH,nullptr,nullptr);
+    else
+        replaced=MoveFileExW(temp.c_str(),livePath.c_str(),MOVEFILE_WRITE_THROUGH);
+
+    if(!replaced){
+        DeleteFileW(temp.c_str());
+        const bool reopened=OpenDb();
+        if(reopened&&wasUnlocked){g_key=previousKey;g_unlocked=true;}
+        else {Wipe(g_key.data(),g_key.size());g_unlocked=false;}
+        Wipe(candidate.data(),32);Wipe(previousKey.data(),32);
+        return Error(reopened?L"backup_replace_failed":L"backup_replace_failed_reopen_failed");
+    }
+
     if(!OpenDb()){
         DeleteFileW(livePath.c_str());
         DeleteFileW((livePath.wstring()+L"-wal").c_str());
         DeleteFileW((livePath.wstring()+L"-shm").c_str());
-        if(std::filesystem::exists(rollback))MoveFileExW(rollback.c_str(),livePath.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
-        Wipe(candidate.data(),32);return Error(L"backup_reopen_failed_rolled_back");
+        const bool rolledBack=std::filesystem::exists(rollback)&&
+            MoveFileExW(rollback.c_str(),livePath.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+        const bool reopened=rolledBack&&OpenDb();
+        if(reopened&&wasUnlocked){g_key=previousKey;g_unlocked=true;}
+        else {Wipe(g_key.data(),g_key.size());g_unlocked=false;}
+        Wipe(candidate.data(),32);Wipe(previousKey.data(),32);
+        return Error(reopened?L"backup_reopen_failed_rolled_back":L"backup_rollback_reopen_failed");
     }
-    g_key=candidate;g_unlocked=true;Wipe(candidate.data(),32);DeleteFileW(rollback.c_str());
+
+    g_key=candidate;g_unlocked=true;
+    Wipe(candidate.data(),32);Wipe(previousKey.data(),32);
+    DeleteFileW(rollback.c_str());
     return L"{\"ok\":true,\"restored\":true}";
 }
 
