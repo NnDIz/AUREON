@@ -1432,6 +1432,10 @@
         return;
       }
       if (!customHotkeyActions.some(item => item[0] === action) || !["in-app", "global"].includes(scope)) return;
+      if (scope === "global" && custom.filter(item => item.scope === "global").length >= 32) {
+        toast("Можно зарегистрировать не более 32 глобальных сочетаний.");
+        return;
+      }
       const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
       saveCustomHotkeys([...custom, { id, combo, action, scope }]);
       return;
