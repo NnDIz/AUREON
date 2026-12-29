@@ -566,7 +566,7 @@ std::string ControlServiceSafe(const std::wstring& token, const std::wstring& ac
 
 std::string SetServiceStartupType(const std::wstring& token, const std::wstring& startupType) {
     DWORD target = SERVICE_NO_CHANGE;
-    if (startupType == L"automatic") target = SERVICE_AUTO_START;
+    if (startupType == L"automatic" || startupType == L"automatic-delayed") target = SERVICE_AUTO_START;
     else if (startupType == L"manual") target = SERVICE_DEMAND_START;
     else if (startupType == L"disabled") target = SERVICE_DISABLED;
     else return ResultUtf8(StatusJson(L"invalid_start_type"));
@@ -589,11 +589,11 @@ std::string SetServiceStartupType(const std::wstring& token, const std::wstring&
         CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(GetLastError() == ERROR_ACCESS_DENIED ? L"access_denied" : L"service_open_failed"));
     }
-    if (item.startValue == target && (target != SERVICE_AUTO_START || !item.delayed)) {
+    const DWORD targetDelayed = startupType == L"automatic-delayed" ? 1u : 0u;
+    if (item.startValue == target && item.delayed == (target == SERVICE_AUTO_START && targetDelayed != 0)) {
         CloseServiceHandle(service); CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(L"start_type_unchanged"));
     }
-    const DWORD targetDelayed = 0;
     if (!SaveBackup(item, target, targetDelayed)) {
         CloseServiceHandle(service); CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(L"backup_failed"));
