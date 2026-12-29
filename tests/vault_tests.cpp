@@ -118,6 +118,8 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     Check(oldCode.size()==64, "create backup recovery code");
     const auto backup = root / L"first.auvault";
     Check(aureon::vault::CreateBackup(backup.wstring(),oldCode).find(L"\"ok\":true")!=std::wstring::npos, "create encrypted backup");
+    Check(aureon::vault::VerifyBackup(backup.wstring(),oldCode).find(L"\"verified\":true")!=std::wstring::npos, "verify encrypted backup without replacing live vault");
+    Check(aureon::vault::VerifyBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "verify rejects wrong recovery code");
     Check(aureon::vault::ValidateBackup(backup.wstring(),oldCode).find(L"\"verified\":true")!=std::wstring::npos, "verify encrypted backup without restoring");
     Check(aureon::vault::ValidateBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "verify rejects wrong recovery code");
     Check(!ContainsBytes(backup,"backup-round-trip-secret"), "backup does not contain plaintext credential");
