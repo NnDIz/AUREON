@@ -1928,7 +1928,7 @@
             vaultState.pendingEntryAction = null;
             toast("Vault заблокирован.");
           } else vaultState.error = vaultErrorText(data.error);
-          renderVault();
+          if (activeWorkspace === "AUREON Vault") renderVault();
         }
         return;
       }
