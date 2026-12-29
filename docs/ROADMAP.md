@@ -70,12 +70,11 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 **Exit criteria:** credentials remain encrypted at rest; a matching credential is filled only after fresh Windows Hello verification and an explicit user click; no credential is released to a different origin. Browser support is claimed only after end-to-end testing.
 
 ## Phase 5 — Hotkeys Manager
-- [ ] Curated Windows shortcut reference catalogue with descriptions and categories
-- [ ] AUREON and supported application shortcut catalogue
-- [ ] User-defined global and in-app shortcuts
-- [ ] Native RegisterHotKey / UnregisterHotKey service and WM_HOTKEY action routing
-- [ ] Partial conflict detection, protected combinations and safe mode
-- [ ] Tests for registration, conflicts, failure recovery and action allow-list
+- [ ] Curated Windows, Explorer, text-editing, browser and AUREON shortcut catalogue with descriptions and categories (implemented; UI/runtime validation pending)
+- [ ] User-defined in-app shortcuts for allow-listed AUREON navigation actions, persisted in SQLite (implemented; UI/runtime validation pending)
+- [ ] Native global RegisterHotKey / UnregisterHotKey service and WM_HOTKEY action routing (not implemented)
+- [ ] In-app duplicate/reserved-combination checks (implemented); global OS conflict detection and safe mode (not implemented)
+- [ ] Tests for global registration, conflicts, failure recovery and action allow-list (pending)
 
 **Exit criteria:** users can browse documented shortcuts and manage custom bindings; registrations report real OS outcomes, reserved sequences remain protected, and no arbitrary command execution or keystroke logging is used.
 
