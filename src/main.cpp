@@ -669,7 +669,7 @@ namespace {
                 const auto status = ReadJsonString(result->data, L"status");
                 const bool success = status == L"deleted_to_recycle_bin";
                 aureon::LogEvent(success ? "info" : "warning", "files", "file.delete.result",
-                    success ? "File moved to Recycle Bin" : "File deletion failed; lock diagnostics were requested");
+                    success ? "File moved to Recycle Bin" : "File operation did not complete");
                 const std::wstring response = L"{\"type\":\"file-delete-result\",\"requestId\":\"" +
                     result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
                 g_webView->PostWebMessageAsJson(response.c_str());
