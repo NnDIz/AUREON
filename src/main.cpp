@@ -458,7 +458,8 @@ namespace {
             type != L"vault-unlock" && type != L"vault-hello" &&
             type != L"vault-confirm-unlock" && type != L"vault-lock" &&
             type != L"vault-list" && type != L"vault-get" &&
-            type != L"vault-save" && type != L"vault-delete") return S_OK;
+            type != L"vault-save" && type != L"vault-delete" &&
+            type != L"vault-recovery-create" && type != L"vault-recovery-unlock") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -530,6 +531,12 @@ namespace {
                 }
             }
             else if (type == L"vault-unlock") data = L"{\"ok\":false,\"error\":\"hello_required\"}";
+            else if (type == L"vault-recovery-create") data = aureon::vault::CreateRecoveryCode();
+            else if (type == L"vault-recovery-unlock") {
+                auto recoveryCode = ReadJsonString(message, L"recoveryCode");
+                data = aureon::vault::Recover(recoveryCode);
+                if (!recoveryCode.empty()) SecureZeroMemory(recoveryCode.data(), recoveryCode.size() * sizeof(wchar_t));
+            }
             else if (type == L"vault-confirm-unlock") {
                 const ULONGLONG until = g_vaultHelloVerifiedUntil.exchange(0);
                 if (!until || GetTickCount64() > until) data = L"{\"ok\":false,\"error\":\"hello_confirmation_expired\"}";
