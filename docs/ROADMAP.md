@@ -72,9 +72,10 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 ## Phase 5 — Hotkeys Manager
 - [ ] Curated Windows, Explorer, text-editing, browser and AUREON shortcut catalogue with descriptions and categories (implemented; UI/runtime validation pending)
 - [ ] User-defined in-app shortcuts for allow-listed AUREON navigation actions, persisted in SQLite (implemented; UI/runtime validation pending)
-- [ ] Native global RegisterHotKey / UnregisterHotKey service and WM_HOTKEY action routing (not implemented)
-- [ ] In-app duplicate/reserved-combination checks (implemented); global OS conflict detection and safe mode (not implemented)
-- [ ] Tests for global registration, conflicts, failure recovery and action allow-list (pending)
+- [ ] Native global RegisterHotKey / UnregisterHotKey registration and WM_HOTKEY action routing (implemented; Windows runtime validation pending)
+- [ ] In-app and native duplicate/reserved-combination checks; failed registration rollback to previous configuration (implemented; Windows runtime validation pending)
+- [ ] OS-wide conflict discovery and global emergency disable/safe mode (not implemented)
+- [ ] Tests for global registration, conflicts, rollback and action allow-list (pending)
 
 **Exit criteria:** users can browse documented shortcuts and manage custom bindings; registrations report real OS outcomes, reserved sequences remain protected, and no arbitrary command execution or keystroke logging is used.
 
