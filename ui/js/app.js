@@ -1751,8 +1751,7 @@
       const password = entry?.payload?.password;
       if (!password) { toast("В записи нет пароля."); return; }
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(password)
-        .then(() => toast("Пароль скопирован. Очисти буфер обмена после использования."))
-        .catch(() => toast("Windows не разрешила доступ к буферу обмена."));
+        .then(() => { entry.payload = null; vaultState.revealId = null; renderVault(); toast("Пароль скопирован. Очисти буфер обмена после использования."); }).catch(() => toast("Windows не разрешила доступ к буферу обмена."));
       else toast("Буфер обмена недоступен в этом режиме.");
       return;
     }
