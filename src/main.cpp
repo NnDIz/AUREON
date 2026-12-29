@@ -93,8 +93,38 @@ namespace {
         while (pos < json.size()) {
             const wchar_t ch = json[pos++];
             if (ch == L'"') return value;
-            if (ch == L'\\' || ch < 0x20) return {};
-            value += ch;
+            if (ch == L'\\') {
+                if (pos >= json.size()) return {};
+                const wchar_t escaped = json[pos++];
+                switch (escaped) {
+                case L'"': value += L'"'; break;
+                case L'\\': value += L'\\'; break;
+                case L'/': value += L'/'; break;
+                case L'b': value += L'\b'; break;
+                case L'f': value += L'\f'; break;
+                case L'n': value += L'\n'; break;
+                case L'r': value += L'\r'; break;
+                case L't': value += L'\t'; break;
+                case L'u': {
+                    if (pos + 4 > json.size()) return {};
+                    unsigned int code = 0;
+                    for (int i = 0; i < 4; ++i) {
+                        const wchar_t digit = json[pos++];
+                        code <<= 4;
+                        if (digit >= L'0' && digit <= L'9') code |= static_cast<unsigned int>(digit - L'0');
+                        else if (digit >= L'a' && digit <= L'f') code |= static_cast<unsigned int>(digit - L'a' + 10);
+                        else if (digit >= L'A' && digit <= L'F') code |= static_cast<unsigned int>(digit - L'A' + 10);
+                        else return {};
+                    }
+                    value += static_cast<wchar_t>(code);
+                    break;
+                }
+                default: return {};
+                }
+            } else {
+                if (ch < 0x20) return {};
+                value += ch;
+            }
         }
         return {};
     }
