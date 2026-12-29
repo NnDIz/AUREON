@@ -23,6 +23,7 @@
 #include "file_manager.h"
 #include "personalization_manager.h"
 #include "power_manager.h"
+#include "vault.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -442,11 +443,38 @@ namespace {
             type != L"get-file-browser" && type != L"delete-file" &&
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
             type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
-            type != L"get-battery-status") return S_OK;
+            type != L"get-battery-status" &&
+            type != L"vault-status" && type != L"vault-initialize" &&
+            type != L"vault-unlock" && type != L"vault-lock" &&
+            type != L"vault-list" && type != L"vault-get" &&
+            type != L"vault-save" && type != L"vault-delete") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
             SendError(requestId, L"Invalid request identifier");
+            return S_OK;
+        }
+
+        if (type.rfind(L"vault-", 0) == 0) {
+            std::wstring data;
+            if (type == L"vault-status") data = aureon::vault::StatusJson();
+            else if (type == L"vault-initialize") data = aureon::vault::Initialize();
+            else if (type == L"vault-unlock") data = aureon::vault::Unlock();
+            else if (type == L"vault-lock") {
+                aureon::vault::Lock();
+                data = L"{\\"ok\\":true,\\"locked\\":true}";
+            } else if (type == L"vault-list") data = aureon::vault::ListJson();
+            else if (type == L"vault-get") data = aureon::vault::GetJson(ReadJsonString(message, L"id"));
+            else if (type == L"vault-save") {
+                const auto payload = ReadJsonString(message, L"payload");
+                data = aureon::vault::Save(ReadJsonString(message, L"id"), payload);
+            } else if (type == L"vault-delete") {
+                if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\\"ok\\":false,\\"error\\":\\"confirmation_required\\"}";
+                else data = aureon::vault::Remove(ReadJsonString(message, L"id"));
+            }
+            const std::wstring response = L"{\\"type\\":\\"vault-result\\",\\"requestId\\":\\"" +
+                requestId + L"\\",\\"action\\":\\"" + type + L"\\",\\"data\\":" + data + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
             return S_OK;
         }
 
