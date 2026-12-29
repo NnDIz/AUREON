@@ -561,7 +561,7 @@
         '<div class="startup-backup-row"><div><strong>' + esc(item.name || "Без названия") + '</strong><small>' +
         esc(item.source || "Резервная копия") + '</small></div>' +
         (item.canRestore === false
-          ? '<span class="startup-action-muted">Задача отсутствует или изменилась</span>'
+          ? '<span class="startup-action-muted">' + (item.kind === "task" && !bridgeState.scheduledTasksComplete ? "Проверка недоступна" : "Задача отсутствует или изменилась") + '</span>'
           : '<button class="startup-action-button restore" type="button" data-startup-action="restore" data-item-id="' + esc(item.id) + '" data-item-name="' + esc(item.name || "элемент автозагрузки") + '"' +
             (bridgeState.startupActionRequestId ? " disabled" : "") + '>Восстановить</button>') + '</div>'
       ).join("") : '<div class="startup-backups-empty">Нет отключённых элементов с резервными копиями.</div>';
