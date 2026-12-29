@@ -970,9 +970,6 @@
     const message = bridgeState.fileBlockerMessage
       ? '<div class="file-empty file-warning">' + esc(bridgeState.fileBlockerMessage) + '</div>'
       : '';
-      host.innerHTML = '<div class="file-empty">Если Windows обнаружит блокирующие приложения, они появятся здесь.</div>';
-      return;
-    }
     host.innerHTML = message + bridgeState.fileBlockers.map(item => {
       const label = item.appName || item.serviceName || item.path?.split(/[\\/]/).pop() || "Неизвестный процесс";
       const actions = item.canClose && item.creationTime
@@ -1067,7 +1064,9 @@
       if (!row || row.dataset.directory !== "true") return;
       const item = bridgeState.fileEntries.find(entry => entry.path === row.dataset.path);
       if (item) {
+        if (item.canOpen === false) { toast("Переход по символическим ссылкам и junction отключён для безопасности."); return; }
         bridgeState.fileSelected = null;
+        bridgeState.resourcePath = "";
         bridgeState.fileBlockers = [];
         bridgeState.fileBlockerMessage = null;
         bridgeState.fileFilter = "";
