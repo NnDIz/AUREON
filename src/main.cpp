@@ -523,7 +523,7 @@ namespace {
         }
 
         if (type == L"power-action") {
-            const action = ReadJsonString(message, L"action");
+            const auto action = ReadJsonString(message, L"action");
             if (!ReadJsonBoolean(message, L"confirmed")) {
                 const response = L"{\"type\":\"power-action-result\",\"requestId\":\"" + requestId +
                     L"\",\"ok\":false,\"error\":\"confirmation_required\"}";
