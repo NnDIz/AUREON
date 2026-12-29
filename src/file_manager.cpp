@@ -90,8 +90,17 @@ namespace {
         if (!programFiles.empty()) roots.push_back(programFiles);
         if (!programFilesX86.empty()) roots.push_back(programFilesX86);
         if (!programData.empty()) roots.push_back(programData);
-        roots.push_back(L"C:\\$Recycle.Bin");
-        roots.push_back(L"C:\\System Volume Information");
+        const DWORD driveChars = GetLogicalDriveStringsW(0, nullptr);
+        if (driveChars) {
+            std::vector<wchar_t> driveBuffer(static_cast<size_t>(driveChars) + 2, L'\\0');
+            if (GetLogicalDriveStringsW(static_cast<DWORD>(driveBuffer.size()), driveBuffer.data())) {
+                for (const wchar_t* drive = driveBuffer.data(); *drive; drive += wcslen(drive) + 1) {
+                    const std::wstring root(drive);
+                    roots.push_back(root + L"$Recycle.Bin");
+                    roots.push_back(root + L"System Volume Information");
+                }
+            }
+        }
         return std::any_of(roots.begin(), roots.end(), [&](const std::wstring& root) {
             return IsWithinPath(path, root);
         });
@@ -200,7 +209,8 @@ std::string BuildFileBrowserJson(const std::wstring& requestedPath) {
 
     if (!fullPath.empty()) {
         const DWORD attributes = GetFileAttributesW(fullPath.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
             const DWORD error = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_DIRECTORY;
             std::wstringstream failed;
             failed << L"{\"complete\":false,\"error\":\"directory_unavailable\",\"win32Error\":" << error
@@ -273,7 +283,8 @@ std::string BuildFileBrowserJson(const std::wstring& requestedPath) {
             std::wstring effectiveEntryPath = resolvedDirectory;
             if (!effectiveEntryPath.empty() && effectiveEntryPath.back() != L'\\') effectiveEntryPath += L'\\';
             effectiveEntryPath += entry.name;
-            const bool canDelete = !entry.directory && !entry.system && !resolvedDirectory.empty() && !IsProtectedLocation(effectiveEntryPath);
+            const bool canDelete = !entry.directory && !entry.system && !entry.reparse &&
+                !resolvedDirectory.empty() && !IsProtectedLocation(effectiveEntryPath);
             const bool canOpen = entry.directory && !entry.reparse;
             json << L"{\"name\":\"" << JsonEscape(entry.name)
                 << L"\",\"path\":\"" << JsonEscape(entry.path)
@@ -308,6 +319,8 @@ std::string DeleteFileToRecycleBinJson(const std::wstring& requestedPath) {
         return ToUtf8(DeleteStatus(L"directory_not_supported", ERROR_DIRECTORY));
     if (attributes & FILE_ATTRIBUTE_SYSTEM)
         return ToUtf8(DeleteStatus(L"protected_file", ERROR_ACCESS_DENIED));
+    if (attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        return ToUtf8(DeleteStatus(L"reparse_point_not_supported", ERROR_ACCESS_DENIED));
     const std::filesystem::path targetPath(fullPath);
     const std::wstring resolvedParent = ResolveDirectoryPath(targetPath.parent_path().wstring());
     if (resolvedParent.empty())
