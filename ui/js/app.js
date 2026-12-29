@@ -543,7 +543,7 @@
           const action = item.canToggle
             ? '<button class="startup-action-button" type="button" data-startup-action="disable-task" data-item-id="' + esc(item.id) + '" data-item-name="' + esc(item.name || "задача") + '"' + (bridgeState.startupActionRequestId ? " disabled" : "") + '>Отключить</button>'
             : '<span class="startup-action-muted">Недоступно</span>';
-          return '<tr><td><strong>' + esc(item.name || "Без названия") + '</strong><small class="startup-location">' + esc(item.location || "") + '</small></td>' +
+          return '<tr><td><strong>' + esc(item.name || "Без названия") + '</strong><small class="startup-location">' + esc(item.location || "") + '</small><small class="startup-location">Автор: ' + esc(item.author || "не указан") + '</small></td>' +
             '<td>' + esc(item.trigger || "Неизвестно") + '</td><td>' + esc(item.state || (item.enabled ? "Включена" : "Отключена")) + '</td>' +
             '<td class="startup-command" title="' + esc(item.command || "—") + '">' + esc(item.command || "—") + '</td><td>' + action + '</td></tr>';
         }).join("") : '<tr><td colspan="5" class="process-empty">Задачи с триггером входа или запуска системы не найдены.</td></tr>';
