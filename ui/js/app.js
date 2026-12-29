@@ -140,7 +140,7 @@
     "Производительность": "Частично реализован",
     "Диагностика": "Планируется",
     "Контроль приложений": "Подключено · Windows",
-    "Горячие клавиши": "Спецификация",
+    "Горячие клавиши": "Каталог · AUREON",
     "AUREON Vault": "Спецификация",
     "Конвертер": "Спецификация",
     "Службы Windows": "Подключено · Windows",
@@ -362,7 +362,7 @@
       '<button type="button" id="hotkey-add" class="hotkey-add-button" ' + (!available || busy ? "disabled" : "") + '>Добавить сочетание</button></div>' +
       '<p class="hotkey-hint">Работают внутри окна AUREON. Для добавления требуется Ctrl или Alt; системные и глобальные сочетания не перехватываются.</p>' +
       '<p class="hotkey-save-status" id="hotkey-save-status">' + (bridgeState.settingSaveRequestId ? "Сохранение…" : (available ? "Изменения сохраняются локально." : "Подключи системный мост и локальную базу настроек.")) + '</p></section>' +
-      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">СПРАВОЧНИК</div><h2>Сочетания Windows и приложений</h2></div><span class="section-hint">' + hotkeyCatalog.length + ' сочетаний</span></div>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">СПРАВОЧНИК</div><h2>Сочетания Windows и приложений</h2></div><span class="section-hint hotkey-catalog-count">' + hotkeyCatalog.length + ' сочетаний</span></div>' +
       '<div class="hotkey-filter-bar"><input id="hotkey-filter" type="search" placeholder="Поиск по клавише или описанию…"><select id="hotkey-category"><option value="">Все категории</option><option>Windows</option><option>Проводник</option><option>Текст</option><option>Браузер</option><option>AUREON</option></select></div>' +
       '<div class="hotkey-catalog-list" id="hotkey-catalog-list">' + catalogRows + '</div></section>' +
       '<section class="module-note"><div class="note-symbol">i</div><div><strong>Границы текущей версии</strong><p>Собственные сочетания запускают только встроенные действия AUREON и работают, когда окно приложения активно. Глобальная регистрация через Windows RegisterHotKey и запуск произвольных команд пока не поддерживаются.</p></div></section>';
@@ -1415,7 +1415,8 @@
       const action = document.getElementById("hotkey-action")?.value || "";
       const custom = getCustomHotkeys();
       if (!combo) { toast("Сначала нажми сочетание клавиш."); return; }
-      if (combo === "Ctrl+K" || custom.some(item => item.combo === combo)) {
+      const reserved = new Set(["Ctrl+K","Alt+F4","Ctrl+Shift+Esc","Ctrl+Alt+Delete","Ctrl+W","Ctrl+R","Ctrl+T","Ctrl+L","Ctrl+F","Ctrl+S","Ctrl+P","Ctrl+O","Ctrl+N","Ctrl+Shift+N","Ctrl+Shift+T","Ctrl+Tab","Ctrl+Shift+Tab","Ctrl+C","Ctrl+V","Ctrl+X","Ctrl+Z","Ctrl+Y","Ctrl+A","Ctrl+D","Ctrl+H","Ctrl+J","Ctrl+Shift+S","Ctrl+Shift+Delete"]);
+      if (reserved.has(combo) || custom.some(item => item.combo === combo)) {
         toast("Это сочетание уже используется или зарезервировано.");
         return;
       }
