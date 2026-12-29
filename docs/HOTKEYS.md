@@ -90,7 +90,7 @@ Custom in-app and global bindings can be added and removed. The current action a
 
 The current combination capture accepts Ctrl or Alt plus an alphanumeric key or F1–F12, optionally with Shift. Common browser/system shortcuts and the built-in Ctrl+K search shortcut are reserved. Duplicate custom combinations are rejected. In-app bindings run while the AUREON window is active. Global bindings use Windows `RegisterHotKey`, remain active while AUREON is running, and bring the AUREON window to the foreground before dispatching one of the allow-listed navigation actions. The native host caps global bindings at 32 and attempts to restore the previous set if registration or persistence fails.
 
-Not yet implemented: OS-wide conflict enumeration, editable action catalogue, safe mode/emergency global disable, profiles and import/export. CI compilation is not a substitute for testing shortcut capture and dispatch in a running WebView2 window.
+Not yet implemented: OS-wide conflict enumeration, editable action catalogue, launch-time safe mode independent of the UI, profiles and import/export. CI compilation is not a substitute for testing shortcut capture and dispatch in a running WebView2 window.
 
 
 ## Native global registration (AUREON 0.13.0)
@@ -105,7 +105,7 @@ At startup, saved global shortcuts are re-registered after the trusted WebView U
 
 Windows runtime tests are still required for actual cross-application delivery, conflicts, minimizing/restore behavior, and rollback under a real competing registration. The CI build alone does not establish those runtime behaviors.
 
-Not yet implemented: emergency disable/safe mode, profile import/export, global shortcuts for arbitrary applications, and a reliable OS-wide inventory of shortcuts owned by other processes.
+Not yet implemented: launch-time safe mode independent of the UI, profile import/export, global shortcuts for arbitrary applications, and a reliable OS-wide inventory of shortcuts owned by other processes.
 
 
 ## Emergency disable and per-binding scope controls
