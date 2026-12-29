@@ -205,7 +205,8 @@ std::string ReadSettingsJson()
         {"appearance.density", "comfortable"},
         {"appearance.animations", "on"},
         {"general.startPage", "Главная"},
-        {"notifications.enabled", "on"}
+        {"notifications.enabled", "on"},
+        {"hotkeys.custom", "[]"}
     };
     sqlite3_stmt* statement = nullptr;
     if (sqlite3_prepare_v2(g_database,
@@ -239,7 +240,8 @@ bool SetAppSetting(const std::string& key, const std::string& value)
     };
     const bool keyAllowed = std::any_of(std::begin(allowed), std::end(allowed),
         [&](const char* candidate) { return key == candidate; });
-    if (!keyAllowed || value.empty() || value.size() > 64) return false;
+    const bool customHotkeys = key == "hotkeys.custom";
+    if (!keyAllowed || value.empty() || value.size() > (customHotkeys ? 8192u : 64u)) return false;
 
     bool valueAllowed = false;
     if (key == "appearance.accent")
@@ -251,6 +253,8 @@ bool SetAppSetting(const std::string& key, const std::string& value)
     else if (key == "general.startPage")
         valueAllowed = value == "Главная" || value == "Производительность" ||
             value == "Автозагрузка" || value == "Файловый менеджер";
+    else if (customHotkeys)
+        valueAllowed = value.size() >= 2 && value.front() == '[' && value.back() == ']';
 
     if (!valueAllowed) return false;
     std::lock_guard<std::mutex> lock(g_databaseMutex);
