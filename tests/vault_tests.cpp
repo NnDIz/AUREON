@@ -105,8 +105,19 @@ static void TestRecoveryCodeRoundTrip() {
     Check(!ContainsBytes(DbPath(root), "recovery_code"), "recovery code is not stored as plaintext metadata");
     fs::remove_all(root);
 }
+static void TestRecoveryWrapperTamperingFailsClosed() {
+    const auto root = NewRoot(L"tamper-recovery");
+    Check(aureon::vault::Initialize().find(L"\"ok\":true") != std::wstring::npos, "initialize recovery tamper vault");
+    const auto created = aureon::vault::CreateRecoveryCode();
+    const auto code = RecoveryCode(created);
+    Check(code.size() == 64, "tamper test recovery code created");
+    aureon::vault::Shutdown();
+    Check(Sql(DbPath(root), "UPDATE vault_meta SET meta_value=zeroblob(length(meta_value)) WHERE meta_key='recovery_wrapper_v1'"), "tamper recovery wrapper");
+    Check(aureon::vault::Recover(code).find(L"recovery_authentication_failed") != std::wstring::npos, "tampered recovery wrapper fails closed");
+    aureon::vault::Shutdown(); fs::remove_all(root);
+}
 int wmain() {
-    TestLifecycleAndTransactions(); TestCiphertextTamperingFailsClosed(); TestWrappedKeyTamperingFailsClosed(); TestRecoveryCodeRoundTrip();
+    TestLifecycleAndTransactions(); TestCiphertextTamperingFailsClosed(); TestWrappedKeyTamperingFailsClosed(); TestRecoveryCodeRoundTrip(); TestRecoveryWrapperTamperingFailsClosed();
     aureon::vault::Shutdown();
     if (failures) { std::cerr << failures << " Vault test(s) failed.\n"; return 1; }
     std::cout << "All AUREON Vault regression tests passed.\n"; return 0;
