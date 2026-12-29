@@ -109,6 +109,27 @@ static void TestRecoveryCodeRoundTrip() {
     Check(!ContainsBytes(DbPath(root), "recovery_code"), "recovery code is not stored as plaintext metadata");
     fs::remove_all(root);
 }
+static void TestEncryptedBackupRoundTripAndRotation() {
+    const auto root = NewRoot(L"backup-roundtrip");
+    Check(aureon::vault::Initialize().find(L"\"ok\":true") != std::wstring::npos, "initialize backup test vault");
+    const auto id = SavedId(aureon::vault::Save(L"", LR"({"title":"Backup probe","password":"backup-round-trip-secret"})"));
+    const auto created = aureon::vault::CreateRecoveryCode();
+    const auto oldCode = RecoveryCode(created);
+    Check(oldCode.size()==64, "create backup recovery code");
+    const auto backup = root / L"first.auvault";
+    Check(aureon::vault::CreateBackup(backup.wstring(),oldCode).find(L"\"ok\":true")!=std::wstring::npos, "create encrypted backup");
+    Check(!ContainsBytes(backup,"backup-round-trip-secret"), "backup does not contain plaintext credential");
+    Check(aureon::vault::Remove(id).find(L"\"ok\":true")!=std::wstring::npos, "mutate vault after backup");
+    Check(aureon::vault::RestoreBackup(backup.wstring(),oldCode).find(L"\"restored\":true")!=std::wstring::npos, "restore authenticated backup");
+    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "restored backup decrypts original entry");
+    const auto rotated = aureon::vault::RotateRecoveryCode();
+    const auto newCode = RecoveryCode(rotated);
+    Check(rotated.find(L"\"ok\":true")!=std::wstring::npos && newCode.size()==64, "rotate recovery code");
+    Check(aureon::vault::CreateBackup((root/L"wrong-code.auvault").wstring(),oldCode).find(L"recovery_code_invalid")!=std::wstring::npos, "old recovery code rejected for new backup");
+    const auto second = root / L"second.auvault";
+    Check(aureon::vault::CreateBackup(second.wstring(),newCode).find(L"\"ok\":true")!=std::wstring::npos, "new recovery code creates backup");
+    aureon::vault::Shutdown(); fs::remove_all(root);
+}
 static void TestRecoveryWrapperTamperingFailsClosed() {
     const auto root = NewRoot(L"tamper-recovery");
     Check(aureon::vault::Initialize().find(L"\"ok\":true") != std::wstring::npos, "initialize recovery tamper vault");
@@ -121,7 +142,7 @@ static void TestRecoveryWrapperTamperingFailsClosed() {
     aureon::vault::Shutdown(); fs::remove_all(root);
 }
 int wmain() {
-    TestLifecycleAndTransactions(); TestCiphertextTamperingFailsClosed(); TestWrappedKeyTamperingFailsClosed(); TestRecoveryCodeRoundTrip(); TestRecoveryWrapperTamperingFailsClosed();
+    TestLifecycleAndTransactions(); TestCiphertextTamperingFailsClosed(); TestWrappedKeyTamperingFailsClosed(); TestRecoveryCodeRoundTrip(); TestEncryptedBackupRoundTripAndRotation(); TestRecoveryWrapperTamperingFailsClosed();
     aureon::vault::Shutdown();
     if (failures) { std::cerr << failures << " Vault test(s) failed.\n"; return 1; }
     std::cout << "All AUREON Vault regression tests passed.\n"; return 0;
