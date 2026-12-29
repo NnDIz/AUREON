@@ -150,8 +150,21 @@ namespace {
         }
     }
 
-    bool IsProtectedFile(const std::wstring& path) {
-        return IsProtectedLocation(path);
+
+    std::wstring ResolveDirectoryPath(const std::wstring& directory) {
+        HANDLE handle = CreateFileW(directory.c_str(), FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (handle == INVALID_HANDLE_VALUE) return {};
+        std::vector<wchar_t> buffer(32768);
+        const DWORD length = GetFinalPathNameByHandleW(handle, buffer.data(),
+            static_cast<DWORD>(buffer.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+        CloseHandle(handle);
+        if (!length || length >= buffer.size()) return {};
+        std::wstring result(buffer.data(), length);
+        if (result.rfind(L"\\\\?\\UNC\\", 0) == 0) result = L"\\\\" + result.substr(8);
+        else if (result.rfind(L"\\\\?\\", 0) == 0) result.erase(0, 4);
+        return result;
     }
 
     std::wstring DeleteStatus(const std::wstring& status, DWORD error = ERROR_SUCCESS) {
@@ -196,6 +209,7 @@ std::string BuildFileBrowserJson(const std::wstring& requestedPath) {
             return ToUtf8(failed.str());
         }
 
+        const std::wstring resolvedDirectory = ResolveDirectoryPath(fullPath);
         std::error_code ec;
         std::filesystem::directory_iterator iterator(
             std::filesystem::path(fullPath),
@@ -255,7 +269,11 @@ std::string BuildFileBrowserJson(const std::wstring& requestedPath) {
         for (const auto& entry : entries) {
             if (!first) json << L',';
             first = false;
-            const bool canDelete = !entry.directory && !entry.system && !IsProtectedFile(entry.path);
+            std::wstring effectiveEntryPath = resolvedDirectory;
+            if (!effectiveEntryPath.empty() && effectiveEntryPath.back() != L'\\') effectiveEntryPath += L'\\';
+            effectiveEntryPath += entry.name;
+            const bool canDelete = !entry.directory && !entry.system && !resolvedDirectory.empty() && !IsProtectedLocation(effectiveEntryPath);
+            const bool canOpen = entry.directory && !entry.reparse;
             json << L"{\"name\":\"" << JsonEscape(entry.name)
                 << L"\",\"path\":\"" << JsonEscape(entry.path)
                 << L"\",\"isDirectory\":" << (entry.directory ? L"true" : L"false")
@@ -264,6 +282,7 @@ std::string BuildFileBrowserJson(const std::wstring& requestedPath) {
                 << L",\"isReparsePoint\":" << (entry.reparse ? L"true" : L"false")
                 << L",\"isReadOnly\":" << (entry.readOnly ? L"true" : L"false")
                 << L",\"canDelete\":" << (canDelete ? L"true" : L"false")
+                << L",\"canOpen\":" << (canOpen ? L"true" : L"false")
                 << L",\"sizeBytes\":\"" << entry.size << L"\"}";
         }
         json << L"],\"truncated\":" << (truncated ? L"true" : L"false") << L"}";
@@ -288,7 +307,14 @@ std::string DeleteFileToRecycleBinJson(const std::wstring& requestedPath) {
         return ToUtf8(DeleteStatus(L"directory_not_supported", ERROR_DIRECTORY));
     if (attributes & FILE_ATTRIBUTE_SYSTEM)
         return ToUtf8(DeleteStatus(L"protected_file", ERROR_ACCESS_DENIED));
-    if (IsProtectedFile(fullPath))
+    const std::filesystem::path targetPath(fullPath);
+    const std::wstring resolvedParent = ResolveDirectoryPath(targetPath.parent_path().wstring());
+    if (resolvedParent.empty())
+        return ToUtf8(DeleteStatus(L"path_verification_failed", ERROR_ACCESS_DENIED));
+    std::wstring effectivePath = resolvedParent;
+    if (!effectivePath.empty() && effectivePath.back() != L'\\') effectivePath += L'\\';
+    effectivePath += targetPath.filename().wstring();
+    if (IsProtectedLocation(effectivePath))
         return ToUtf8(DeleteStatus(L"protected_location", ERROR_ACCESS_DENIED));
 
     std::wstring from = fullPath;
