@@ -145,11 +145,11 @@ Implemented on the feature branch:
 - Encrypted backup export and restore.
 - Verify-only backup validation in an isolated in-memory SQLite connection, including authentication of every encrypted record; it does not replace the live database.
 - Native save/open dialogs and no-overwrite backup creation.
-- Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, verify-only validation, wrong backup code, modified backup ciphertext, truncation, appended bytes, unsupported backup versions, corrupted-source backup refusal, and preservation of the live vault after rejected restore. Filesystem fault-injection remains pending.
+- Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, verify-only validation, wrong backup code, modified backup ciphertext, truncation, appended bytes, unsupported backup versions, corrupted-source backup refusal, and preservation of the live vault after rejected restore. Fault injection covers a failed database replacement and verifies that the original database is reopened; interrupted writes and rollback-reopen failures remain pending.
 
 Not yet release-complete:
 - Backup inventory/history (the application deliberately does not maintain a plaintext catalog of backup paths).
-- Automated fault injection for interrupted writes, rollback failures, and transaction failures.
+- Automated fault injection for interrupted writes, rollback-reopen failures, and low-level transaction failures.
 - Fresh Windows-user-profile restore test and independent security review.
 - Full release testing for install, upgrade, uninstall, lock/session transitions, and clipboard cleanup.
 - A grouped/checksummed recovery-code presentation; the current 64-character hexadecimal form remains intentional until a separately tested encoding is implemented.
