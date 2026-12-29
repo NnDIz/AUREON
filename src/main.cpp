@@ -525,7 +525,7 @@ namespace {
         if (type == L"power-action") {
             const auto action = ReadJsonString(message, L"action");
             if (!ReadJsonBoolean(message, L"confirmed")) {
-                const response = L"{\"type\":\"power-action-result\",\"requestId\":\"" + requestId +
+                const std::wstring response = L"{\"type\":\"power-action-result\",\"requestId\":\"" + requestId +
                     L"\",\"ok\":false,\"error\":\"confirmation_required\"}";
                 sender->PostWebMessageAsJson(response.c_str());
                 return S_OK;
