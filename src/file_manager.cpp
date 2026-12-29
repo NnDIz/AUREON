@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <KnownFolders.h>
 #include <cwctype>
 #include <iterator>
 #include <algorithm>
