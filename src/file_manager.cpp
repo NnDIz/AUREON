@@ -21,6 +21,7 @@
 namespace aureon {
 namespace {
     constexpr size_t kMaxEntries = 1500;
+    constexpr std::streamoff kMaxResponseBytes = 4 * 1024 * 1024;
 
     std::wstring JsonEscape(const std::wstring& value) {
         std::wstring out;
@@ -308,6 +309,10 @@ std::string BuildFileBrowserJson(const std::wstring& requestedPath) {
                 << L",\"canDelete\":" << (canDelete ? L"true" : L"false")
                 << L",\"canOpen\":" << (canOpen ? L"true" : L"false")
                 << L",\"sizeBytes\":\"" << entry.size << L"\"}";
+            if (static_cast<std::streamoff>(json.tellp()) >= kMaxResponseBytes) {
+                truncated = true;
+                break;
+            }
         }
         json << L"],\"truncated\":" << (truncated ? L"true" : L"false") << L"}";
     } else {
@@ -348,8 +353,10 @@ std::string DeleteFileToRecycleBinJson(const std::wstring& requestedPath) {
         return ToUtf8(DeleteStatus(L"file_not_found", GetLastError()));
     if (currentAttributes & FILE_ATTRIBUTE_DIRECTORY)
         return ToUtf8(DeleteStatus(L"directory_not_supported", ERROR_DIRECTORY));
-    if (currentAttributes & (FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_REPARSE_POINT))
+    if (currentAttributes & FILE_ATTRIBUTE_SYSTEM)
         return ToUtf8(DeleteStatus(L"protected_file", ERROR_ACCESS_DENIED));
+    if (currentAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        return ToUtf8(DeleteStatus(L"reparse_point_not_supported", ERROR_ACCESS_DENIED));
     const std::wstring verifiedParent = ResolveDirectoryPath(targetPath.parent_path().wstring());
     if (verifiedParent.empty() || _wcsicmp(verifiedParent.c_str(), resolvedParent.c_str()) != 0)
         return ToUtf8(DeleteStatus(L"path_changed_during_validation", ERROR_RETRY));
