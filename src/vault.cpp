@@ -561,7 +561,8 @@ namespace {
         if(sqlite3_step(check)!=SQLITE_ROW){sqlite3_finalize(check);check=nullptr;goto done;}
         {
             const auto* result=reinterpret_cast<const char*>(sqlite3_column_text(check,0));
-            if(!result||strcmp(result,"ok")!=0){sqlite3_finalize(check);check=nullptr;goto done;}
+            const bool integrity=result&&strcmp(result,"ok")==0&&sqlite3_step(check)==SQLITE_DONE;
+            if(!integrity){sqlite3_finalize(check);check=nullptr;goto done;}
         }
         sqlite3_finalize(check);check=nullptr;
         {
