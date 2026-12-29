@@ -351,9 +351,12 @@
     const busy = Boolean(bridgeState.settingSaveRequestId);
     const actionOptions = customHotkeyActions.map(([value, label]) =>
       '<option value="' + esc(value) + '">' + esc(label) + '</option>').join("");
+    const globalCount = custom.filter(item => item.scope === "global").length;
     const rows = custom.length ? custom.map(item => {
       const label = customHotkeyActions.find(action => action[0] === item.action)?.[1] || item.action;
-      return '<article class="custom-hotkey-row"><kbd>' + esc(item.combo) + '</kbd><span>' + esc(label) + '</span><small class="hotkey-scope-tag">' + (item.scope === "global" ? "Глобально" : "В AUREON") + '</small><button type="button" class="hotkey-remove" data-hotkey-remove="' + esc(item.id) + '" ' + (busy || !available ? "disabled" : "") + '>Удалить</button></article>';
+      const nextScope = item.scope === "global" ? "in-app" : "global";
+      const scopeLabel = item.scope === "global" ? "Перевести в AUREON" : "Сделать глобальным";
+      return '<article class="custom-hotkey-row"><kbd>' + esc(item.combo) + '</kbd><span>' + esc(label) + '</span><small class="hotkey-scope-tag ' + (item.scope === "global" ? "is-global" : "") + '">' + (item.scope === "global" ? "Глобально" : "В AUREON") + '</small><button type="button" class="hotkey-scope-toggle" data-hotkey-scope-toggle="' + esc(item.id) + '" data-next-scope="' + nextScope + '" ' + (busy || !available || (nextScope === "global" && globalCount >= 32) ? "disabled" : "") + '>' + scopeLabel + '</button><button type="button" class="hotkey-remove" data-hotkey-remove="' + esc(item.id) + '" ' + (busy || !available ? "disabled" : "") + '>Удалить</button></article>';
     }).join("") : '<div class="hotkey-empty">Пока нет собственных сочетаний. Добавь первое ниже.</div>';
     const catalogRows = hotkeyCatalog.map((item, index) => {
       const searchText = (item[1] + " " + item[2] + " " + item[0]).toLocaleLowerCase("ru");
@@ -361,6 +364,7 @@
     }).join("");
     content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⌨</div><div class="workspace-copy"><div class="eyebrow">СПРАВОЧНИК / PERSONAL SHORTCUTS</div><h2>Горячие клавиши</h2><p>Справочник часто используемых сочетаний Windows и популярных приложений. Создавай собственные сочетания для навигации внутри AUREON.</p></div><span class="workspace-status">Каталог</span></section>' +
       '<section class="hotkey-custom-panel"><div class="section-heading"><div><div class="eyebrow">ТВОИ СОЧЕТАНИЯ</div><h2>Быстрые действия AUREON</h2></div><span class="section-hint">' + custom.length + ' добавлено</span></div>' +
+      '<div class="hotkey-emergency-bar">' + (globalCount ? '<span>' + globalCount + ' глобальных сочетаний активно в конфигурации</span><button type="button" id="hotkey-disable-global" ' + (busy || !available ? "disabled" : "") + '>Отключить все глобальные</button>' : '<span>Глобальные сочетания не настроены</span>') + '</div>' +
       '<div class="custom-hotkey-list">' + rows + '</div>' +
       '<div class="hotkey-add-form"><label class="hotkey-field"><span>Сочетание клавиш</span><input id="hotkey-capture" type="text" readonly placeholder="Нажми комбинацию" ' + (!available || busy ? "disabled" : "") + '></label>' +
       '<label class="hotkey-field"><span>Действие</span><select id="hotkey-action" ' + (!available || busy ? "disabled" : "") + '>' + actionOptions + '</select></label>' +
@@ -371,7 +375,7 @@
       '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">СПРАВОЧНИК</div><h2>Сочетания Windows и приложений</h2></div><span class="section-hint hotkey-catalog-count">' + hotkeyCatalog.length + ' сочетаний</span></div>' +
       '<div class="hotkey-filter-bar"><input id="hotkey-filter" type="search" placeholder="Поиск по клавише или описанию…"><select id="hotkey-category"><option value="">Все категории</option><option>Windows</option><option>Проводник</option><option>Текст</option><option>Браузер</option><option>AUREON</option></select></div>' +
       '<div class="hotkey-catalog-list" id="hotkey-catalog-list">' + catalogRows + '</div></section>' +
-      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Границы текущей версии</strong><p>Собственные сочетания запускают только встроенные действия AUREON и работают, когда окно приложения активно. Глобальная регистрация через Windows RegisterHotKey и запуск произвольных команд пока не поддерживаются.</p></div></section>';
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Границы текущей версии</strong><p>Локальные сочетания работают при активном окне AUREON. Глобальные регистрируются средствами Windows и работают, пока AUREON запущен. Кнопка аварийного отключения переводит все глобальные сочетания в локальные и сохраняет их. Любые сочетания запускают только встроенные действия AUREON; произвольные команды не поддерживаются.</p></div></section>';
   }
 
   function filterHotkeyCatalog() {
@@ -1438,6 +1442,26 @@
       }
       const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
       saveCustomHotkeys([...custom, { id, combo, action, scope }]);
+      return;
+    }
+    if (event.target.closest("#hotkey-disable-global")) {
+      const globalItems = getCustomHotkeys();
+      if (!globalItems.some(item => item.scope === "global")) return;
+      if (!window.confirm("Отключить все глобальные сочетания? Они останутся в списке, но будут работать только внутри AUREON.")) return;
+      saveCustomHotkeys(globalItems.map(item => ({ ...item, scope: "in-app" })));
+      return;
+    }
+    const scopeToggle = event.target.closest("[data-hotkey-scope-toggle]");
+    if (scopeToggle) {
+      const id = scopeToggle.dataset.hotkeyScopeToggle;
+      const nextScope = scopeToggle.dataset.nextScope;
+      const current = getCustomHotkeys();
+      if (nextScope === "global" && current.filter(item => item.scope === "global").length >= 32) {
+        toast("Достигнут лимит в 32 глобальных сочетания.");
+        return;
+      }
+      if (nextScope === "global" && !window.confirm("Глобальное сочетание будет перехватываться Windows, пока AUREON запущен, даже в другом приложении. Продолжить?")) return;
+      saveCustomHotkeys(current.map(item => item.id === id ? { ...item, scope: nextScope } : item));
       return;
     }
     const remove = event.target.closest("[data-hotkey-remove]");
