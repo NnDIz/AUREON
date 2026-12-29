@@ -710,9 +710,9 @@ std::string RestoreStartupItem(const std::wstring& token)
         }
         const LONG setStatus = RegSetValueExW(target, valueName.c_str(), 0, type,
             raw.empty() ? nullptr : raw.data(), static_cast<DWORD>(raw.size()));
+        const LONG flushStatus = setStatus == ERROR_SUCCESS ? RegFlushKey(target) : ERROR_SUCCESS;
         RegCloseKey(target);
         if (setStatus != ERROR_SUCCESS) return WideToUtf8(Result(setStatus == ERROR_ACCESS_DENIED ? L"access_denied" : L"restore_failed"));
-        const LONG flushStatus = RegFlushKey(target);
         if (flushStatus != ERROR_SUCCESS) return WideToUtf8(Result(L"restore_flush_failed"));
         DeleteBackupKey(token);
         return WideToUtf8(Result(L"restored"));
