@@ -550,7 +550,10 @@ namespace {
                             long long writeTime = 0;
                             try { writeTime = std::stoll(writeTimeText); } catch (...) { writeTime = 0; }
                             const uint64_t size = (static_cast<uint64_t>(sizeHigh) << 32) | sizeLow;
-                            if (IsAllowedStartupPath(original) && GetLocalBackupDirectory(token, expectedDirectory)) {
+                            const std::wstring identity = original.lexically_normal().wstring() + L"|" +
+                                std::to_wstring(size) + L"|" + std::to_wstring(writeTime);
+                            if (MakeToken(L"file-", identity) == token &&
+                                IsAllowedStartupPath(original) && GetLocalBackupDirectory(token, expectedDirectory)) {
                                 const auto expectedBackup = expectedDirectory / original.filename();
                                 std::error_code ec;
                                 if (backup.lexically_normal() == expectedBackup.lexically_normal() &&
