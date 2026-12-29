@@ -1039,19 +1039,20 @@
       bridgeState.fileFilter = event.currentTarget.value;
       renderFileManagerBody();
     });
-    content.querySelector("#file-delete-selected")?.addEventListener("click", requestFileDelete);
-    content.querySelector("#file-open-selected")?.addEventListener("click", () => {
-      const item = bridgeState.fileSelected;
-      if (item?.isDirectory && item.canOpen) {
-        bridgeState.fileSelected = null;
-        bridgeState.resourcePath = "";
-        bridgeState.fileBlockers = [];
-        bridgeState.fileBlockerMessage = null;
-        bridgeState.fileFilter = "";
-        requestFileBrowser(item.path);
+        content.addEventListener("click", event => {
+      if (event.target.closest("#file-delete-selected")) { requestFileDelete(); return; }
+      if (event.target.closest("#file-open-selected")) {
+        const item = bridgeState.fileSelected;
+        if (item?.isDirectory && item.canOpen) {
+          bridgeState.fileSelected = null;
+          bridgeState.resourcePath = "";
+          bridgeState.fileBlockers = [];
+          bridgeState.fileBlockerMessage = null;
+          bridgeState.fileFilter = "";
+          requestFileBrowser(item.path);
+        }
+        return;
       }
-    });
-    content.addEventListener("click", event => {
       const drive = event.target.closest("[data-drive-path]");
       if (drive) { bridgeState.fileSelected = null; bridgeState.resourcePath = ""; bridgeState.fileBlockers = []; bridgeState.fileBlockerMessage = null; requestFileBrowser(drive.dataset.drivePath); return; }
       const row = event.target.closest("[data-file-entry]");
