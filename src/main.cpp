@@ -22,6 +22,7 @@ namespace {
     ComPtr<ICoreWebView2> g_webView;
     std::wstring g_uiPageUrl;
     bool g_databaseReady = false;
+    HWND g_mainWindow = nullptr;
     constexpr UINT WM_APP_PROCESS_RESULT = WM_APP + 0x31;
     struct ProcessScanResult {
         std::wstring requestId;
@@ -268,6 +269,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         return 1;
     }
 
+    g_mainWindow = hwnd;
     ShowWindow(hwnd, showCommand);
     UpdateWindow(hwnd);
     InitializeWebView(hwnd);
