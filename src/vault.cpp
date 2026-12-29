@@ -38,6 +38,8 @@ namespace {
 #ifdef AUREON_VAULT_TESTING
     std::filesystem::path g_testRoot;
     bool g_testFailRestoreReplace = false;
+    bool g_testFailRestoreReopen = false;
+    bool g_testFailBackupWrite = false;
 #endif
     std::array<BYTE, kKeyBytes> g_key{};
     bool g_unlocked = false;
@@ -503,6 +505,9 @@ namespace {
             DWORD chunk=static_cast<DWORD>(std::min<size_t>(size-offset,1024*1024)),written=0;
             if(!WriteFile(file,data+offset,chunk,&written,nullptr)||written!=chunk){ok=false;break;}
             offset+=written;
+#ifdef AUREON_VAULT_TESTING
+            if(g_testFailBackupWrite){g_testFailBackupWrite=false;ok=false;break;}
+#endif
         }
         if(ok)ok=FlushFileBuffers(file)!=FALSE;
         CloseHandle(file);if(!ok)DeleteFileW(path.c_str());return ok;
@@ -681,6 +686,14 @@ void SetTestRestoreReplaceFailure(bool fail) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_testFailRestoreReplace = fail;
 }
+void SetTestRestoreReopenFailure(bool fail) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_testFailRestoreReopen = fail;
+}
+void SetTestBackupWriteFailure(bool fail) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_testFailBackupWrite = fail;
+}
 #endif
 
 
@@ -852,7 +865,14 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
         return Error(reopened?L"backup_replace_failed":L"backup_replace_failed_reopen_failed");
     }
 
-    if(!OpenDb()){
+    bool reopenedNewDatabase=false;
+#ifdef AUREON_VAULT_TESTING
+    if(g_testFailRestoreReopen){g_testFailRestoreReopen=false;reopenedNewDatabase=false;}
+    else reopenedNewDatabase=OpenDb();
+#else
+    reopenedNewDatabase=OpenDb();
+#endif
+    if(!reopenedNewDatabase){
         DeleteFileW(livePath.c_str());
         DeleteFileW((livePath.wstring()+L"-wal").c_str());
         DeleteFileW((livePath.wstring()+L"-shm").c_str());
