@@ -329,12 +329,25 @@ bool ReadString(HKEY key, const wchar_t* name, std::wstring& value) {
     return true;
 }
 
+bool BackupExists(const std::wstring& token) {
+    if (!ValidTaskToken(token)) return false;
+    const std::wstring keyPath = std::wstring(kBackupRoot) + L"\\" + token;
+    HKEY key = nullptr;
+    const LONG status = RegOpenKeyExW(HKEY_CURRENT_USER, keyPath.c_str(), 0, KEY_QUERY_VALUE, &key);
+    if (key) RegCloseKey(key);
+    return status == ERROR_SUCCESS;
+}
+
 bool CreateBackup(const TaskEntry& item) {
     const std::wstring keyPath = std::wstring(kBackupRoot) + L"\\" + item.token;
     HKEY key = nullptr;
     DWORD disposition = 0;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, keyPath.c_str(), 0, nullptr, 0,
         KEY_SET_VALUE | KEY_QUERY_VALUE, nullptr, &key, &disposition) != ERROR_SUCCESS) return false;
+    if (disposition != REG_CREATED_NEW_KEY) {
+        RegCloseKey(key);
+        return false;
+    }
     const bool ok = WriteString(key, L"taskPath", item.path) &&
         WriteString(key, L"name", item.name) &&
         WriteString(key, L"trigger", item.trigger) &&
@@ -465,6 +478,7 @@ std::string DisableScheduledTask(const std::wstring& token) {
     ComPtr<IRegisteredTask> task;
     if (!FindTaskByToken(service.Get(), token, item, task)) return WideToUtf8(Result(L"item_changed_or_missing"));
     if (!item.enabled) return WideToUtf8(Result(L"task_already_disabled"));
+    if (BackupExists(token)) return WideToUtf8(Result(L"backup_exists"));
     if (!CreateBackup(item)) return WideToUtf8(Result(L"backup_failed"));
 
     std::wstring xml;
@@ -472,15 +486,21 @@ std::string DisableScheduledTask(const std::wstring& token) {
         DeleteBackup(token);
         return WideToUtf8(Result(L"item_changed_or_missing"));
     }
+    VARIANT_BOOL before = VARIANT_FALSE;
+    if (FAILED(task->get_Enabled(&before)) || before != VARIANT_TRUE) {
+        DeleteBackup(token);
+        return WideToUtf8(Result(L"task_already_disabled"));
+    }
     const HRESULT change = task->put_Enabled(VARIANT_FALSE);
+    VARIANT_BOOL enabled = VARIANT_TRUE;
+    const HRESULT verify = task->get_Enabled(&enabled);
+    if (SUCCEEDED(verify) && enabled == VARIANT_FALSE)
+        return WideToUtf8(Result(L"disabled"));
     if (FAILED(change)) {
         DeleteBackup(token);
         return WideToUtf8(Result(change == E_ACCESSDENIED ? L"access_denied" : L"task_disable_failed"));
     }
-    VARIANT_BOOL enabled = VARIANT_TRUE;
-    if (FAILED(task->get_Enabled(&enabled)) || enabled != VARIANT_FALSE)
-        return WideToUtf8(Result(L"task_state_unconfirmed"));
-    return WideToUtf8(Result(L"disabled"));
+    return WideToUtf8(Result(L"task_state_unconfirmed"));
 }
 
 std::string RestoreScheduledTask(const std::wstring& token) {
