@@ -307,7 +307,8 @@
       "appearance.density": "comfortable",
       "appearance.animations": "on",
       "general.startPage": "Главная",
-      "notifications.enabled": "on"
+      "notifications.enabled": "on",
+      "hotkeys.custom": "[]"
     };
     const disabled = !bridgeState.connected || !bridgeState.databaseReady || !bridgeState.settingsLoaded || Boolean(bridgeState.settingSaveRequestId);
     const select = (key, options) => '<select class="settings-select" data-setting-key="' + esc(key) + '" ' + (disabled ? "disabled" : "") + '>' +
@@ -323,6 +324,113 @@
       '<label class="settings-row"><span><strong>Всплывающие уведомления</strong><small>Короткие сообщения о результатах операций</small></span>' + select("notifications.enabled", [["on","Включены"],["off","Выключены"]]) + '</label></article></section>' +
       '<section class="settings-footer"><div><strong>Хранение настроек</strong><p>' + (bridgeState.databaseReady ? 'SQLite · %LOCALAPPDATA%\\AUREON\\aureon.db' : 'Локальная база недоступна. Настройки только для просмотра.') + '</p></div><span id="settings-save-status">' +
       (bridgeState.settingsError ? esc(bridgeState.settingsError) : (bridgeState.settingSaveRequestId ? "Сохранение…" : (!bridgeState.connected ? "Ожидаем системный мост" : (!bridgeState.databaseReady ? "Локальная база недоступна" : (bridgeState.settingsLoaded ? "Все изменения сохранены" : "Загрузка настроек…"))))) + '</span></section>';
+  }
+
+  function getCustomHotkeys() {
+    try {
+      const raw = bridgeState.settings?.["hotkeys.custom"] || "[]";
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(item => item && typeof item.id === "string" &&
+        typeof item.combo === "string" &&
+        /^(?=.*(?:Ctrl|Alt))(?:(?:Ctrl|Alt|Shift)\+){1,2}(?:[A-Z0-9]|F(?:[1-9]|1[0-2]))$/.test(item.combo) &&
+        customHotkeyActions.some(action => action[0] === item.action));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function renderHotkeysManager() {
+    const custom = getCustomHotkeys();
+    const available = bridgeState.connected && bridgeState.databaseReady && bridgeState.settingsLoaded;
+    const busy = Boolean(bridgeState.settingSaveRequestId);
+    const actionOptions = customHotkeyActions.map(([value, label]) =>
+      '<option value="' + esc(value) + '">' + esc(label) + '</option>').join("");
+    const rows = custom.length ? custom.map(item => {
+      const label = customHotkeyActions.find(action => action[0] === item.action)?.[1] || item.action;
+      return '<article class="custom-hotkey-row"><kbd>' + esc(item.combo) + '</kbd><span>' + esc(label) + '</span><button type="button" class="hotkey-remove" data-hotkey-remove="' + esc(item.id) + '" ' + (busy || !available ? "disabled" : "") + '>Удалить</button></article>';
+    }).join("") : '<div class="hotkey-empty">Пока нет собственных сочетаний. Добавь первое ниже.</div>';
+    const catalogRows = hotkeyCatalog.map((item, index) => {
+      const searchText = (item[1] + " " + item[2] + " " + item[0]).toLocaleLowerCase("ru");
+      return '<article class="hotkey-catalog-row" data-hotkey-row data-category="' + esc(item[0]) + '" data-search="' + esc(searchText) + '"><span class="hotkey-category">' + esc(item[0]) + '</span><kbd>' + esc(item[1]) + '</kbd><p>' + esc(item[2]) + '</p></article>';
+    }).join("");
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⌨</div><div class="workspace-copy"><div class="eyebrow">СПРАВОЧНИК / PERSONAL SHORTCUTS</div><h2>Горячие клавиши</h2><p>Справочник часто используемых сочетаний Windows и популярных приложений. Создавай собственные сочетания для навигации внутри AUREON.</p></div><span class="workspace-status">Каталог</span></section>' +
+      '<section class="hotkey-custom-panel"><div class="section-heading"><div><div class="eyebrow">ТВОИ СОЧЕТАНИЯ</div><h2>Быстрые действия AUREON</h2></div><span class="section-hint">' + custom.length + ' добавлено</span></div>' +
+      '<div class="custom-hotkey-list">' + rows + '</div>' +
+      '<div class="hotkey-add-form"><label class="hotkey-field"><span>Сочетание клавиш</span><input id="hotkey-capture" type="text" readonly placeholder="Нажми комбинацию" ' + (!available || busy ? "disabled" : "") + '></label>' +
+      '<label class="hotkey-field"><span>Действие</span><select id="hotkey-action" ' + (!available || busy ? "disabled" : "") + '>' + actionOptions + '</select></label>' +
+      '<button type="button" id="hotkey-add" class="hotkey-add-button" ' + (!available || busy ? "disabled" : "") + '>Добавить сочетание</button></div>' +
+      '<p class="hotkey-hint">Работают внутри окна AUREON. Для добавления требуется Ctrl или Alt; системные и глобальные сочетания не перехватываются.</p>' +
+      '<p class="hotkey-save-status" id="hotkey-save-status">' + (bridgeState.settingSaveRequestId ? "Сохранение…" : (available ? "Изменения сохраняются локально." : "Подключи системный мост и локальную базу настроек.")) + '</p></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">СПРАВОЧНИК</div><h2>Сочетания Windows и приложений</h2></div><span class="section-hint">' + hotkeyCatalog.length + ' сочетаний</span></div>' +
+      '<div class="hotkey-filter-bar"><input id="hotkey-filter" type="search" placeholder="Поиск по клавише или описанию…"><select id="hotkey-category"><option value="">Все категории</option><option>Windows</option><option>Проводник</option><option>Текст</option><option>Браузер</option><option>AUREON</option></select></div>' +
+      '<div class="hotkey-catalog-list" id="hotkey-catalog-list">' + catalogRows + '</div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Границы текущей версии</strong><p>Собственные сочетания запускают только встроенные действия AUREON и работают, когда окно приложения активно. Глобальная регистрация через Windows RegisterHotKey и запуск произвольных команд пока не поддерживаются.</p></div></section>';
+  }
+
+  function filterHotkeyCatalog() {
+    const query = (document.getElementById("hotkey-filter")?.value || "").trim().toLocaleLowerCase("ru");
+    const category = document.getElementById("hotkey-category")?.value || "";
+    let visible = 0;
+    content.querySelectorAll("[data-hotkey-row]").forEach(row => {
+      const matches = (!category || row.dataset.category === category) && (!query || row.dataset.search.includes(query));
+      row.hidden = !matches;
+      if (matches) visible++;
+    });
+    const count = document.querySelector(".hotkey-catalog-count");
+    if (count) count.textContent = visible + " сочетаний";
+  }
+
+  function captureHotkey(event) {
+    const input = document.getElementById("hotkey-capture");
+    if (!input || event.target !== input) return false;
+    event.preventDefault();
+    if (["Control","Alt","Shift","Meta"].includes(event.key)) return true;
+    const key = /^[a-z0-9]$/i.test(event.key) ? event.key.toUpperCase() :
+      (/^F(?:[1-9]|1[0-2])$/i.test(event.key) ? event.key.toUpperCase() : "");
+    const modifiers = [];
+    if (event.ctrlKey) modifiers.push("Ctrl");
+    if (event.altKey) modifiers.push("Alt");
+    if (event.shiftKey) modifiers.push("Shift");
+    if (!key || (!event.ctrlKey && !event.altKey)) {
+      input.value = "";
+      input.dataset.combo = "";
+      const status = document.getElementById("hotkey-save-status");
+      if (status) status.textContent = "Используй Ctrl или Alt вместе с буквой, цифрой или F1–F12.";
+      return true;
+    }
+    const combo = modifiers.join("+") + "+" + key;
+    input.value = combo;
+    input.dataset.combo = combo;
+    return true;
+  }
+
+  function runCustomHotkey(event) {
+    if (!bridgeState.settingsLoaded) return false;
+    const target = event.target;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return false;
+    const key = /^[a-z0-9]$/i.test(event.key) ? event.key.toUpperCase() :
+      (/^F(?:[1-9]|1[0-2])$/i.test(event.key) ? event.key.toUpperCase() : "");
+    if (!key || (!event.ctrlKey && !event.altKey)) return false;
+    const modifiers = [];
+    if (event.ctrlKey) modifiers.push("Ctrl");
+    if (event.altKey) modifiers.push("Alt");
+    if (event.shiftKey) modifiers.push("Shift");
+    const combo = modifiers.join("+") + "+" + key;
+    const match = getCustomHotkeys().find(item => item.combo === combo);
+    if (!match) return false;
+    event.preventDefault();
+    if (match.action === "open-home") selectWorkspace("Главная");
+    else if (match.action === "open-search") { search.focus(); search.select(); }
+    else if (match.action === "open-performance") selectWorkspace("Производительность");
+    else if (match.action === "open-startup") selectWorkspace("Автозагрузка");
+    else if (match.action === "open-files") selectWorkspace("Файловый менеджер");
+    return true;
+  }
+
+  function saveCustomHotkeys(next) {
+    if (!bridgeState.settingsLoaded || bridgeState.settingSaveRequestId) return;
+    saveSetting("hotkeys.custom", JSON.stringify(next));
   }
 
   function requestRecentEvents() {
@@ -1285,6 +1393,7 @@
     else if (name === "Автозагрузка") renderStartupManager();
     else if (name === "Службы Windows") renderServiceManager();
     else if (name === "Расширения и настройки") renderSettings();
+    else if (name === "Горячие клавиши") renderHotkeysManager();
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
@@ -1294,6 +1403,32 @@
   content.addEventListener("change", event => {
     const field = event.target.closest("[data-setting-key]");
     if (field) saveSetting(field.dataset.settingKey, field.value);
+    if (event.target.id === "hotkey-category") filterHotkeyCatalog();
+  });
+  content.addEventListener("input", event => {
+    if (event.target.id === "hotkey-filter") filterHotkeyCatalog();
+  });
+  document.addEventListener("click", event => {
+    if (event.target.closest("#hotkey-add")) {
+      const capture = document.getElementById("hotkey-capture");
+      const combo = capture?.dataset.combo || "";
+      const action = document.getElementById("hotkey-action")?.value || "";
+      const custom = getCustomHotkeys();
+      if (!combo) { toast("Сначала нажми сочетание клавиш."); return; }
+      if (combo === "Ctrl+K" || custom.some(item => item.combo === combo)) {
+        toast("Это сочетание уже используется или зарезервировано.");
+        return;
+      }
+      if (!customHotkeyActions.some(item => item[0] === action)) return;
+      const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+      saveCustomHotkeys([...custom, { id, combo, action }]);
+      return;
+    }
+    const remove = event.target.closest("[data-hotkey-remove]");
+    if (remove) {
+      const id = remove.dataset.hotkeyRemove;
+      saveCustomHotkeys(getCustomHotkeys().filter(item => item.id !== id));
+    }
   });
 
   search.addEventListener("input", () => buildNavigation(search.value));
@@ -1316,6 +1451,8 @@
     document.getElementById("sidebar").classList.toggle("mobile-open");
   });
   document.addEventListener("keydown", event => {
+    if (captureHotkey(event)) return;
+    if (runCustomHotkey(event)) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       search.focus();
@@ -1345,6 +1482,7 @@
           bridgeState.settingsError = null;
           applySettings();
           if (activeWorkspace === "Расширения и настройки") renderSettings();
+          if (activeWorkspace === "Горячие клавиши") renderHotkeysManager();
           if (firstLoad && activeWorkspace === "Главная" && message.data["general.startPage"] && message.data["general.startPage"] !== "Главная")
             selectWorkspace(message.data["general.startPage"]);
         } else {
@@ -1359,10 +1497,12 @@
           bridgeState.settingsError = null;
           applySettings();
           if (activeWorkspace === "Расширения и настройки") renderSettings();
+          if (activeWorkspace === "Горячие клавиши") renderHotkeysManager();
           toast("Настройка сохранена.");
         } else {
           bridgeState.settingsError = "Не удалось сохранить настройку. Проверьте подключение к базе.";
           if (activeWorkspace === "Расширения и настройки") renderSettings();
+          else if (activeWorkspace === "Горячие клавиши") renderHotkeysManager();
           else toast(bridgeState.settingsError);
         }
       } else if (message.type === "recent-events-result" && message.requestId === bridgeState.eventsRequestId) {
