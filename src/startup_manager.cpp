@@ -22,16 +22,16 @@ namespace {
         for (wchar_t ch : value) {
             switch (ch) {
             case L'"': out += L"\\\""; break;
-            case L'\\': out += L"\\\\\\\\"; break;
-            case L'\b': out += L"\\\\b"; break;
-            case L'\f': out += L"\\\\f"; break;
-            case L'\n': out += L"\\\\n"; break;
-            case L'\r': out += L"\\\\r"; break;
-            case L'\t': out += L"\\\\t"; break;
+            case L'\\': out += L"\\\\"; break;
+            case L'\b': out += L"\\b"; break;
+            case L'\f': out += L"\\f"; break;
+            case L'\n': out += L"\\n"; break;
+            case L'\r': out += L"\\r"; break;
+            case L'\t': out += L"\\t"; break;
             default:
                 if (ch < 0x20) {
                     wchar_t buffer[7]{};
-                    swprintf_s(buffer, L"\\\\u%04x", static_cast<unsigned int>(ch));
+                    swprintf_s(buffer, L"\\u%04x", static_cast<unsigned int>(ch));
                     out += buffer;
                 } else out += ch;
             }
