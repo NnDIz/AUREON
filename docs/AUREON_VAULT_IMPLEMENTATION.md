@@ -1,5 +1,7 @@
 # AUREON Vault — implementation contract
 
+> Implementation snapshot (2026-12-29): the native baseline now includes AES-256-GCM record encryption, DPAPI current-user key wrapping, a dedicated SQLite file, and a WebView2 request bridge. The UI supports local setup, unlock, list, on-demand reveal/copy, create, delete, manual lock, five-minute inactivity lock, and lock when the WebView becomes hidden. This is an early development implementation, not a security-audited release. Windows Hello, master-password/KDF unlock, recovery, encrypted backup, extension/native messaging, formal crypto tests, and Windows build validation remain incomplete. The current unlock mechanism is Windows-account DPAPI only and must not be described as biometric authentication.
+
 Status: foundation specification. This document is not a claim that Vault is implemented or security-audited.
 
 ## Product scope
@@ -28,7 +30,7 @@ A local-first credential vault inside AUREON. No cloud sync, telemetry, password
 - Never reuse a nonce with the same key.
 - Keep the DEK wrapped by a key-encryption key protected using Windows DPAPI with user scope. The DPAPI-protected blob is not itself the encryption key.
 - The master unlock secret must be processed with a memory-hard KDF (Argon2id via a vetted, pinned dependency) before it can participate in key-unwrapping. If the dependency is not present, do not silently substitute a weak custom KDF; keep this path disabled until dependency and parameters are reviewed.
-- Windows Hello is a user-verification gate, not a cryptographic primitive and not a substitute for key derivation. Use the supported Windows user-verification API; do not claim biometric proof if the platform only confirms user presence.
+- Windows Hello is a planned additional user-verification gate, not a cryptographic primitive and not a substitute for key derivation. It is not implemented in the current baseline. When added, use the supported Windows user-verification API; do not claim biometric proof if the platform only confirms user presence.
 - Constant-time comparison for authentication verifiers. Zero sensitive buffers with SecureZeroMemory / SecureZeroMemory-compatible routines on every exit path.
 
 ### Storage
@@ -42,7 +44,7 @@ A local-first credential vault inside AUREON. No cloud sync, telemetry, password
 
 ### Locking and lifecycle
 
-- Lock on explicit request, application exit, Windows session lock, user switch, and configurable inactivity timeout.
+- Lock on explicit request, application exit, WebView visibility loss, and five minutes of inactivity while the Vault workspace is active. Native Windows session-lock notifications and user-switch handling remain a release requirement.
 - On lock: zero in-memory DEK and decrypted record buffers, clear sensitive UI, cancel pending clipboard timers, and stop browser/native-messaging sessions.
 - Do not persist decrypted secrets in WebView localStorage, sessionStorage, IndexedDB, cache, or diagnostic logs.
 - Avoid passing secret values in URLs, command-line arguments, process environment, or window titles.
