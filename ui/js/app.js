@@ -1347,7 +1347,7 @@
           bridgeState.fileError = null;
           if (bridgeState.fileSelected && !bridgeState.fileEntries.some(item => item.path === bridgeState.fileSelected.path)) bridgeState.fileSelected = null;
         } else {
-          const errors = { invalid_path: "Путь имеет недопустимый формат или длину.", directory_unavailable: "Папка не найдена или путь указывает не на каталог.", directory_access_denied: "Нет доступа к этой папке.", collection_failed: "Не удалось прочитать содержимое папки." };
+          const errors = { invalid_path: "Путь имеет недопустимый формат или длину.", directory_unavailable: "Папка не найдена или путь указывает не на каталог.", directory_access_denied: "Нет доступа к этой папке.", reparse_directory_not_supported: "Переход в junction или символическую ссылку отключён.", collection_failed: "Не удалось прочитать содержимое папки." };
           bridgeState.fileError = errors[message.data?.error] || message.error || "Не удалось открыть папку.";
         }
         renderFileManagerBody();
@@ -1442,7 +1442,7 @@
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
       }
     });
-    window.chrome.webview.postMessage({type: "ui-ready", version: "0.9.0"});
+    window.chrome.webview.postMessage({type: "ui-ready", version: "0.10.0"});
   }
   buildNavigation();
   selectWorkspace("Главная");
