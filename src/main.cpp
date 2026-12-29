@@ -22,6 +22,7 @@
 #include "app_control.h"
 #include "file_manager.h"
 #include "personalization_manager.h"
+#include "power_manager.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -439,7 +440,8 @@ namespace {
             type != L"restore-service-startup" && type != L"get-hung-windows" &&
             type != L"find-resource-users" && type != L"close-process" &&
             type != L"get-file-browser" && type != L"delete-file" &&
-            type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper") return S_OK;
+            type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
+            type != L"get-power-plans" && type != L"set-power-plan") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -490,6 +492,33 @@ namespace {
                     requestId + L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }
+            return S_OK;
+        }
+
+        if (type == L"get-power-plans") {
+            const std::wstring data = Utf8ToWide(aureon::BuildPowerPlansJson());
+            const std::wstring response = L"{\"type\":\"power-plans-result\",\"requestId\":\"" +
+                requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
+            return S_OK;
+        }
+
+        if (type == L"set-power-plan") {
+            const auto planId = ReadJsonString(message, L"planId");
+            if (!ReadJsonBoolean(message, L"confirmed")) {
+                const std::wstring response = L"{\"type\":\"power-plan-result\",\"requestId\":\"" +
+                    requestId + L"\",\"ok\":false,\"error\":\"confirmation_required\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const auto data = Utf8ToWide(aureon::SetActivePowerPlanJson(planId));
+            const auto status = ReadJsonString(data, L"status");
+            const bool success = status == L"changed" || status == L"already_active";
+            aureon::LogEvent(success ? "info" : "warning", "power", "power.plan.change",
+                success ? "Windows power plan selection completed" : "Windows power plan selection failed");
+            const std::wstring response = L"{\"type\":\"power-plan-result\",\"requestId\":\"" +
+                requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
             return S_OK;
         }
 
