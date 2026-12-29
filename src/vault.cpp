@@ -558,31 +558,31 @@ namespace {
         if(check)sqlite3_finalize(check);sqlite3_close(db);return ok;
     }
     bool ValidateBackupDatabaseBytes(const std::vector<BYTE>& image,const std::array<BYTE,32>& recovery,const wchar_t** failure=nullptr) {
-        if(failure)*failure=L\"backup_validation_failed\";
+        if(failure)*failure=L"backup_validation_failed\";
         if(image.empty()||image.size()>kMaxBackupBytes||image.size()>static_cast<size_t>((std::numeric_limits<sqlite3_int64>::max)())) return false;
         sqlite3* db=nullptr;
-        if(sqlite3_open(":memory:",&db)!=SQLITE_OK){if(db)sqlite3_close(db);if(failure)*failure=L\"backup_database_open_failed\";return false;}
+        if(sqlite3_open(":memory:",&db)!=SQLITE_OK){if(db)sqlite3_close(db);if(failure)*failure=L"backup_database_open_failed\";return false;}
         bool ok=false;
         if(sqlite3_deserialize(db,"main",const_cast<unsigned char*>(image.data()),
-            static_cast<sqlite3_int64>(image.size()),static_cast<sqlite3_int64>(image.size()),SQLITE_DESERIALIZE_READONLY)!=SQLITE_OK){if(failure)*failure=L\"backup_database_deserialize_failed\";goto done;}
+            static_cast<sqlite3_int64>(image.size()),static_cast<sqlite3_int64>(image.size()),SQLITE_DESERIALIZE_READONLY)!=SQLITE_OK){if(failure)*failure=L"backup_database_deserialize_failed\";goto done;}
         {
             sqlite3_stmt* check=nullptr;
-            if(sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr)!=SQLITE_OK)goto done;
+            if(sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr)!=SQLITE_OK){if(failure)*failure=L"backup_database_integrity_failed";goto done;}
             const bool integrity=sqlite3_step(check)==SQLITE_ROW&&
                 sqlite3_column_text(check,0)&&strcmp(reinterpret_cast<const char*>(sqlite3_column_text(check,0)),"ok")==0&&
                 sqlite3_step(check)==SQLITE_DONE;
-            sqlite3_finalize(check);if(!integrity){if(failure)*failure=L\"backup_database_integrity_failed\";goto done;}
+            sqlite3_finalize(check);if(!integrity){if(failure)*failure=L"backup_database_integrity_failed\";goto done;}
         }
         {
             sqlite3_stmt* tables=nullptr;
-            if(sqlite3_prepare_v2(db,"SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('vault_meta','vault_entries')",-1,&tables,nullptr)!=SQLITE_OK)goto done;
+            if(sqlite3_prepare_v2(db,"SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('vault_meta','vault_entries')",-1,&tables,nullptr)!=SQLITE_OK){if(failure)*failure=L"backup_database_schema_invalid";goto done;}
             const bool valid=sqlite3_step(tables)==SQLITE_ROW&&sqlite3_column_int(tables,0)==2;
-            sqlite3_finalize(tables);if(!valid)goto done;
+            sqlite3_finalize(tables);if(!valid){if(failure)*failure=L"backup_database_schema_invalid";goto done;}
         }
         {
             sqlite3_stmt* st=nullptr;
-            if(sqlite3_prepare_v2(db,"SELECT meta_value FROM vault_meta WHERE meta_key='recovery_wrapper_v1'",-1,&st,nullptr)!=SQLITE_OK)goto done;
-            if(sqlite3_step(st)!=SQLITE_ROW){sqlite3_finalize(st);goto done;}
+            if(sqlite3_prepare_v2(db,"SELECT meta_value FROM vault_meta WHERE meta_key='recovery_wrapper_v1'",-1,&st,nullptr)!=SQLITE_OK){if(failure)*failure=L"backup_recovery_wrapper_invalid";goto done;}
+            if(sqlite3_step(st)!=SQLITE_ROW){sqlite3_finalize(st);if(failure)*failure=L"backup_recovery_wrapper_invalid";goto done;}
             const auto* p=static_cast<const BYTE*>(sqlite3_column_blob(st,0));const int n=sqlite3_column_bytes(st,0);
             std::vector<BYTE> blob;if(p&&n==77)blob.assign(p,p+n);sqlite3_finalize(st);
             if(blob.size()!=77||blob[0]!=1){Wipe(blob.data(),blob.size());goto done;}
@@ -592,10 +592,10 @@ namespace {
             const bool unwrapped=derived&&AesGcmDecrypt(recoveryKey.data(),blob.data()+17,blob.data()+29,blob.data()+45,32,
                 aad,static_cast<ULONG>(sizeof(aad)-1),dataKey.data(),written)&&written==32;
             Wipe(blob.data(),blob.size());Wipe(recoveryKey.data(),32);
-            if(!unwrapped){Wipe(dataKey.data(),32);if(failure)*failure=L\"backup_recovery_authentication_failed\";goto done;}
+            if(!unwrapped){Wipe(dataKey.data(),32);if(failure)*failure=L"backup_recovery_authentication_failed\";goto done;}
             const bool rowsValid=VerifyEncryptedEntries(db,dataKey.data());
             Wipe(dataKey.data(),32);
-            if(!rowsValid){if(failure)*failure=L\"backup_record_authentication_failed\";goto done;}
+            if(!rowsValid){if(failure)*failure=L"backup_record_authentication_failed\";goto done;}
         }
         ok=true;
     done:
@@ -685,7 +685,8 @@ std::wstring ValidateBackup(const std::wstring& source,const std::wstring& recov
         static_cast<ULONG>(length),container.data(),41,plain.data(),written)&&written==length;
     Wipe(container.data(),container.size());Wipe(backupKey.data(),32);
     if(!decrypted){Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_authentication_failed");}
-    const wchar_t* validationFailure=L"backup_validation_failed";\n    const bool valid=ValidateBackupDatabaseBytes(plain,recovery,&validationFailure);
+    const wchar_t* validationFailure=L"backup_validation_failed";
+    const bool valid=ValidateBackupDatabaseBytes(plain,recovery,&validationFailure);
     Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);
     return valid?L"{\"ok\":true,\"verified\":true,\"format\":1}":Error(validationFailure);
 }
