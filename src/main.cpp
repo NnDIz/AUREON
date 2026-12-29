@@ -185,6 +185,30 @@ namespace {
             (pos + 4 == json.size() || json[pos + 4] == L',' || json[pos + 4] == L'}');
     }
 
+    std::wstring EscapeJsonString(const std::wstring& value)
+    {
+        std::wstring result;
+        result.reserve(value.size() + 16);
+        for (const wchar_t ch : value) {
+            switch (ch) {
+            case L'"': result += L"\\\""; break;
+            case L'\\': result += L"\\\\"; break;
+            case L'\b': result += L"\\b"; break;
+            case L'\f': result += L"\\f"; break;
+            case L'\n': result += L"\\n"; break;
+            case L'\r': result += L"\\r"; break;
+            case L'\t': result += L"\\t"; break;
+            default:
+                if (ch < 0x20) {
+                    wchar_t buffer[7]{};
+                    swprintf_s(buffer, L"\\u%04x", static_cast<unsigned int>(ch));
+                    result += buffer;
+                } else result += ch;
+            }
+        }
+        return result;
+    }
+
     bool ParseHotkeyCombination(const std::wstring& combo, UINT& modifiers, UINT& virtualKey)
     {
         modifiers = MOD_NOREPEAT;
@@ -264,9 +288,9 @@ namespace {
             }
             if (depth != 0 || inString) return false;
             const std::wstring item = json.substr(objectStart, pos - objectStart);
-            const auto scope = ReadJsonString(item, L"scope");
-            if (scope.empty() || scope == L"in-app") continue;
-            if (scope != L"global") return false;
+            auto scope = ReadJsonString(item, L"scope");
+            if (scope.empty()) scope = L"in-app";
+            if (scope != L"in-app" && scope != L"global") return false;
             const auto combo = ReadJsonString(item, L"combo");
             const auto action = ReadJsonString(item, L"action");
             static const std::vector<std::wstring> allowedActions = {
@@ -274,9 +298,10 @@ namespace {
             };
             UINT modifiers = 0, virtualKey = 0;
             if (!ParseHotkeyCombination(combo, modifiers, virtualKey) ||
-                IsReservedGlobalHotkey(combo) ||
+                (scope == L"global" && IsReservedGlobalHotkey(combo)) ||
                 std::find(allowedActions.begin(), allowedActions.end(), action) == allowedActions.end())
                 return false;
+            if (scope == L"in-app") continue;
             if (std::any_of(output.begin(), output.end(), [&](const GlobalHotkey& entry) {
                 return entry.combo == combo;
             })) return false;
@@ -371,6 +396,13 @@ namespace {
 
         const auto type = ReadJsonString(message, L"type");
         if (type == L"ui-ready") {
+            if (g_databaseReady) {
+                const auto stored = Utf8ToWide(aureon::ReadSettingsJson());
+                const auto hotkeys = ReadJsonString(stored, L"hotkeys.custom");
+                std::wstring hotkeyError;
+                if (!hotkeys.empty() && !ApplyGlobalHotkeys(hotkeys, hotkeyError))
+                    aureon::LogEvent("warning", "hotkeys", "hotkeys.restore_failed", "One or more saved global shortcuts could not be registered");
+            }
             aureon::LogEvent("info", "application", "ui.ready", "User interface connected to native host");
             sender->PostWebMessageAsJson(g_databaseReady
                 ? L"{\"type\":\"bridge-status\",\"connected\":true,\"databaseReady\":true}"
@@ -776,17 +808,36 @@ namespace {
         } else if (type == L"set-setting") {
             const auto key = ReadJsonString(message, L"key");
             const auto value = ReadJsonString(message, L"value");
-            const bool saved = aureon::SetAppSetting(WideToUtf8(key), WideToUtf8(value));
+            const bool isHotkeySetting = key == L"hotkeys.custom";
+            std::wstring hotkeyError;
+            bool hotkeysApplied = false;
+            std::wstring previousHotkeys;
+            if (isHotkeySetting) {
+                previousHotkeys = ReadJsonString(Utf8ToWide(aureon::ReadSettingsJson()), L"hotkeys.custom");
+                hotkeysApplied = ApplyGlobalHotkeys(value, hotkeyError);
+            }
+            const bool saved = (!isHotkeySetting || hotkeysApplied) &&
+                aureon::SetAppSetting(WideToUtf8(key), WideToUtf8(value));
             if (saved) {
-                aureon::LogEvent("info", "settings", "settings.updated", "Application preference updated");
+                aureon::LogEvent("info", isHotkeySetting ? "hotkeys" : "settings",
+                    isHotkeySetting ? "hotkeys.updated" : "settings.updated",
+                    isHotkeySetting ? "Global shortcut configuration updated" : "Application preference updated");
                 const std::wstring response = L"{\"type\":\"setting-result\",\"requestId\":\"" +
-                    requestId + L"\",\"ok\":true,\"key\":\"" + key +
-                    L"\",\"value\":\"" + value + L"\"}";
+                    requestId + L"\",\"ok\":true,\"key\":\"" + EscapeJsonString(key) +
+                    L"\",\"value\":\"" + EscapeJsonString(value) + L"\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             } else {
-                aureon::LogEvent("warning", "settings", "settings.update_rejected", "Application preference update rejected");
+                if (isHotkeySetting && hotkeysApplied && !previousHotkeys.empty()) {
+                    std::wstring rollbackError;
+                    ApplyGlobalHotkeys(previousHotkeys, rollbackError);
+                }
+                aureon::LogEvent("warning", isHotkeySetting ? "hotkeys" : "settings",
+                    isHotkeySetting ? "hotkeys.update_rejected" : "settings.update_rejected",
+                    isHotkeySetting ? "Global shortcut configuration rejected" : "Application preference update rejected");
+                const wchar_t* error = isHotkeySetting && !hotkeyError.empty()
+                    ? hotkeyError.c_str() : L"invalid_or_unavailable_setting";
                 const std::wstring response = L"{\"type\":\"setting-result\",\"requestId\":\"" +
-                    requestId + L"\",\"ok\":false,\"error\":\"invalid_or_unavailable_setting\"}";
+                    requestId + L"\",\"ok\":false,\"error\":\"" + error + L"\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }
         }
@@ -807,6 +858,16 @@ namespace {
         case WM_SIZE:
             ResizeWebView(hwnd);
             return 0;
+        case WM_HOTKEY: {
+            const auto found = std::find_if(g_globalHotkeys.begin(), g_globalHotkeys.end(),
+                [&](const GlobalHotkey& entry) { return entry.id == static_cast<int>(wParam); });
+            if (found != g_globalHotkeys.end() && g_webView && !g_shuttingDown.load()) {
+                const std::wstring response = L"{\"type\":\"global-hotkey-action\",\"action\":\"" +
+                    found->action + L"\"}";
+                g_webView->PostWebMessageAsJson(response.c_str());
+            }
+            return 0;
+        }
         case WM_APP_PROCESS_RESULT: {
             std::unique_ptr<ProcessScanResult> result(reinterpret_cast<ProcessScanResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
@@ -915,6 +976,8 @@ namespace {
         }
         case WM_DESTROY:
             g_shuttingDown.store(true);
+            for (const auto& entry : g_globalHotkeys) UnregisterHotKey(hwnd, entry.id);
+            g_globalHotkeys.clear();
             if (g_processWorker.joinable()) g_processWorker.join();
             if (g_actionWorker.joinable()) g_actionWorker.join();
             if (g_startupWorker.joinable()) g_startupWorker.join();
