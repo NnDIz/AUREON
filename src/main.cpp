@@ -441,7 +441,7 @@ namespace {
             type != L"find-resource-users" && type != L"close-process" &&
             type != L"get-file-browser" && type != L"delete-file" &&
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
-            type != L"get-power-plans" && type != L"set-power-plan") return S_OK;
+            type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -518,6 +518,28 @@ namespace {
                 success ? "Windows power plan selection completed" : "Windows power plan selection failed");
             const std::wstring response = L"{\"type\":\"power-plan-result\",\"requestId\":\"" +
                 requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
+            return S_OK;
+        }
+
+        if (type == L"power-action") {
+            const action = ReadJsonString(message, L"action");
+            if (!ReadJsonBoolean(message, L"confirmed")) {
+                const response = L"{\"type\":\"power-action-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"confirmation_required\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            std::wstring error;
+            const bool success = aureon::ExecutePowerAction(action, error);
+            const bool validAction = action == L"lock" || action == L"sleep" ||
+                action == L"hibernate" || action == L"shutdown" || action == L"restart";
+            aureon::LogEvent(success ? "info" : "warning", "power", "power.action",
+                success ? "User-requested Windows power action accepted" : "User-requested Windows power action failed");
+            const std::wstring response = L"{\"type\":\"power-action-result\",\"requestId\":\"" + requestId +
+                L"\",\"ok\":" + (success ? L"true" : L"false") +
+                (success ? L",\"action\":\"" + EscapeJsonString(action) + L"\"}" :
+                    L",\"error\":\"" + EscapeJsonString(validAction ? error : L"unsupported_action") + L"\"}");
             sender->PostWebMessageAsJson(response.c_str());
             return S_OK;
         }
