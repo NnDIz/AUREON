@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cwchar>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -118,15 +119,6 @@ namespace {
         wchar_t buffer[32]{};
         swprintf_s(buffer, L"svc-%016llx", static_cast<unsigned long long>(ServiceHash(name)));
         return buffer;
-    }
-
-    bool DecodeToken(const std::wstring& token, std::wstring& name) {
-        if (token.size() != 20 || token.compare(0, 4, L"svc-") != 0) return false;
-        for (size_t i = 4; i < token.size(); ++i) {
-            if (!((token[i] >= L'0' && token[i] <= L'9') ||
-                  (token[i] >= L'a' && token[i] <= L'f'))) return false;
-        }
-        return false;
     }
 
     bool ReadConfig(SC_HANDLE service, ServiceConfig& item) {
@@ -243,6 +235,10 @@ namespace {
 
     bool SaveBackup(const ServiceConfig& item, DWORD targetStart, DWORD targetDelayed) {
         const std::wstring token = TokenFor(item.name);
+        HKEY root = nullptr;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, kBackupRoot, 0, nullptr, 0,
+            KEY_CREATE_SUB_KEY, nullptr, &root, nullptr) != ERROR_SUCCESS) return false;
+        RegCloseKey(root);
         const std::wstring path = std::wstring(kBackupRoot) + L"\\" + token;
         HKEY key = nullptr;
         DWORD disposition = 0;
@@ -263,6 +259,19 @@ namespace {
         RegCloseKey(key);
         if (!saved) RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str());
         return saved;
+    }
+
+    bool BackupExists(const std::wstring& name) {
+        const std::wstring token = TokenFor(name);
+        const std::wstring path = std::wstring(kBackupRoot) + L"\\" + token;
+        HKEY key = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+            return false;
+        std::wstring savedName;
+        const bool valid = ReadBackupString(key, L"ServiceName", savedName) &&
+            _wcsicmp(savedName.c_str(), name.c_str()) == 0;
+        RegCloseKey(key);
+        return valid;
     }
 
     bool DeleteBackup(const std::wstring& token) {
@@ -327,9 +336,6 @@ namespace {
         for (size_t i = 4; i < token.size(); ++i)
             if (!((token[i] >= L'0' && token[i] <= L'9') ||
                   (token[i] >= L'a' && token[i] <= L'f'))) return false;
-        DWORD bytes = 0;
-        if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services",
-            nullptr, RRF_RT_ANY, nullptr, nullptr, &bytes) == ERROR_SUCCESS) return false;
         // The token is an opaque hash. Resolve it only against the live SCM inventory.
         DWORD needed = 0, count = 0, resume = 0;
         EnumServicesStatusExW(manager, SC_ENUM_PROCESS_INFO,
@@ -461,6 +467,14 @@ std::string ControlServiceSafe(const std::wstring& token, const std::wstring& ac
         CloseServiceHandle(service); CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(L"protected_service"));
     }
+    CloseServiceHandle(service);
+    service = OpenServiceW(manager, name.c_str(),
+        SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | SERVICE_ENUMERATE_DEPENDENTS |
+        SERVICE_START | SERVICE_STOP);
+    if (!service) {
+        CloseServiceHandle(manager);
+        return ResultUtf8(StatusJson(GetLastError() == ERROR_ACCESS_DENIED ? L"access_denied" : L"service_open_failed"));
+    }
     if (action == L"start") {
         if (item.startValue == SERVICE_DISABLED) {
             CloseServiceHandle(service); CloseServiceHandle(manager);
@@ -551,7 +565,13 @@ std::string SetServiceStartupType(const std::wstring& token, const std::wstring&
         CloseServiceHandle(service); CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(L"protected_service"));
     }
-    if (item.startValue == target && (!item.delayed || target == SERVICE_AUTO_START)) {
+    CloseServiceHandle(service);
+    service = OpenServiceW(manager, name.c_str(), SERVICE_QUERY_CONFIG | SERVICE_CHANGE_CONFIG);
+    if (!service) {
+        CloseServiceHandle(manager);
+        return ResultUtf8(StatusJson(GetLastError() == ERROR_ACCESS_DENIED ? L"access_denied" : L"service_open_failed"));
+    }
+    if (item.startValue == target && (target != SERVICE_AUTO_START || !item.delayed)) {
         CloseServiceHandle(service); CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(L"start_type_unchanged"));
     }
@@ -583,6 +603,12 @@ std::string RestoreServiceStartupType(const std::wstring& token) {
     if (!ReadServiceByToken(manager, token, name, service, item)) {
         CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(L"service_not_found"));
+    }
+    CloseServiceHandle(service);
+    service = OpenServiceW(manager, name.c_str(), SERVICE_QUERY_CONFIG | SERVICE_CHANGE_CONFIG);
+    if (!service) {
+        CloseServiceHandle(manager);
+        return ResultUtf8(StatusJson(GetLastError() == ERROR_ACCESS_DENIED ? L"access_denied" : L"service_open_failed"));
     }
     HKEY backup = nullptr;
     DWORD originalStart = 0, originalDelayed = 0, targetStart = 0, targetDelayed = 0;
