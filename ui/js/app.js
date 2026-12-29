@@ -395,7 +395,7 @@
   }
 
   function requestProcessTermination(pid, creationTime) {
-    if (!window.chrome?.webview || bridgeState.processActionRequestId) return;
+    if (!window.chrome?.webview || !bridgeState.connected || bridgeState.processActionRequestId) return;
     const confirmed = window.confirm("AUREON сначала попросит приложение закрыться обычным способом. Если оно не завершится, процесс будет принудительно остановлен. Несохранённые данные могут быть потеряны. Продолжить?");
     if (!confirmed) return;
     const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "kill-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
@@ -777,7 +777,7 @@
   }
 
   function requestHungWindows() {
-    if (!window.chrome?.webview || activeWorkspace !== "Контроль приложений" || bridgeState.hungLoading) return;
+    if (!window.chrome?.webview || !bridgeState.connected || activeWorkspace !== "Контроль приложений" || bridgeState.hungLoading) return;
     const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "hung-" + Date.now();
     bridgeState.hungRequestId = requestId;
     bridgeState.hungLoading = true;
@@ -798,7 +798,10 @@
       field?.focus();
       return;
     }
-    if (!window.chrome?.webview || bridgeState.resourceLoading) return;
+    if (!window.chrome?.webview || !bridgeState.connected || bridgeState.resourceLoading) {
+      if (!bridgeState.connected) toast("Системный мост AUREON пока не подключён.");
+      return;
+    }
     bridgeState.resourcePath = path;
     bridgeState.resourceUsers = [];
     bridgeState.resourceError = null;
@@ -1172,6 +1175,9 @@
         const status = message.data?.status;
         const outcomes = {
           graceful_closed: "Приложение корректно закрылось.",
+          close_requested: "Запрос на закрытие отправлен. Приложение ещё может сохранять данные или показывать диалог.",
+          no_window_to_close: "У процесса нет доступных окон для обычного закрытия.",
+          identity_unavailable_or_protected: "Не удалось подтвердить процесс либо он защищён Windows/AUREON.",
           force_terminated: "Процесс принудительно завершён.",
           protected_process: "Этот системный или критический процесс защищён.",
           access_denied_or_exited: "Windows запретила доступ или процесс уже завершился.",
