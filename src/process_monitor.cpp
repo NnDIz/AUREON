@@ -252,3 +252,5 @@ std::string TerminateProcessSafely(unsigned long requestedPid, unsigned long lon
         ? ActionResult("force_terminated")
         : ActionResult("termination_unconfirmed");
 }
+
+} // namespace aureon
