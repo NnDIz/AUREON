@@ -90,3 +90,36 @@ button,input{font:inherit}.app-shell{min-height:100vh;display:grid;grid-template
 .scheduled-task-table td:nth-child(2){color:#c3b4d5;font-size:10px}
 .scheduled-task-table td:nth-child(3){font-size:10px;color:#b8adca}
 @media(max-width:700px){.scheduled-task-table{min-width:860px}.startup-section-description{font-size:10px}}
+
+
+/* Windows Services workspace */
+.service-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0 24px}
+.service-metrics article{min-width:0;padding:17px 19px;border:1px solid var(--line);border-radius:13px;background:linear-gradient(145deg,rgba(181,138,255,.075),rgba(255,255,255,.012))}
+.service-metrics article span{display:block;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.13em}
+.service-metrics article strong{display:block;margin-top:8px;color:var(--text);font-size:25px;font-weight:650;font-variant-numeric:tabular-nums}
+.service-toolbar{display:grid;grid-template-columns:minmax(180px,1fr) minmax(150px,210px) auto;gap:9px}
+.service-toolbar select,.service-startup-control select{min-width:0;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--text);padding:9px 11px;font:inherit;font-size:12px}
+.service-table{min-width:1180px}
+.service-table th:nth-child(1){width:23%}.service-table th:nth-child(2){width:11%}.service-table th:nth-child(3){width:13%}.service-table th:nth-child(4){width:12%}.service-table th:nth-child(5){width:23%}.service-table th:nth-child(6){width:18%}
+.service-table td{vertical-align:top}
+.service-table td strong{display:block;color:var(--text);font-size:12px;line-height:1.45}
+.service-name{display:block;margin-top:3px;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
+.service-description{margin:7px 0 0;color:var(--soft);font-size:10px;line-height:1.5;max-width:380px}
+.service-account{color:var(--soft);font-size:10px;overflow-wrap:anywhere}
+.service-binary{max-width:330px;color:var(--muted);font-size:10px;overflow-wrap:anywhere;line-height:1.5}
+.service-state{display:inline-flex;align-items:center;padding:4px 8px;border:1px solid var(--line2);border-radius:999px;font-size:10px;white-space:nowrap}
+.service-state.running{color:#8fdbb1;border-color:rgba(95,190,135,.25);background:rgba(95,190,135,.07)}
+.service-state.stopped{color:#d5a5a5;border-color:rgba(210,115,115,.22);background:rgba(210,115,115,.06)}
+.service-state.pending{color:#d5c19a;border-color:rgba(210,175,105,.22);background:rgba(210,175,105,.06)}
+.service-protected{display:inline-flex;margin-top:7px;padding:3px 7px;border-radius:6px;background:rgba(181,138,255,.09);color:#c6a4ed;font-size:9px}
+.service-actions{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:145px}
+.service-action-button{border:1px solid rgba(181,138,255,.25);border-radius:7px;background:rgba(181,138,255,.09);color:#dfcafa;padding:6px 9px;font:inherit;font-size:10px;cursor:pointer;white-space:nowrap}
+.service-action-button:hover:not(:disabled){background:rgba(181,138,255,.17);border-color:rgba(181,138,255,.48)}
+.service-action-button.secondary{border-color:var(--line2);background:var(--panel2);color:var(--soft)}
+.service-action-button.restore{border-color:rgba(95,190,135,.25);background:rgba(95,190,135,.07);color:#9edbb6}
+.service-action-button.tiny{padding:6px 7px}
+.service-action-button:disabled{opacity:.45;cursor:wait}
+.service-startup-control{display:flex;gap:5px;align-items:center}
+.service-startup-control select{flex:1;padding:6px 7px;font-size:10px}
+.service-action-muted{color:var(--muted);font-size:10px}
+@media(max-width:760px){.service-metrics{gap:7px}.service-metrics article{padding:12px}.service-metrics article strong{font-size:21px}.service-toolbar{grid-template-columns:1fr 1fr}.service-toolbar input{grid-column:1/-1}.service-toolbar button{grid-column:2}}
