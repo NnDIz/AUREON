@@ -1644,7 +1644,7 @@
       '<label>Логин<input id="vault-username" maxlength="500" autocomplete="off"></label>' +
       '<label>Пароль<div class="vault-password-row"><input id="vault-password" maxlength="2048" type="password" autocomplete="new-password"><button type="button" id="vault-generate">Сгенерировать</button></div></label>' +
       '<label class="vault-full">Заметка<textarea id="vault-note" maxlength="8000" rows="3" placeholder="Дополнительная информация"></textarea></label>' +
-      '</div><div class="vault-form-footer"><span>Все поля записи шифруются целиком.</span><button class="vault-primary" id="vault-save" ' + (vaultState.loading ? "disabled" : "") + '>Сохранить запись</button></div></section>' +
+      '</div><div class="vault-form-footer"><span>Все поля записи шифруются целиком.</span><button id="vault-cancel-edit">Очистить форму</button><button class="vault-primary" id="vault-save" ' + (vaultState.loading ? "disabled" : "") + '>Сохранить запись</button></div></section>' +
       '<section class="module-note"><div class="note-symbol">i</div><div><strong>Текущий уровень защиты</strong><p>AES-256-GCM + DPAPI и дополнительная проверка пользователя Windows с отдельным подтверждением в приложении. Windows может принять PIN вместо биометрии. Мастер-пароль с Argon2id, зашифрованные резервные копии и браузерное расширение ещё не реализованы. Не используй этот ранний модуль как единственное хранилище критически важных секретов.</p></div></section>';
   }
 
@@ -1835,6 +1835,11 @@
       return;
     }
     if (event.target.closest("#vault-generate")) { generateVaultPassword(); return; }
+    if (event.target.closest("#vault-cancel-edit")) {
+      vaultState.editingId = null; vaultState.editPayload = null;
+      ["vault-title","vault-username","vault-password","vault-url","vault-note"].forEach(id => { const field = document.getElementById(id); if (field) field.value = ""; });
+      renderVault(); return;
+    }
     if (event.target.closest("#vault-save")) {
       const title = document.getElementById("vault-title")?.value.trim() || "";
       const username = document.getElementById("vault-username")?.value || "";
