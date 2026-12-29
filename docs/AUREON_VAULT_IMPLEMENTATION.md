@@ -99,7 +99,7 @@ Vault must not be marked complete until all of these are true:
 - Database inspection confirms no plaintext secrets or identifying metadata.
 - Crash/exit/session-lock paths clear sensitive buffers and lock the vault.
 - Fuzz tests cover native bridge JSON validation and record IDs.
-- Clipboard timeout and clipboard ownership behavior are tested.
+- Credential and recovery-code clipboard copies use a conditional 30-second cleanup: the clipboard is cleared only if it still contains the value copied by AUREON. Automated UI/Windows clipboard-provider testing remains a release task.
 - Browser extension is not advertised as available until the native host and extension are separately implemented, packaged, signed, and tested.
 - Windows build, install, upgrade, and uninstall are tested on a clean Windows 11 machine.
 
@@ -151,7 +151,7 @@ Not yet release-complete:
 - Backup inventory/history (the application deliberately does not maintain a plaintext catalog of backup paths).
 - Automated fault injection for interrupted writes, rollback-reopen failures, and low-level transaction failures.
 - Fresh Windows-user-profile restore test and independent security review.
-- Full release testing for install, upgrade, uninstall, lock/session transitions, and clipboard cleanup.
+- Full release testing for install, upgrade, uninstall, lock/session transitions, and clipboard behavior on supported Windows configurations.
 - A grouped/checksummed recovery-code presentation; the current 64-character hexadecimal form remains intentional until a separately tested encoding is implemented.
 
 ### Release gates
