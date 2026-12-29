@@ -158,14 +158,25 @@ namespace {
         return valid;
     }
 
+    bool ExecuteSql(const char* sql) {
+        char* error = nullptr;
+        const int rc = sqlite3_exec(g_db, sql, nullptr, nullptr, &error);
+        if (error) sqlite3_free(error);
+        return rc == SQLITE_OK;
+    }
+
     bool StoreWrappedKey(const std::vector<BYTE>& wrapped) {
+        if (!ExecuteSql("BEGIN IMMEDIATE")) return false;
         sqlite3_stmt* st = nullptr;
         const char* sql = "INSERT INTO vault_meta(meta_key,meta_value) VALUES('wrapped_dek',?)";
-        if (sqlite3_prepare_v2(g_db, sql, -1, &st, nullptr) != SQLITE_OK) return false;
+        if (sqlite3_prepare_v2(g_db, sql, -1, &st, nullptr) != SQLITE_OK) {
+            ExecuteSql("ROLLBACK"); return false;
+        }
         sqlite3_bind_blob(st, 1, wrapped.data(), static_cast<int>(wrapped.size()), SQLITE_TRANSIENT);
-        const bool ok = sqlite3_step(st) == SQLITE_DONE;
+        const bool inserted = sqlite3_step(st) == SQLITE_DONE;
         sqlite3_finalize(st);
-        return ok;
+        if (!inserted || !ExecuteSql("COMMIT")) { ExecuteSql("ROLLBACK"); return false; }
+        return true;
     }
 
     bool Encrypt(const std::string& plain, const std::string& aad, std::vector<BYTE>& nonce,
@@ -394,15 +405,22 @@ std::wstring Save(const std::wstring& idValue, const std::wstring& payloadJson) 
         "VALUES(?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now')) "
         "ON CONFLICT(id) DO UPDATE SET nonce=excluded.nonce,tag=excluded.tag,"
         "ciphertext=excluded.ciphertext,updated_at=excluded.updated_at";
-    if (sqlite3_prepare_v2(g_db, sql, -1, &st, nullptr) != SQLITE_OK) return Error(L"storage_error");
+    if (!ExecuteSql("BEGIN IMMEDIATE")) {
+        Wipe(cipher.data(), cipher.size()); return Error(L"storage_error");
+    }
+    if (sqlite3_prepare_v2(g_db, sql, -1, &st, nullptr) != SQLITE_OK) {
+        ExecuteSql("ROLLBACK"); Wipe(cipher.data(), cipher.size()); return Error(L"storage_error");
+    }
     sqlite3_bind_text(st, 1, id8.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_blob(st, 2, nonce.data(), static_cast<int>(nonce.size()), SQLITE_TRANSIENT);
     sqlite3_bind_blob(st, 3, tag.data(), static_cast<int>(tag.size()), SQLITE_TRANSIENT);
     sqlite3_bind_blob(st, 4, cipher.data(), static_cast<int>(cipher.size()), SQLITE_TRANSIENT);
-    const bool ok = sqlite3_step(st) == SQLITE_DONE;
+    const bool inserted = sqlite3_step(st) == SQLITE_DONE;
     sqlite3_finalize(st);
+    const bool committed = inserted && ExecuteSql("COMMIT");
+    if (!committed) ExecuteSql("ROLLBACK");
     Wipe(cipher.data(), cipher.size());
-    if (!ok) return Error(L"storage_error");
+    if (!committed) return Error(L"storage_error");
     return L"{\"ok\":true,\"id\":\"" + id + L"\"}";
 }
 
@@ -411,14 +429,17 @@ std::wstring Remove(const std::wstring& id) {
     if (!OpenDb()) return Error(L"storage_unavailable");
     if (!g_unlocked) return Error(L"locked");
     if (!ValidId(id)) return Error(L"invalid_id");
+    if (!ExecuteSql("BEGIN IMMEDIATE")) return Error(L"storage_error");
     sqlite3_stmt* st = nullptr;
-    if (sqlite3_prepare_v2(g_db, "DELETE FROM vault_entries WHERE id=?", -1, &st, nullptr) != SQLITE_OK)
-        return Error(L"storage_error");
+    if (sqlite3_prepare_v2(g_db, "DELETE FROM vault_entries WHERE id=?", -1, &st, nullptr) != SQLITE_OK) {
+        ExecuteSql("ROLLBACK"); return Error(L"storage_error");
+    }
     const std::string id8 = ToUtf8(id);
     sqlite3_bind_text(st, 1, id8.c_str(), -1, SQLITE_TRANSIENT);
-    const bool ok = sqlite3_step(st) == SQLITE_DONE && sqlite3_changes(g_db) == 1;
+    const bool deleted = sqlite3_step(st) == SQLITE_DONE && sqlite3_changes(g_db) == 1;
     sqlite3_finalize(st);
-    return ok ? L"{\"ok\":true}" : Error(L"not_found");
+    if (!deleted || !ExecuteSql("COMMIT")) { ExecuteSql("ROLLBACK"); return Error(L"not_found"); }
+    return L"{\"ok\":true}";
 }
 
 void Shutdown() {
