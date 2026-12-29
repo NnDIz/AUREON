@@ -47,7 +47,7 @@ namespace {
     std::wstring GuidToString(const GUID& guid)
     {
         wchar_t buffer[40]{};
-        if (!StringFromGUID2(guid, buffer, static_cast<int>(std::size(buffer)))) return {};
+        if (!StringFromGUID2(guid, buffer, 40)) return {};
         return buffer;
     }
 
