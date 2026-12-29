@@ -559,7 +559,7 @@ namespace {
     }
     bool ValidateBackupDatabaseBytes(const std::vector<BYTE>& image,const std::array<BYTE,32>& recovery,const wchar_t** failure=nullptr) {
         if(failure)*failure=L"backup_validation_failed";
-        if(image.empty()||image.size()>kMaxBackupBytes||image.size()>static_cast<size_t>((std::numeric_limits<sqlite3_int64>::max)())) return false;
+        if(image.empty()||image.size()>kMaxBackupBytes||image.size()>static_cast<size_t>((std::numeric_limits<sqlite3_int64>::max)())) {if(failure)*failure=L"backup_database_size_invalid";return false;}
         sqlite3* db=nullptr;
         if(sqlite3_open(":memory:",&db)!=SQLITE_OK){if(db)sqlite3_close(db);if(failure)*failure=L"backup_database_open_failed";return false;}
         bool ok=false;
@@ -585,7 +585,7 @@ namespace {
             if(sqlite3_step(st)!=SQLITE_ROW){sqlite3_finalize(st);if(failure)*failure=L"backup_recovery_wrapper_invalid";goto done;}
             const auto* p=static_cast<const BYTE*>(sqlite3_column_blob(st,0));const int n=sqlite3_column_bytes(st,0);
             std::vector<BYTE> blob;if(p&&n==77)blob.assign(p,p+n);sqlite3_finalize(st);
-            if(blob.size()!=77||blob[0]!=1){Wipe(blob.data(),blob.size());goto done;}
+            if(blob.size()!=77||blob[0]!=1){Wipe(blob.data(),blob.size());if(failure)*failure=L"backup_recovery_wrapper_invalid";goto done;}
             std::array<BYTE,32> recoveryKey{},dataKey{};
             const bool derived=DeriveRecoveryKey(recovery.data(),blob.data()+1,recoveryKey.data());
             static constexpr BYTE aad[]="AUREON_VAULT_RECOVERY_WRAPPER_V1";ULONG written=32;
