@@ -18,6 +18,7 @@
 #include <cstring>
 #include <cwctype>
 #include <fstream>
+#include <cstdio>
 #include <limits>
 #include <cstdint>
 
@@ -591,9 +592,11 @@ namespace {
         {
             sqlite3_stmt* check=nullptr;
             if(sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr)!=SQLITE_OK){if(failure)*failure=L"backup_database_integrity_failed";goto done;}
-            const bool integrity=sqlite3_step(check)==SQLITE_ROW&&
-                sqlite3_column_text(check,0)&&strcmp(reinterpret_cast<const char*>(sqlite3_column_text(check,0)),"ok")==0&&
-                sqlite3_step(check)==SQLITE_DONE;
+            const int firstStep=sqlite3_step(check);
+            const auto* integrityText=firstStep==SQLITE_ROW?reinterpret_cast<const char*>(sqlite3_column_text(check,0)):nullptr;
+            const int secondStep=firstStep==SQLITE_ROW?sqlite3_step(check):firstStep;
+            const bool integrity=integrityText&&strcmp(integrityText,"ok")==0&&secondStep==SQLITE_DONE;
+            if(!integrity)fprintf(stderr,"Vault backup integrity diagnostic: first=%d second=%d text=%s\\n",firstStep,secondStep,integrityText?integrityText:"<null>");
             sqlite3_finalize(check);if(!integrity){if(failure)*failure=L"backup_database_integrity_failed";goto done;}
         }
         {
