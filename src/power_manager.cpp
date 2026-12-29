@@ -150,6 +150,7 @@ namespace {
         requested.Privileges[0].Luid = luid;
         requested.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
         previousSize = sizeof(previous);
+        SetLastError(ERROR_SUCCESS);
         if (!AdjustTokenPrivileges(token, FALSE, &requested, sizeof(previous), &previous, &previousSize))
             return false;
         return GetLastError() != ERROR_NOT_ALL_ASSIGNED;
