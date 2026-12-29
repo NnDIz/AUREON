@@ -21,6 +21,7 @@
 #include "service_manager.h"
 #include "app_control.h"
 #include "file_manager.h"
+#include "personalization_manager.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -437,7 +438,8 @@ namespace {
             type != L"restart-service" && type != L"set-service-startup" &&
             type != L"restore-service-startup" && type != L"get-hung-windows" &&
             type != L"find-resource-users" && type != L"close-process" &&
-            type != L"get-file-browser" && type != L"delete-file") return S_OK;
+            type != L"get-file-browser" && type != L"delete-file" &&
+            type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -488,6 +490,51 @@ namespace {
                     requestId + L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }
+            return S_OK;
+        }
+
+        if (type == L"get-wallpaper") {
+            std::wstring path;
+            const bool ok = aureon::GetDesktopWallpaperPath(path);
+            const std::wstring response = L"{\"type\":\"wallpaper-result\",\"requestId\":\"" + requestId +
+                L"\",\"ok\":" + (ok ? L"true" : L"false") +
+                (ok ? L",\"path\":\"" + EscapeJsonString(path) + L"\"}" : L",\"error\":\"read_failed\"}");
+            sender->PostWebMessageAsJson(response.c_str());
+            return S_OK;
+        }
+
+        if (type == L"pick-wallpaper") {
+            std::wstring path;
+            const bool selected = aureon::PickDesktopWallpaperPath(g_mainWindow, path);
+            const std::wstring response = L"{\"type\":\"wallpaper-picker-result\",\"requestId\":\"" + requestId +
+                L"\",\"ok\":" + (selected ? L"true" : L"false") +
+                (selected ? L",\"path\":\"" + EscapeJsonString(path) + L"\"}" : L",\"error\":\"cancelled\"}");
+            sender->PostWebMessageAsJson(response.c_str());
+            return S_OK;
+        }
+
+        if (type == L"set-wallpaper") {
+            const auto requestedPath = ReadJsonString(message, L"path");
+            if (!ReadJsonBoolean(message, L"confirmed")) {
+                const std::wstring response = L"{\"type\":\"wallpaper-set-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"confirmation_required\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            std::wstring error;
+            const bool applied = aureon::SetDesktopWallpaperPath(requestedPath, error);
+            std::wstring currentPath;
+            if (applied) {
+                aureon::LogEvent("info", "personalization", "wallpaper.changed", "Desktop wallpaper changed by user");
+                aureon::GetDesktopWallpaperPath(currentPath);
+            } else {
+                aureon::LogEvent("warning", "personalization", "wallpaper.change_failed", "Desktop wallpaper change failed validation or Windows rejected it");
+            }
+            const std::wstring response = L"{\"type\":\"wallpaper-set-result\",\"requestId\":\"" + requestId +
+                L"\",\"ok\":" + (applied ? L"true" : L"false") +
+                (applied ? L",\"path\":\"" + EscapeJsonString(currentPath.empty() ? requestedPath : currentPath) + L"\"}" :
+                    L",\"error\":\"" + (error.empty() ? L"operation_failed" : error) + L"\"}");
+            sender->PostWebMessageAsJson(response.c_str());
             return S_OK;
         }
 
