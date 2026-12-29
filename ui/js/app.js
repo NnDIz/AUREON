@@ -2010,7 +2010,7 @@
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
       }
     });
-    window.chrome.webview.postMessage({type: "ui-ready", version: "0.16.0"});
+    window.chrome.webview.postMessage({type: "ui-ready", version: "0.17.0"});
   }
   buildNavigation();
   selectWorkspace("Главная");
