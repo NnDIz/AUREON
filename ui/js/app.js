@@ -86,7 +86,8 @@
     "AUREON Vault": "Спецификация",
     "Конвертер": "Спецификация",
     "Службы Windows": "Подключено · Windows",
-    "Файловый менеджер": "Подключено · Windows"
+    "Файловый менеджер": "Подключено · Windows",
+    "Расширения и настройки": "Подключено · локально"
   };
 
   const navigation = document.getElementById("navigation");
@@ -97,7 +98,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -168,6 +169,7 @@
   const esc = value => String(value).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 
   function toast(message) {
+    if (bridgeState.settings && bridgeState.settings["notifications.enabled"] === "off") return;
     toastRegion.textContent = message;
     toastRegion.classList.add("visible");
     clearTimeout(toastTimer);
@@ -212,6 +214,57 @@
 
   function card(title, description, status = "В плане") {
     return `<article class="feature-card"><div class="feature-card-top"><span class="feature-mark">✦</span><span class="feature-status">${esc(status)}</span></div><h3>${esc(title)}</h3><p>${esc(description)}</p></article>`;
+  }
+
+  function requestSettings() {
+    if (!window.chrome || !window.chrome.webview || !bridgeState.databaseReady) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "settings-" + Date.now();
+    bridgeState.settingsRequestId = requestId;
+    window.chrome.webview.postMessage({ type: "get-settings", requestId });
+  }
+
+  function applySettings() {
+    if (!bridgeState.settings) return;
+    const settings = bridgeState.settings;
+    document.body.dataset.accent = settings["appearance.accent"] || "violet";
+    document.body.classList.toggle("compact-mode", settings["appearance.density"] === "compact");
+    document.body.classList.toggle("reduce-motion", settings["appearance.animations"] === "off");
+  }
+
+  function saveSetting(key, value) {
+    if (!bridgeState.connected || !bridgeState.databaseReady || bridgeState.settingSaveRequestId) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "setting-" + Date.now();
+    bridgeState.settingSaveRequestId = requestId;
+    bridgeState.settingsSavingKey = key;
+    bridgeState.settingsError = null;
+    const status = document.getElementById("settings-save-status");
+    if (status) status.textContent = "Сохранение…";
+    content.querySelectorAll("[data-setting-key]").forEach(field => { field.disabled = true; });
+    window.chrome.webview.postMessage({ type: "set-setting", requestId, key, value });
+  }
+
+  function renderSettings() {
+    const settings = bridgeState.settings || {
+      "appearance.accent": "violet",
+      "appearance.density": "comfortable",
+      "appearance.animations": "on",
+      "general.startPage": "Главная",
+      "notifications.enabled": "on"
+    };
+    const disabled = !bridgeState.connected || !bridgeState.databaseReady || Boolean(bridgeState.settingSaveRequestId);
+    const select = (key, options) => '<select class="settings-select" data-setting-key="' + esc(key) + '" ' + (disabled ? "disabled" : "") + '>' +
+      options.map(([value, label]) => '<option value="' + esc(value) + '" ' + (settings[key] === value ? "selected" : "") + '>' + esc(label) + '</option>').join("") + '</select>';
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⚙</div><div class="workspace-copy"><div class="eyebrow">ПАРАМЕТРЫ ПРИЛОЖЕНИЯ / LOCAL</div><h2>Настрой AUREON под себя</h2><p>Параметры сохраняются локально в базе AUREON и применяются к интерфейсу. Системные настройки Windows здесь не меняются.</p></div><span class="workspace-status">Локально</span></section>' +
+      '<section class="settings-grid">' +
+      '<article class="settings-card"><div class="settings-card-heading"><span class="settings-card-icon">◈</span><div><h3>Внешний вид</h3><p>Цвет акцента и плотность интерфейса.</p></div></div>' +
+      '<label class="settings-row"><span><strong>Цвет акцента</strong><small>Основные выделения и элементы управления</small></span>' + select("appearance.accent", [["violet","Фиолетовый"],["cyan","Бирюзовый"],["blue","Синий"],["green","Зелёный"]]) + '</label>' +
+      '<label class="settings-row"><span><strong>Плотность</strong><small>Высота элементов и расстояния</small></span>' + select("appearance.density", [["comfortable","Обычная"],["compact","Компактная"]]) + '</label>' +
+      '<label class="settings-row"><span><strong>Анимации</strong><small>Плавные переходы и декоративные эффекты</small></span>' + select("appearance.animations", [["on","Включены"],["off","Уменьшены"]]) + '</label></article>' +
+      '<article class="settings-card"><div class="settings-card-heading"><span class="settings-card-icon">⌂</span><div><h3>Поведение</h3><p>Стартовое рабочее пространство и уведомления.</p></div></div>' +
+      '<label class="settings-row"><span><strong>Открывать при запуске</strong><small>Раздел, который AUREON показывает первым</small></span>' + select("general.startPage", [["Главная","Главная"],["Производительность","Производительность"],["Автозагрузка","Автозагрузка"],["Файловый менеджер","Файловый менеджер"]]) + '</label>' +
+      '<label class="settings-row"><span><strong>Всплывающие уведомления</strong><small>Короткие сообщения о результатах операций</small></span>' + select("notifications.enabled", [["on","Включены"],["off","Выключены"]]) + '</label></article></section>' +
+      '<section class="settings-footer"><div><strong>Хранение настроек</strong><p>' + (bridgeState.databaseReady ? 'SQLite · %LOCALAPPDATA%\\AUREON\\aureon.db' : 'Локальная база недоступна. Настройки только для просмотра.') + '</p></div><span id="settings-save-status">' +
+      (bridgeState.settingsError ? esc(bridgeState.settingsError) : (bridgeState.settingSaveRequestId ? "Сохранение…" : (bridgeState.settingsLoaded ? "Все изменения сохранены" : "Ожидаем системный мост"))) + '</span></section>';
   }
 
   function requestRecentEvents() {
@@ -1173,11 +1226,17 @@
     else if (name === "Производительность") renderPerformance();
     else if (name === "Автозагрузка") renderStartupManager();
     else if (name === "Службы Windows") renderServiceManager();
+    else if (name === "Расширения и настройки") renderSettings();
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
     window.scrollTo({top: 0, behavior: "smooth"});
   }
+
+  content.addEventListener("change", event => {
+    const field = event.target.closest("[data-setting-key]");
+    if (field) saveSetting(field.dataset.settingKey, field.value);
+  });
 
   search.addEventListener("input", () => buildNavigation(search.value));
   search.addEventListener("keydown", event => {
@@ -1214,11 +1273,40 @@
         updateBridgeStatus(Boolean(message.connected), Boolean(message.databaseReady));
         requestSystemInfo();
         requestRecentEvents();
+        requestSettings();
         if (activeWorkspace === "Производительность") startProcessPolling();
         if (activeWorkspace === "Автозагрузка") requestStartupItems();
         if (activeWorkspace === "Службы Windows") requestServices();
         if (activeWorkspace === "Контроль приложений") requestHungWindows();
         if (activeWorkspace === "Файловый менеджер") requestFileBrowser(bridgeState.filePath);
+      } else if (message.type === "settings-result" && message.requestId === bridgeState.settingsRequestId) {
+        if (message.ok && message.data && typeof message.data === "object") {
+          const firstLoad = !bridgeState.settingsLoaded;
+          bridgeState.settings = message.data;
+          bridgeState.settingsLoaded = true;
+          bridgeState.settingsError = null;
+          applySettings();
+          if (activeWorkspace === "Расширения и настройки") renderSettings();
+          if (firstLoad && activeWorkspace === "Главная" && message.data["general.startPage"] && message.data["general.startPage"] !== "Главная")
+            selectWorkspace(message.data["general.startPage"]);
+        } else {
+          bridgeState.settingsError = "Не удалось загрузить локальные настройки.";
+          if (activeWorkspace === "Расширения и настройки") renderSettings();
+        }
+      } else if (message.type === "setting-result" && message.requestId === bridgeState.settingSaveRequestId) {
+        bridgeState.settingSaveRequestId = null;
+        bridgeState.settingsSavingKey = null;
+        if (message.ok && bridgeState.settings && typeof message.key === "string" && typeof message.value === "string") {
+          bridgeState.settings[message.key] = message.value;
+          bridgeState.settingsError = null;
+          applySettings();
+          if (activeWorkspace === "Расширения и настройки") renderSettings();
+          toast("Настройка сохранена.");
+        } else {
+          bridgeState.settingsError = "Не удалось сохранить настройку. Проверьте подключение к базе.";
+          if (activeWorkspace === "Расширения и настройки") renderSettings();
+          else toast(bridgeState.settingsError);
+        }
       } else if (message.type === "recent-events-result" && message.requestId === bridgeState.eventsRequestId) {
         if (message.ok && Array.isArray(message.data)) {
           bridgeState.recentEvents = message.data;
