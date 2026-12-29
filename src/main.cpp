@@ -870,6 +870,8 @@ namespace {
             const auto found = std::find_if(g_globalHotkeys.begin(), g_globalHotkeys.end(),
                 [&](const GlobalHotkey& entry) { return entry.id == static_cast<int>(wParam); });
             if (found != g_globalHotkeys.end() && g_webView && !g_shuttingDown.load()) {
+                if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+                SetForegroundWindow(hwnd);
                 const std::wstring response = L"{\"type\":\"global-hotkey-action\",\"action\":\"" +
                     found->action + L"\"}";
                 g_webView->PostWebMessageAsJson(response.c_str());
