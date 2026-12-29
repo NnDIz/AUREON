@@ -462,18 +462,18 @@ namespace {
             else if (type == L"vault-unlock") data = aureon::vault::Unlock();
             else if (type == L"vault-lock") {
                 aureon::vault::Lock();
-                data = L"{\\"ok\\":true,\\"locked\\":true}";
+                data = L"{\"ok\":true,\"locked\":true}";
             } else if (type == L"vault-list") data = aureon::vault::ListJson();
             else if (type == L"vault-get") data = aureon::vault::GetJson(ReadJsonString(message, L"id"));
             else if (type == L"vault-save") {
                 const auto payload = ReadJsonString(message, L"payload");
                 data = aureon::vault::Save(ReadJsonString(message, L"id"), payload);
             } else if (type == L"vault-delete") {
-                if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\\"ok\\":false,\\"error\\":\\"confirmation_required\\"}";
+                if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
                 else data = aureon::vault::Remove(ReadJsonString(message, L"id"));
             }
-            const std::wstring response = L"{\\"type\\":\\"vault-result\\",\\"requestId\\":\\"" +
-                requestId + L"\\",\\"action\\":\\"" + type + L"\\",\\"data\\":" + data + L"}";
+            const std::wstring response = L"{\"type\":\"vault-result\",\"requestId\":\"" +
+                requestId + L"\",\"action\":\"" + type + L"\",\"data\":" + data + L"}";
             sender->PostWebMessageAsJson(response.c_str());
             return S_OK;
         }
@@ -1175,6 +1175,7 @@ namespace {
             aureon::LogEvent("info", "application", "application.closed", "AUREON window closed");
             g_webView.Reset();
             g_controller.Reset();
+            aureon::vault::Shutdown();
             aureon::CloseDatabase();
             PostQuitMessage(0);
             return 0;
