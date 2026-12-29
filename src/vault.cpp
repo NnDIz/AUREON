@@ -517,6 +517,9 @@ namespace {
         const int step=sqlite3_backup_step(backup,-1);
         const int finish=sqlite3_backup_finish(backup);
         if(step!=SQLITE_DONE||finish!=SQLITE_OK){sqlite3_close(snapshot);return false;}
+        if(sqlite3_exec(snapshot,"PRAGMA journal_mode=DELETE;",nullptr,nullptr,nullptr)!=SQLITE_OK){
+            sqlite3_close(snapshot);return false;
+        }
         sqlite3_int64 size=0;
         unsigned char* serialized=sqlite3_serialize(snapshot,"main",&size,0);
         if(!serialized||size<=0||size>static_cast<sqlite3_int64>(kMaxBackupBytes)){
