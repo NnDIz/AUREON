@@ -4,6 +4,7 @@
 namespace aureon::vault {
 #ifdef AUREON_VAULT_TESTING
     void SetTestRoot(const std::wstring& path);
+    void SetTestRestoreReplaceFailure(bool fail);
 #endif
     std::wstring StatusJson();
     std::wstring Initialize();
