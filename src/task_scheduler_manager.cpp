@@ -423,7 +423,6 @@ std::vector<BackupEntry> CollectBackups(const std::vector<TaskEntry>& tasks) {
 bool FindTaskByToken(ITaskService* service, const std::wstring& token, TaskEntry& entry,
     ComPtr<IRegisteredTask>& registeredTask) {
     std::vector<TaskEntry> tasks;
-    ComPtr<ITaskService> holder;
     // Search all task folders once; then reopen the matching task by its registered path.
     if (!CollectTasks(service, tasks)) return false;
     const auto found = std::find_if(tasks.begin(), tasks.end(),
