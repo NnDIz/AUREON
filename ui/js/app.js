@@ -986,7 +986,14 @@
     const selectedHost = document.getElementById("file-selected");
     if (!list) return;
     if (pathField && document.activeElement !== pathField) pathField.value = (bridgeState.fileLoading || bridgeState.fileError) ? bridgeState.fileRequestedPath : bridgeState.filePath;
-    if (parentButton) parentButton.disabled = !bridgeState.fileParent || bridgeState.fileLoading;
+    if (parentButton) parentButton.disabled = !bridgeState.fileParent || bridgeState.fileLoading || Boolean(bridgeState.fileActionRequestId);
+    const busy = bridgeState.fileLoading || Boolean(bridgeState.fileActionRequestId);
+    const goButton = document.getElementById("file-go");
+    const refreshButton = document.getElementById("file-refresh");
+    const filterField = document.getElementById("file-filter");
+    if (goButton) goButton.disabled = busy;
+    if (refreshButton) refreshButton.disabled = busy;
+    if (filterField) filterField.disabled = Boolean(bridgeState.fileActionRequestId);
     if (bridgeState.fileLoading) {
       list.innerHTML = '<div class="file-empty">Читаем содержимое папки…</div>';
     } else if (bridgeState.fileError) {
@@ -1040,6 +1047,7 @@
       renderFileManagerBody();
     });
         content.addEventListener("click", event => {
+      if (bridgeState.fileActionRequestId) return;
       if (event.target.closest("#file-delete-selected")) { requestFileDelete(); return; }
       if (event.target.closest("#file-open-selected")) {
         const item = bridgeState.fileSelected;
@@ -1072,6 +1080,7 @@
       if (close || force) requestAppControlClose((close || force).dataset.pid, (close || force).dataset.created, Boolean(force));
     });
     content.addEventListener("dblclick", event => {
+      if (bridgeState.fileActionRequestId) return;
       const row = event.target.closest("[data-file-entry]");
       if (!row || row.dataset.directory !== "true") return;
       const item = bridgeState.fileEntries.find(entry => entry.path === row.dataset.path);
