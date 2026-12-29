@@ -553,11 +553,11 @@
       '<section class="module-note"><div class="note-symbol">i</div><div><strong>Как работает отключение</strong><p>Для записей реестра AUREON сохраняет исходный тип и точные байты значения в собственном разделе HKCU, затем удаляет только исходное значение. Для элементов папки Startup файл переносится в резервную папку AUREON. Восстановление не перезаписывает существующие записи или файлы. Записи HKLM могут требовать прав администратора. Издатель пока не проверяется криптографической подписью; задачи Планировщика Windows ещё не входят в охват.</p></div></section>';
     document.getElementById("startup-search").addEventListener("input", renderStartupRows);
     document.getElementById("startup-refresh").addEventListener("click", requestStartupItems);
-    content.addEventListener("click", event => {
+    content.onclick = event => {
       const button = event.target.closest("[data-startup-action]");
       if (!button || button.disabled) return;
       requestStartupAction(button.dataset.startupAction, button.dataset.itemId, button.dataset.itemName);
-    });
+    };
     renderStartupRows();
     if (bridgeState.connected) requestStartupItems();
     else {
