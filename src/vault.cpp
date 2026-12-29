@@ -854,7 +854,7 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
             return Error(L"storage_flush_failed");
         }
         if(sqlite3_close(g_db)!=SQLITE_OK){
-            DeleteFileW(temp.c_str());Wipe(candidate.data(),32);Wipe(previousKey.data(),32);
+            DeleteFileW(temp.c_str());DeleteSQLiteSidecars(temp);Wipe(candidate.data(),32);Wipe(previousKey.data(),32);
             return Error(L"storage_close_failed");
         }
         g_db=nullptr;
@@ -875,7 +875,7 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
     }
 
     if(!replaced){
-        DeleteFileW(temp.c_str());DeleteSQLiteSidecars(temp);DeleteSQLiteSidecars(temp);
+        DeleteFileW(temp.c_str());DeleteSQLiteSidecars(temp);
         const bool reopened=OpenDb();
         if(reopened&&wasUnlocked){g_key=previousKey;g_unlocked=true;}
         else {Wipe(g_key.data(),g_key.size());g_unlocked=false;}
