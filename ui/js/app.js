@@ -561,6 +561,7 @@
     if (name === "Главная") renderDashboard();
     else if (name === "Погода") renderWeather();
     else if (name === "Производительность") renderPerformance();
+    else if (name === "Автозагрузка") renderStartupManager();
     else renderWorkspace(name);
     document.title = "AUREON — " + name;
     document.getElementById("sidebar").classList.remove("mobile-open");
@@ -602,7 +603,8 @@
         updateBridgeStatus(Boolean(message.connected), Boolean(message.databaseReady));
         requestSystemInfo();
         requestRecentEvents();
-        if (activeWorkspace === "Производительность") startProcessPolling();\n        if (activeWorkspace === "Автозагрузка") requestStartupItems();
+        if (activeWorkspace === "Производительность") startProcessPolling();
+        if (activeWorkspace === "Автозагрузка") requestStartupItems();
       } else if (message.type === "recent-events-result" && message.requestId === bridgeState.eventsRequestId) {
         if (message.ok && Array.isArray(message.data)) {
           bridgeState.recentEvents = message.data;
