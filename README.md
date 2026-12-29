@@ -56,6 +56,10 @@ See [docs/HOTKEYS.md](docs/HOTKEYS.md) for the shortcut catalogue, custom in-app
 
 See [docs/PERSONALIZATION.md](docs/PERSONALIZATION.md) for the first native wallpaper controls and their current boundaries.
 
+## Windows Power Manager
+
+See [docs/POWER.md](docs/POWER.md) for the native power-plan inventory, confirmed switching behavior and current limitations.
+
 ## Windows Services
 
 See [docs/SERVICE_MANAGER.md](docs/SERVICE_MANAGER.md) for the service inventory, controls, backup and safety boundaries.
