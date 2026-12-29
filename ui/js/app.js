@@ -1729,6 +1729,7 @@
       const id = reveal.dataset.vaultReveal;
       if (vaultState.revealId === id) { vaultState.revealId = null; renderVault(); return; }
       const entry = vaultState.entries.find(item => item.id === id);
+      vaultState.entries.forEach(item => { if (item.id !== id) item.payload = null; });
       if (entry?.payload) { vaultState.revealId = id; renderVault(); }
       else { vaultState.pendingEntryAction = { type: "reveal", id }; requestVault("get", { id }); }
       return;
