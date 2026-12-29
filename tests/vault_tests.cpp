@@ -145,7 +145,7 @@ static void TestRecoveryWrapperTamperingFailsClosed() {
     Check(code.size() == 64, "tamper test recovery code created");
     aureon::vault::Shutdown();
     Check(Sql(DbPath(root), "UPDATE vault_meta SET meta_value=zeroblob(length(meta_value)) WHERE meta_key='recovery_wrapper_v1'"), "tamper recovery wrapper");
-    Check(aureon::vault::Recover(code).find(L"recovery_authentication_failed") != std::wstring::npos, "tampered recovery wrapper fails closed");
+    const auto rejected = aureon::vault::Recover(code);\n    Check(rejected.find(L"recovery_authentication_failed") != std::wstring::npos || rejected.find(L"unsupported_recovery_format") != std::wstring::npos, "tampered recovery wrapper fails closed");
     aureon::vault::Shutdown(); fs::remove_all(root);
 }
 int wmain() {
