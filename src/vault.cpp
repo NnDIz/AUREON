@@ -190,6 +190,114 @@ namespace {
         return true;
     }
 
+    bool HmacSha256(const BYTE* keyBytes, ULONG keySize, const BYTE* data, ULONG dataSize, BYTE* output) {
+        BCRYPT_ALG_HANDLE alg = nullptr; BCRYPT_HASH_HANDLE hash = nullptr;
+        DWORD objectSize = 0, got = 0; std::vector<BYTE> object;
+        bool ok = false;
+        if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG) < 0) return false;
+        if (BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectSize), sizeof(objectSize), &got, 0) < 0) goto done;
+        object.resize(objectSize);
+        if (BCryptCreateHash(alg, &hash, object.data(), objectSize, const_cast<PUCHAR>(keyBytes), keySize, 0) < 0) goto done;
+        if (dataSize && BCryptHashData(hash, const_cast<PUCHAR>(data), dataSize, 0) < 0) goto done;
+        if (BCryptFinishHash(hash, output, 32, 0) < 0) goto done;
+        ok = true;
+    done:
+        if (hash) BCryptDestroyHash(hash);
+        if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+        Wipe(object.data(), object.size());
+        return ok;
+    }
+
+    bool DeriveRecoveryKey(const BYTE* recovery, const BYTE* salt, BYTE* output) {
+        BYTE prk[32]{};
+        static constexpr BYTE info[] = "AUREON Vault DEK recovery v1";
+        BYTE expand[sizeof(info)]; memcpy(expand, info, sizeof(info) - 1); expand[sizeof(info) - 1] = 1;
+        const bool extracted = HmacSha256(salt, 16, recovery, 32, prk);
+        const bool expanded = extracted && HmacSha256(prk, 32, expand, static_cast<ULONG>(sizeof(expand)), output);
+        Wipe(prk, sizeof(prk)); Wipe(expand, sizeof(expand));
+        return expanded;
+    }
+
+    bool AesGcmEncrypt(const BYTE* keyBytes, const BYTE* plain, ULONG plainSize, const BYTE* aad, ULONG aadSize,
+        std::vector<BYTE>& nonce, std::vector<BYTE>& tag, std::vector<BYTE>& cipher) {
+        BCRYPT_ALG_HANDLE alg = nullptr; BCRYPT_KEY_HANDLE key = nullptr;
+        DWORD objectSize = 0, got = 0; std::vector<BYTE> object; ULONG written = 0; bool ok = false;
+        if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_AES_ALGORITHM, nullptr, 0) < 0) return false;
+        if (BCryptSetProperty(alg, BCRYPT_CHAINING_MODE, reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)), sizeof(BCRYPT_CHAIN_MODE_GCM), 0) < 0) goto done;
+        if (BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectSize), sizeof(objectSize), &got, 0) < 0) goto done;
+        object.resize(objectSize);
+        if (BCryptGenerateSymmetricKey(alg, &key, object.data(), objectSize, const_cast<PUCHAR>(keyBytes), 32, 0) < 0) goto done;
+        nonce.resize(12); tag.resize(16); cipher.resize(plainSize + 16);
+        if (BCryptGenRandom(nullptr, nonce.data(), 12, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) goto done;
+        {
+            BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO auth; BCRYPT_INIT_AUTH_MODE_INFO(auth);
+            auth.pbNonce = nonce.data(); auth.cbNonce = 12; auth.pbAuthData = const_cast<PUCHAR>(aad); auth.cbAuthData = aadSize;
+            auth.pbTag = tag.data(); auth.cbTag = 16;
+            if (BCryptEncrypt(key, const_cast<PUCHAR>(plain), plainSize, &auth, nullptr, 0, cipher.data(), static_cast<ULONG>(cipher.size()), &written, 0) < 0) goto done;
+            cipher.resize(written); ok = true;
+        }
+    done:
+        if (key) BCryptDestroyKey(key); if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+        Wipe(object.data(), object.size()); return ok;
+    }
+
+    bool AesGcmDecrypt(const BYTE* keyBytes, const BYTE* nonce, const BYTE* tag, const BYTE* cipher, ULONG cipherSize,
+        const BYTE* aad, ULONG aadSize, BYTE* plain, ULONG& plainSize) {
+        BCRYPT_ALG_HANDLE alg = nullptr; BCRYPT_KEY_HANDLE key = nullptr;
+        DWORD objectSize = 0, got = 0; std::vector<BYTE> object; bool ok = false;
+        if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_AES_ALGORITHM, nullptr, 0) < 0) return false;
+        if (BCryptSetProperty(alg, BCRYPT_CHAINING_MODE, reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)), sizeof(BCRYPT_CHAIN_MODE_GCM), 0) < 0) goto done;
+        if (BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectSize), sizeof(objectSize), &got, 0) < 0) goto done;
+        object.resize(objectSize);
+        if (BCryptGenerateSymmetricKey(alg, &key, object.data(), objectSize, const_cast<PUCHAR>(keyBytes), 32, 0) < 0) goto done;
+        {
+            BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO auth; BCRYPT_INIT_AUTH_MODE_INFO(auth);
+            auth.pbNonce = const_cast<PUCHAR>(nonce); auth.cbNonce = 12; auth.pbAuthData = const_cast<PUCHAR>(aad); auth.cbAuthData = aadSize;
+            auth.pbTag = const_cast<PUCHAR>(tag); auth.cbTag = 16;
+            if (BCryptDecrypt(key, const_cast<PUCHAR>(cipher), cipherSize, &auth, nullptr, 0, plain, plainSize, &plainSize, 0) < 0) goto done;
+            ok = true;
+        }
+    done:
+        if (key) BCryptDestroyKey(key); if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+        Wipe(object.data(), object.size()); return ok;
+    }
+
+    bool ReadRecoveryWrapper(std::vector<BYTE>& blob) {
+        sqlite3_stmt* st = nullptr;
+        if (sqlite3_prepare_v2(g_db, "SELECT meta_value FROM vault_meta WHERE meta_key='recovery_wrapper_v1'", -1, &st, nullptr) != SQLITE_OK) return false;
+        const bool found = sqlite3_step(st) == SQLITE_ROW;
+        if (found) {
+            const auto* p = static_cast<const BYTE*>(sqlite3_column_blob(st, 0)); const int n = sqlite3_column_bytes(st, 0);
+            if (p && n == 77) blob.assign(p, p + n);
+        }
+        sqlite3_finalize(st); return found && blob.size() == 77;
+    }
+
+    bool StoreMetaValue(const char* metaKey, const std::vector<BYTE>& value) {
+        if (!ExecuteSql("BEGIN IMMEDIATE")) return false;
+        sqlite3_stmt* st = nullptr;
+        const char* sql = "INSERT INTO vault_meta(meta_key,meta_value) VALUES(?,?) ON CONFLICT(meta_key) DO UPDATE SET meta_value=excluded.meta_value";
+        if (sqlite3_prepare_v2(g_db, sql, -1, &st, nullptr) != SQLITE_OK) { ExecuteSql("ROLLBACK"); return false; }
+        sqlite3_bind_text(st, 1, metaKey, -1, SQLITE_STATIC);
+        sqlite3_bind_blob(st, 2, value.data(), static_cast<int>(value.size()), SQLITE_TRANSIENT);
+        const bool stored = sqlite3_step(st) == SQLITE_DONE; sqlite3_finalize(st);
+        if (!stored || !ExecuteSql("COMMIT")) { ExecuteSql("ROLLBACK"); return false; }
+        return true;
+    }
+
+    std::string RecoveryCodeHex(const BYTE* bytes) {
+        static constexpr char digits[] = "0123456789ABCDEF"; std::string out; out.reserve(64);
+        for (size_t i = 0; i < 32; ++i) { out.push_back(digits[bytes[i] >> 4]); out.push_back(digits[bytes[i] & 15]); }
+        return out;
+    }
+
+    bool ParseRecoveryCode(const std::wstring& input, std::array<BYTE, 32>& output) {
+        if (input.size() != 64) return false;
+        auto nibble = [](wchar_t c)->int { if (c >= L'0' && c <= L'9') return c-L'0'; if (c >= L'a' && c <= L'f') return c-L'a'+10; if (c >= L'A' && c <= L'F') return c-L'A'+10; return -1; };
+        for (size_t i = 0; i < 32; ++i) { const int a=nibble(input[i*2]), b=nibble(input[i*2+1]); if (a<0 || b<0) { Wipe(output.data(), output.size()); return false; } output[i]=static_cast<BYTE>((a<<4)|b); }
+        return true;
+    }
+
     bool Encrypt(const std::string& plain, const std::string& aad, std::vector<BYTE>& nonce,
                  std::vector<BYTE>& tag, std::vector<BYTE>& cipher) {
         if (!g_unlocked || plain.size() > kMaxPayloadBytes) return false;
