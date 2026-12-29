@@ -6,7 +6,7 @@ A modular, local-first Windows desktop application for system management, person
 
 > **First public release: v0.15.0 Alpha.** AUREON is an experimental Windows 10/11 x64 desktop control center. This alpha includes real native modules for system inventory, a local SQLite event journal, process monitoring and guarded termination, Startup Manager with reversible controls, Task Scheduler and Windows Services management, Application Control (hung-window detection and single-file Restart Manager diagnostics), a partial File Manager (drive/folder browsing and single-file Recycle Bin deletion), desktop wallpaper controls, local application settings, and a Hotkeys workspace with a Windows shortcut reference catalogue and persistent custom in-app and global Windows shortcuts, with per-binding scope changes and an emergency switch that converts all global bindings to in-app scope. The Windows x64 CI build, JavaScript syntax check and portable packaging are automated. **Important:** this release has not completed end-to-end runtime testing on a representative Windows desktop. Treat system-changing features as experimental, review every confirmation carefully, and keep backups of important data.
 
-## Current alpha release — 0.14.0
+## Current alpha release — 0.15.0
 
 **Platform:** Windows 10/11 x64  
 **Package:** portable ZIP. This first release does not include an installer.
