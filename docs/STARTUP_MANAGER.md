@@ -1,35 +1,52 @@
 # Startup Manager
 
-## Current implementation
+## Implemented scope
 
-The «Автозагрузка Windows» workspace is connected to the native host and performs an asynchronous, read-only inventory.
-
-### Sources currently enumerated
+The «Автозагрузка Windows» workspace reads and manages entries from:
 
 - `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 - `HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce`
 - `HKLM\Software\Microsoft\Windows\CurrentVersion\Run`
 - `HKLM\Software\Microsoft\Windows\CurrentVersion\RunOnce`
-- Both 32-bit and 64-bit registry views.
+- 32-bit and 64-bit registry views.
 - Current-user Startup folder.
 - Common Startup folder.
 
-Each item reports its display name, command or path, source, registry location/folder, and a publisher field explicitly labelled «Не проверен». The UI supports local search across these fields. Registry and folder enumeration runs on a worker thread; WebView2 is updated on the UI thread through a posted window message.
+The interface shows name, command/path, source, location, and publisher status. Publisher verification is not implemented; it is explicitly labelled «Не проверен». Entries have opaque native-generated identity tokens that bind an action to the enumerated source and current value/file fingerprint.
 
-### Safety boundary
+## Disable and restore
 
-- This version does not write to the registry or Startup folders.
-- No entry is disabled, deleted, moved, or restored.
-- The module does not claim that a registry command is safe or that its publisher is verified.
-- Task Scheduler startup tasks, services, Winlogon entries, drivers, and other persistence locations are not yet included.
-- Duplicate entries across registry views may be displayed separately because they are distinct views.
+Every disable operation requires an explicit UI confirmation and is revalidated by the native layer.
 
-## Next implementation stages
+### Registry entries
 
-1. Add signature-aware publisher inspection and robust executable/argument parsing.
-2. Add reversible disable/restore operations. Preserve the exact registry value type and raw data before removal; for Startup-folder files, move the original item into an AUREON-owned backup location and preserve its original path.
-3. Require a confirmation for every change, revalidate the entry immediately before mutation, log the result, and expose a restore action.
-4. Add Task Scheduler enumeration through the documented Task Scheduler COM API, initially read-only.
-5. Add Windows integration tests for permissions, malformed values, duplicate views, backup/restore, missing source entries, and race conditions.
+- The native layer re-reads the value and verifies its identity token immediately before mutation.
+- Before deleting the source value, AUREON stores its exact registry value type and raw bytes, original root/key/value name, and registry view under `HKCU\Software\AUREON\StartupBackups\<token>`.
+- Backup metadata is flushed before the source value is removed.
+- Restore refuses to overwrite an existing registry value and preserves the backup if a conflict or access error occurs.
+- HKLM changes may require the application to be run with appropriate administrator permissions. No privilege escalation or bypass is attempted.
 
-A feature is not considered complete until its Windows behavior and rollback path have been integration-tested.
+### Startup-folder entries
+
+- Only regular, non-symlink files with supported startup extensions in the two known Startup folders are eligible.
+- Before moving a file, AUREON persists its original path and file identity metadata in its own HKCU backup registry key.
+- The file is moved into `%LOCALAPPDATA%\AUREON\StartupBackups\<token>\`.
+- Restore verifies the original path is still an allowed Startup-folder location, validates the backup path and file metadata, and refuses to overwrite an existing file.
+- The original file is not deleted as part of disabling.
+
+### Safety and limitations
+
+- Actions run asynchronously; WebView2 is updated on the UI thread.
+- Each action requires confirmation and is recorded in the local event journal with a generic, non-sensitive event.
+- A failed backup prevents the source entry from being changed.
+- Registry and file identity are revalidated before mutation. Windows does not provide a simple atomic compare-and-delete operation for these registry values, so a narrow race with external software remains possible.
+- A crash after backup metadata is written but before the source is removed can leave a backup record while the original entry remains; restore then reports a conflict rather than overwriting it.
+- Task Scheduler startup tasks, services, Winlogon entries, drivers, and other persistence locations are not included yet.
+- Publisher signature inspection and executable/argument parsing are not implemented.
+- Windows runtime tests for real-world permissions, interrupted operations, and restore paths remain required; successful CI compilation is not equivalent to those tests.
+
+## Next stages
+
+1. Add Task Scheduler startup-task enumeration through the documented Task Scheduler COM API, initially read-only.
+2. Add publisher signature inspection and executable/argument parsing.
+3. Add Windows integration tests for registry views, malformed values, permission failures, interrupted backups, restore conflicts, and file move/restore.
