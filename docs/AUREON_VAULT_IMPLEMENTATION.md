@@ -143,7 +143,7 @@ Implemented on the feature branch:
 - One-time recovery-code creation and recovery unlock.
 - Recovery-code rotation.
 - Encrypted backup export and restore.
-- Verify-only backup validation in an isolated in-memory SQLite connection, including authentication of every encrypted record; it does not replace the live database.
+- Verify-only backup validation deserializes a private SQLite-owned buffer into an in-memory connection in read-only, defensive mode with trusted schema disabled and memory-only temp storage. The standalone snapshot header is normalized away from WAL mode before inspection. Every encrypted record is authenticated; verification never replaces the live database.
 - Native save/open dialogs and no-overwrite backup creation.
 - Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, verify-only validation, wrong backup code, modified backup ciphertext, truncation, appended bytes, unsupported backup versions, corrupted-source backup refusal, and preservation of the live vault after rejected restore. Fault injection covers interrupted backup writes, failed database replacement, and failure to reopen the new database followed by rollback to the original database. Rollback-reopen failure and low-level transaction fault injection remain pending.
 
