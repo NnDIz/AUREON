@@ -31,7 +31,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [x] Read-only process viewer with PID, working set, sampled CPU, search and sorting
 - Process viewer and safe process actions
 - [x] Read-only startup inventory (Run/RunOnce registry entries and Startup folders)
-- Startup entry disable/restore with backup and audit
+- [ ] Startup entry disable/restore with backup and audit (implemented; Windows runtime/integration tests pending)
 - Task Scheduler startup-task inventory
 - Services viewer with explicit confirmation for changes
 - Wallpaper and personalization controls
