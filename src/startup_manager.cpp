@@ -10,6 +10,8 @@
 #include <vector>
 #include <sstream>
 #include <iomanip>
+#include <cwchar>
+#include <cwctype>
 
 #pragma comment(lib, "shell32.lib")
 
