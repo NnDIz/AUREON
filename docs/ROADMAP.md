@@ -28,6 +28,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 
 ## Phase 2 — Windows control
 - System inventory
+- [x] Read-only process viewer with PID, working set, sampled CPU, search and sorting
 - Process viewer and safe process actions
 - Startup manager
 - Services viewer with explicit confirmation for changes
