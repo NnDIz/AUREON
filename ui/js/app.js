@@ -1864,8 +1864,7 @@
           }
         } else if (action === "list") {
           if (data.ok && Array.isArray(data.entries)) {
-            const previous = new Map(vaultState.entries.map(item => [item.id, item]));
-            vaultState.entries = data.entries.filter(item => item && typeof item.id === "string").map(item => previous.get(item.id) || { id: item.id, payload: null });
+            vaultState.entries = data.entries.filter(item => item && typeof item.id === "string").map(item => ({ id: item.id, payload: null }));
             vaultState.error = null;
           } else {
             vaultState.entries = [];
