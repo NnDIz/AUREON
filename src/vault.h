@@ -12,6 +12,7 @@ namespace aureon::vault {
     std::wstring Recover(const std::wstring& recoveryCode);
     std::wstring RotateRecoveryCode();
     std::wstring CreateBackup(const std::wstring& destination, const std::wstring& recoveryCode);
+    std::wstring ValidateBackup(const std::wstring& source, const std::wstring& recoveryCode);
     std::wstring RestoreBackup(const std::wstring& source, const std::wstring& recoveryCode);
     void Lock();
     std::wstring ListJson();
