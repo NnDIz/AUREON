@@ -495,7 +495,7 @@ std::wstring CreateRecoveryCode() {
     Wipe(recovery.data(), recovery.size()); Wipe(recoveryKey.data(), recoveryKey.size());
     Wipe(cipher.data(), cipher.size()); Wipe(blob.data(), blob.size());
     if (!stored) { Wipe(code.data(), code.size()); return Error(L"recovery_storage_failed"); }
-    std::wstring response = L"{\"ok\":true,\"recovery_code\":\"" + ToWide(code) + L"\"}";
+    std::wstring response = L"{\"ok\":true,\"recovery_code\":\"" + std::wstring(code.begin(), code.end()) + L"\"}";
     Wipe(code.data(), code.size());
     return response;
 }
