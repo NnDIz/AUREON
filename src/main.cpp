@@ -10,6 +10,7 @@
 #include <atomic>
 #include <memory>
 #include <cwctype>
+#include <cwchar>
 #include "system_info.h"
 #include "database.h"
 #include "process_monitor.h"
@@ -24,11 +25,11 @@ namespace {
     bool g_databaseReady = false;
     HWND g_mainWindow = nullptr;
     constexpr UINT WM_APP_PROCESS_RESULT = WM_APP + 0x31;
-    struct ProcessScanResult {
-        std::wstring requestId;
-        std::wstring data;
-    };
+    constexpr UINT WM_APP_ACTION_RESULT = WM_APP + 0x32;
+    struct ProcessScanResult { std::wstring requestId; std::wstring data; };
+    struct ProcessActionResult { std::wstring requestId; std::wstring data; };
     std::thread g_processWorker;
+    std::thread g_actionWorker;
     std::atomic<bool> g_shuttingDown{ false };
 
     std::wstring ToFileUrl(const std::filesystem::path& path)
@@ -88,6 +89,16 @@ namespace {
         return true;
     }
 
+    bool ParseUnsignedDecimal(const std::wstring& value, unsigned long long& result)
+    {
+        if (value.empty()) return false;
+        wchar_t* end = nullptr;
+        const auto parsed = std::wcstoull(value.c_str(), &end, 10);
+        if (end == value.c_str() || !end || *end != L'\0') return false;
+        result = parsed;
+        return true;
+    }
+
     void SendError(const std::wstring& requestId, const wchar_t* message)
     {
         if (!g_webView || !ValidRequestId(requestId)) return;
@@ -118,7 +129,8 @@ namespace {
                 : L"{\"type\":\"bridge-status\",\"connected\":true,\"databaseReady\":false}");
             return S_OK;
         }
-        if (type != L"get-system-info" && type != L"get-recent-events" && type != L"get-processes") return S_OK;
+        if (type != L"get-system-info" && type != L"get-recent-events" &&
+            type != L"get-processes" && type != L"terminate-process") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
