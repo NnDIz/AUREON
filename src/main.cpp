@@ -199,7 +199,6 @@ namespace {
             if (!targetWindow || g_shuttingDown.load()) return S_OK;
             try {
                 if (g_actionWorker.joinable()) g_actionWorker.join();
-            if (g_startupWorker.joinable()) g_startupWorker.join();
                 const DWORD targetPid = static_cast<DWORD>(pidValue);
                 g_actionWorker = std::thread([targetWindow, requestId, targetPid, creationValue]() {
                     auto result = std::make_unique<ProcessActionResult>();
