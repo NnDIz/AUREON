@@ -10,6 +10,10 @@ A modular, local-first Windows desktop application for system management, person
 
 See [docs/SETTINGS.md](docs/SETTINGS.md) for the SQLite-backed application preferences and their validation boundaries.
 
+## Hotkeys Manager
+
+See [docs/HOTKEYS.md](docs/HOTKEYS.md) for the shortcut catalogue, custom in-app bindings and the current global-registration limitations.
+
 ## Windows Services
 
 See [docs/SERVICE_MANAGER.md](docs/SERVICE_MANAGER.md) for the service inventory, controls, backup and safety boundaries.
@@ -24,7 +28,7 @@ See [docs/SERVICE_MANAGER.md](docs/SERVICE_MANAGER.md) for the service inventory
 
 ## Planned workspaces
 
-Dashboard; System Control; Personalization; Startup Manager; Performance; Disk Analyzer; PC Cleaner; Automation Studio; Network; Applications; **Converter**; **AUREON Vault**; **Hotkeys Manager**; **Application Control (partial)**; **File Manager (partial)**; **Hotkeys Manager (partial)**; **Activity Control**; **Weather**; AUREON Assistant; Extensions & Settings; Security Center; Power Manager; Organizer / Profiles; Diagnostics; Notifications & Event Center; Backup & Recovery; Developer Tools; Data Recovery.
+Dashboard; System Control; Personalization; Startup Manager; Performance; Disk Analyzer; PC Cleaner; Automation Studio; Network; Applications; **Converter**; **AUREON Vault**; **Application Control (partial)**; **File Manager (partial)**; **Hotkeys Manager (partial)**; **Activity Control**; **Weather**; AUREON Assistant; Extensions & Settings; Security Center; Power Manager; Organizer / Profiles; Diagnostics; Notifications & Event Center; Backup & Recovery; Developer Tools; Data Recovery.
 
 See [architecture](docs/ARCHITECTURE.md), [AUREON Vault specification](docs/AUREON_VAULT.md), [Hotkeys specification](docs/HOTKEYS.md), [Application Control specification](docs/APP_CONTROL.md), [File Manager specification](docs/FILE_MANAGER.md), [Converter specification](docs/CONVERTER.md), [Activity Control specification](docs/ACTIVITY_CONTROL.md), [Weather specification](docs/WEATHER.md), [roadmap](docs/ROADMAP.md) and [security policy](SECURITY.md).
 
