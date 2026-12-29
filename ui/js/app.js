@@ -1515,7 +1515,11 @@
           if (activeWorkspace === "Горячие клавиши") renderHotkeysManager();
           toast("Настройка сохранена.");
         } else {
-          bridgeState.settingsError = "Не удалось сохранить настройку. Проверьте подключение к базе.";
+          bridgeState.settingsError = message.error === "global_hotkey_conflict"
+            ? "Windows или другое приложение уже использует это сочетание. Предыдущие настройки сохранены."
+            : (message.error === "invalid_hotkey_definition"
+              ? "Сочетание или действие не прошло нативную проверку безопасности."
+              : "Не удалось сохранить настройку. Проверьте подключение к базе.");
           if (activeWorkspace === "Расширения и настройки") renderSettings();
           else if (activeWorkspace === "Горячие клавиши") renderHotkeysManager();
           else toast(bridgeState.settingsError);
