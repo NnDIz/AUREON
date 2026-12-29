@@ -66,7 +66,7 @@ namespace aureon {
         }
 
         std::wstring extension = filePath.extension().wstring();
-        for (auto& ch : extension) ch = static_cast<wchar_t>(towlower(ch));
+        for (auto& ch : extension) ch = static_cast<wchar_t>(std::towlower(ch));
         if (extension != L".bmp" && extension != L".jpg" &&
             extension != L".jpeg" && extension != L".png") {
             error = L"unsupported_format";
