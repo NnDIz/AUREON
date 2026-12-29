@@ -123,7 +123,7 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "failed restore leaves live vault untouched");
     const auto damaged = root / L"damaged.auvault";
     fs::copy_file(backup,damaged);
-    { std::fstream file(damaged,std::ios::in|std::ios::out|std::ios::binary); file.seekp(-1,std::ios::end); char byte=0; file.write(&byte,1); }
+    { std::fstream file(damaged,std::ios::in|std::ios::out|std::ios::binary); file.seekg(-1,std::ios::end); char byte=0; file.read(&byte,1); byte ^= 0x01; file.seekp(-1,std::ios::end); file.write(&byte,1); file.flush(); }
     Check(aureon::vault::RestoreBackup(damaged.wstring(),oldCode).find(L"backup_authentication_failed")!=std::wstring::npos, "modified backup fails authentication");
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "tampered backup cannot damage live vault");
     Check(aureon::vault::Remove(id).find(L"\"ok\":true")!=std::wstring::npos, "mutate vault after backup");
