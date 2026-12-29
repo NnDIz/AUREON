@@ -441,7 +441,8 @@ namespace {
             type != L"find-resource-users" && type != L"close-process" &&
             type != L"get-file-browser" && type != L"delete-file" &&
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
-            type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action") return S_OK;
+            type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
+            type != L"get-battery-status") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -492,6 +493,14 @@ namespace {
                     requestId + L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }
+            return S_OK;
+        }
+
+        if (type == L"get-battery-status") {
+            const std::wstring data = Utf8ToWide(aureon::BuildBatteryStatusJson());
+            const std::wstring response = L"{\"type\":\"battery-status-result\",\"requestId\":\"" +
+                requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
             return S_OK;
         }
 
