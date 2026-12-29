@@ -507,9 +507,9 @@ namespace {
         if(ok)ok=FlushFileBuffers(file)!=FALSE;
         CloseHandle(file);if(!ok)DeleteFileW(path.c_str());return ok;
     }
-    bool NormalizeBackupDatabaseHeader(std::vector<BYTE>& image) {
+    bool NormalizeBackupDatabaseHeader(BYTE* image,size_t size) {
         static constexpr BYTE sqliteMagic[]="SQLite format 3";
-        if(image.size()<100||memcmp(image.data(),sqliteMagic,sizeof(sqliteMagic))!=0)return false;
+        if(!image||size<100||memcmp(image,sqliteMagic,sizeof(sqliteMagic))!=0)return false;
         // The SQLite online-backup API produces a standalone, consistent snapshot.
         // Normalize its file header from WAL to rollback-journal mode so opening the
         // image never attempts to locate a sidecar WAL file beside an in-memory DB.
@@ -538,7 +538,7 @@ namespace {
         Wipe(serialized,static_cast<size_t>(size));
         sqlite3_free(serialized);
         sqlite3_close(snapshot);
-        return NormalizeBackupDatabaseHeader(image);
+        return NormalizeBackupDatabaseHeader(image.data(),image.size());
     }
     bool ReadBoundedFile(const std::filesystem::path& path,std::vector<BYTE>& bytes,size_t maximum) {
         std::error_code ec;const auto size=std::filesystem::file_size(path,ec);
@@ -599,13 +599,14 @@ namespace {
         sqlite3* db=nullptr;
         if(sqlite3_open(":memory:",&db)!=SQLITE_OK){if(db)sqlite3_close(db);if(failure)*failure=L"backup_database_open_failed";return false;}
         bool ok=false;
-        if(!NormalizeBackupDatabaseHeader(const_cast<std::vector<BYTE>&>(image))){
-            if(failure)*failure=L"backup_database_deserialize_failed";
-            goto done;
-        }
         auto* deserialized=static_cast<unsigned char*>(sqlite3_malloc64(static_cast<sqlite3_uint64>(image.size())));
         if(!deserialized){if(failure)*failure=L"backup_database_deserialize_failed";goto done;}
         memcpy(deserialized,image.data(),image.size());
+        if(!NormalizeBackupDatabaseHeader(deserialized,image.size())){
+            sqlite3_free(deserialized);
+            if(failure)*failure=L"backup_database_deserialize_failed";
+            goto done;
+        }
         if(sqlite3_deserialize(db,"main",deserialized,
             static_cast<sqlite3_int64>(image.size()),static_cast<sqlite3_int64>(image.size()),
             SQLITE_DESERIALIZE_FREEONCLOSE|SQLITE_DESERIALIZE_RESIZEABLE)!=SQLITE_OK){
