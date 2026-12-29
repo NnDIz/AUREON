@@ -507,6 +507,17 @@ namespace {
         if(ok)ok=FlushFileBuffers(file)!=FALSE;
         CloseHandle(file);if(!ok)DeleteFileW(path.c_str());return ok;
     }
+    bool NormalizeBackupDatabaseHeader(std::vector<BYTE>& image) {
+        static constexpr BYTE sqliteMagic[]="SQLite format 3";
+        if(image.size()<100||memcmp(image.data(),sqliteMagic,sizeof(sqliteMagic))!=0)return false;
+        // The SQLite online-backup API produces a standalone, consistent snapshot.
+        // Normalize its file header from WAL to rollback-journal mode so opening the
+        // image never attempts to locate a sidecar WAL file beside an in-memory DB.
+        if((image[18]!=1&&image[18]!=2)||(image[19]!=1&&image[19]!=2))return false;
+        image[18]=1;
+        image[19]=1;
+        return true;
+    }
     bool SerializeDatabaseSnapshot(sqlite3* source,std::vector<BYTE>& image) {
         if(!source)return false;
         sqlite3* snapshot=nullptr;
@@ -517,9 +528,6 @@ namespace {
         const int step=sqlite3_backup_step(backup,-1);
         const int finish=sqlite3_backup_finish(backup);
         if(step!=SQLITE_DONE||finish!=SQLITE_OK){sqlite3_close(snapshot);return false;}
-        if(sqlite3_exec(snapshot,"PRAGMA journal_mode=MEMORY;",nullptr,nullptr,nullptr)!=SQLITE_OK){
-            sqlite3_close(snapshot);return false;
-        }
         sqlite3_int64 size=0;
         unsigned char* serialized=sqlite3_serialize(snapshot,"main",&size,0);
         if(!serialized||size<=0||size>static_cast<sqlite3_int64>(kMaxBackupBytes)){
@@ -530,7 +538,7 @@ namespace {
         Wipe(serialized,static_cast<size_t>(size));
         sqlite3_free(serialized);
         sqlite3_close(snapshot);
-        return !image.empty();
+        return NormalizeBackupDatabaseHeader(image);
     }
     bool ReadBoundedFile(const std::filesystem::path& path,std::vector<BYTE>& bytes,size_t maximum) {
         std::error_code ec;const auto size=std::filesystem::file_size(path,ec);
@@ -591,6 +599,10 @@ namespace {
         sqlite3* db=nullptr;
         if(sqlite3_open(":memory:",&db)!=SQLITE_OK){if(db)sqlite3_close(db);if(failure)*failure=L"backup_database_open_failed";return false;}
         bool ok=false;
+        if(!NormalizeBackupDatabaseHeader(const_cast<std::vector<BYTE>&>(image))){
+            if(failure)*failure=L"backup_database_deserialize_failed";
+            goto done;
+        }
         auto* deserialized=static_cast<unsigned char*>(sqlite3_malloc64(static_cast<sqlite3_uint64>(image.size())));
         if(!deserialized){if(failure)*failure=L"backup_database_deserialize_failed";goto done;}
         memcpy(deserialized,image.data(),image.size());
@@ -599,10 +611,6 @@ namespace {
             SQLITE_DESERIALIZE_FREEONCLOSE|SQLITE_DESERIALIZE_RESIZEABLE)!=SQLITE_OK){
             sqlite3_free(deserialized);
             if(failure)*failure=L"backup_database_deserialize_failed";
-            goto done;
-        }
-        if(sqlite3_exec(db,"PRAGMA journal_mode=MEMORY;",nullptr,nullptr,nullptr)!=SQLITE_OK){
-            if(failure)*failure=L"backup_database_journal_mode_invalid";
             goto done;
         }
         {
