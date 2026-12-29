@@ -46,3 +46,17 @@ The privilege state is restored after the shutdown/restart request. A generic au
 The UI shows that the request is being sent before the native action runs. On sleep/hibernation, the response may arrive only after the computer wakes. Shutdown/restart can close AUREON before a final response is displayed.
 
 Runtime tests are still required for each action on supported Windows hardware. Hibernation may be disabled by policy or hardware configuration, and sleep behavior depends on the active power model.
+
+
+## Battery and AC status
+
+The Power workspace reads the current battery and AC-line state with the Windows \`GetSystemPowerStatus\` API. It displays:
+- AC power connected / disconnected / unknown.
+- Battery present / absent / unknown.
+- Reported charge percentage when available.
+- Charging state when known.
+- Estimated remaining time and estimated full-charge lifetime when Windows provides them.
+
+This is read-only telemetry. It does not estimate battery health, cycle count, design capacity, wear level or per-cell state. Unknown values remain unknown; they are not replaced with zero. Desktop systems without a battery are reported as such.
+
+Battery status refreshes on workspace entry and on explicit refresh. Hardware and firmware may report incomplete values, and the API's remaining-time estimate is not a precise runtime guarantee.
