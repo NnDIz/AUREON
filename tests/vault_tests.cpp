@@ -121,6 +121,7 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     Check(aureon::vault::VerifyBackup(backup.wstring(),oldCode).find(L"\"verified\":true")!=std::wstring::npos, "verify encrypted backup without replacing live vault");
     Check(aureon::vault::VerifyBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "verify rejects wrong recovery code");
     Check(aureon::vault::ValidateBackup(backup.wstring(),oldCode).find(L"\"verified\":true")!=std::wstring::npos, "verify encrypted backup without restoring");
+    Check(!fs::exists(DbPath(root).wstring()+L".verify.tmp"), "backup verification does not write a plaintext staging database");
     Check(aureon::vault::ValidateBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "verify rejects wrong recovery code");
     Check(!ContainsBytes(backup,"backup-round-trip-secret"), "backup does not contain plaintext credential");
     Check(aureon::vault::RestoreBackup(backup.wstring(),L"0000000000000000000000000000000000000000000000000000000000000000").find(L"backup_authentication_failed")!=std::wstring::npos, "wrong code cannot restore backup");
