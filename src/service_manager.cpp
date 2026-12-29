@@ -186,7 +186,7 @@ namespace {
     bool OpenServiceForQuery(SC_HANDLE manager, const std::wstring& name,
         SC_HANDLE& service, ServiceConfig& item) {
         service = OpenServiceW(manager, name.c_str(),
-            SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | SERVICE_ENUMERATE_DEPENDENTS);
+            SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS);
         if (!service) return false;
         item.name = name;
         item.protectedService = IsProtected(name);
@@ -459,7 +459,8 @@ std::string BuildServicesJson() {
             << L",\"protected\":" << (item.protectedService ? L"true" : L"false")
             << L",\"canStart\":" << (canStart ? L"true" : L"false")
             << L",\"canStop\":" << (canStop ? L"true" : L"false")
-            << L",\"hasBackup\":" << (BackupExists(item.name) ? L"true" : L"false")
+            << L",\"canChangeStartup\":" << ((item.startValue == SERVICE_BOOT_START || item.startValue == SERVICE_SYSTEM_START) ? L"false" : L"true")
+            << L",\"hasBackup\": << (BackupExists(item.name) ? L"true" : L"false")
             << L"}";
     }
     out << L"],\"backups\":" << BackupListJson() << L"}";
