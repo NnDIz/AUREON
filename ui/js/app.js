@@ -1023,8 +1023,8 @@
       const item = bridgeState.fileSelected;
       selectedHost.innerHTML = item
         ? '<div class="file-selected-main"><span class="file-selected-icon">' + (item.isDirectory ? "▰" : "▤") + '</span><div><strong>' + esc(item.name) + '</strong><small>' + esc(item.path) + '</small><small>' + (item.isDirectory ? "Папка" : "Файл · " + formatFileSize(item.sizeBytes)) + (item.isReadOnly ? " · Только чтение" : "") + '</small></div></div>' +
-          (item.canDelete ? '<button type="button" id="file-delete-selected" class="file-action-button danger" ' + (bridgeState.fileActionRequestId ? "disabled" : "") + '>Переместить в Корзину</button>' : '<span class="file-protected">Удаление из AUREON для этого объекта отключено</span>')
-        : '<div class="file-empty">Выбери файл, чтобы увидеть его свойства и доступные действия. Для открытия папки дважды нажми на неё.</div>';
+          (item.isDirectory ? (item.canOpen ? '<button type="button" id="file-open-selected" class="file-action-button">Открыть папку</button>' : '<span class="file-protected">Переход по системным ссылкам отключён</span>') : (item.canDelete ? '<button type="button" id="file-delete-selected" class="file-action-button danger" ' + (bridgeState.fileActionRequestId || bridgeState.processActionRequestId ? "disabled" : "") + '>' + (bridgeState.fileBlockerMessage ? "Повторить удаление" : "Переместить в Корзину") + '</button>' : '<span class="file-protected">Удаление из AUREON для этого файла отключено</span>'))
+        : '<div class="file-empty">Выбери файл или папку, чтобы увидеть свойства и доступные действия.</div>';
     }
     renderFileBlockers();
     const count = document.getElementById("file-entry-count");
