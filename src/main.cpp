@@ -28,12 +28,15 @@ namespace {
     constexpr UINT WM_APP_PROCESS_RESULT = WM_APP + 0x31;
     constexpr UINT WM_APP_ACTION_RESULT = WM_APP + 0x32;
     constexpr UINT WM_APP_STARTUP_RESULT = WM_APP + 0x33;
+    constexpr UINT WM_APP_STARTUP_ACTION_RESULT = WM_APP + 0x34;
     struct ProcessScanResult { std::wstring requestId; std::wstring data; };
     struct ProcessActionResult { std::wstring requestId; std::wstring data; };
     struct StartupScanResult { std::wstring requestId; std::wstring data; };
+    struct StartupActionResult { std::wstring requestId; std::wstring data; };
     std::thread g_processWorker;
     std::thread g_actionWorker;
     std::thread g_startupWorker;
+    std::thread g_startupActionWorker;
     std::atomic<bool> g_shuttingDown{ false };
 
     std::wstring ToFileUrl(const std::filesystem::path& path)
@@ -116,6 +119,19 @@ namespace {
             (pos + 4 == json.size() || json[pos + 4] == L',' || json[pos + 4] == L'}');
     }
 
+    bool ValidStartupToken(const std::wstring& value)
+    {
+        const size_t expectedLength = value.rfind(L"reg-", 0) == 0 ? 20 :
+            (value.rfind(L"file-", 0) == 0 ? 21 : 0);
+        if (!expectedLength || value.size() != expectedLength) return false;
+        const size_t start = value.rfind(L"reg-", 0) == 0 ? 4 : 5;
+        for (size_t i = start; i < value.size(); ++i) {
+            const wchar_t ch = value[i];
+            if (!((ch >= L'0' && ch <= L'9') || (ch >= L'A' && ch <= L'F'))) return false;
+        }
+        return true;
+    }
+
     void SendError(const std::wstring& requestId, const wchar_t* message)
     {
         if (!g_webView || !ValidRequestId(requestId)) return;
@@ -148,11 +164,48 @@ namespace {
         }
         if (type != L"get-system-info" && type != L"get-recent-events" &&
             type != L"get-processes" && type != L"terminate-process" &&
-            type != L"get-startup-items") return S_OK;
+            type != L"get-startup-items" && type != L"disable-startup-item" &&\n            type != L"restore-startup-item") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
             SendError(requestId, L"Invalid request identifier");
+            return S_OK;
+        }
+
+        if (type == L"disable-startup-item" || type == L"restore-startup-item") {
+            const auto itemId = ReadJsonString(message, L"itemId");
+            if (!ValidStartupToken(itemId) || !ReadJsonBoolean(message, L"confirmed")) {
+                const std::wstring response = L"{\\"type\\":\\"startup-action-result\\",\\"requestId\\":\\"" +
+                    requestId + L"\\",\\"ok\\":false,\\"error\\":\\"invalid_action_request\\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                if (g_startupActionWorker.joinable()) g_startupActionWorker.join();
+                const bool restore = type == L"restore-startup-item";
+                g_startupActionWorker = std::thread([targetWindow, requestId, itemId, restore]() {
+                    auto result = std::make_unique<StartupActionResult>();
+                    result->requestId = requestId;
+                    try {
+                        result->data = Utf8ToWide(restore
+                            ? aureon::RestoreStartupItem(itemId)
+                            : aureon::DisableStartupItem(itemId));
+                        if (result->data.empty()) result->data = L"{\\"status\\":\\"operation_failed\\"}";
+                    } catch (...) {
+                        result->data = L"{\\"status\\":\\"operation_failed\\"}";
+                    }
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_STARTUP_ACTION_RESULT, 0, reinterpret_cast<LPARAM>(rawResult)))
+                        delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring response = L"{\\"type\\":\\"startup-action-result\\",\\"requestId\\":\\"" +
+                    requestId + L"\\",\\"ok\\":false,\\"error\\":\\"Could not start startup action\\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
             return S_OK;
         }
 
@@ -161,6 +214,7 @@ namespace {
             if (!targetWindow || g_shuttingDown.load()) return S_OK;
             try {
                 if (g_startupWorker.joinable()) g_startupWorker.join();
+            if (g_startupActionWorker.joinable()) g_startupActionWorker.join();
                 g_startupWorker = std::thread([targetWindow, requestId]() {
                     auto result = std::make_unique<StartupScanResult>();
                     result->requestId = requestId;
@@ -288,6 +342,19 @@ namespace {
             }
             return 0;
         }
+        case WM_APP_STARTUP_ACTION_RESULT: {
+            std::unique_ptr<StartupActionResult> result(reinterpret_cast<StartupActionResult*>(lParam));
+            if (result && g_webView && !g_shuttingDown.load()) {
+                const auto actionStatus = ReadJsonString(result->data, L"status");
+                const bool success = actionStatus == L"disabled" || actionStatus == L"restored";
+                aureon::LogEvent(success ? "info" : "warning", "startup", "startup.action.result",
+                    success ? "Startup entry change completed" : "Startup entry change did not complete");
+                const std::wstring response = L"{\\"type\\":\\"startup-action-result\\",\\"requestId\\":\\"" +
+                    result->requestId + L"\\",\\"ok\\":true,\\"data\\":" + result->data + L"}";
+                g_webView->PostWebMessageAsJson(response.c_str());
+            }
+            return 0;
+        }
         case WM_APP_STARTUP_RESULT: {
             std::unique_ptr<StartupScanResult> result(reinterpret_cast<StartupScanResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
@@ -317,13 +384,15 @@ namespace {
             if (g_startupWorker.joinable()) g_startupWorker.join();
             {
                 MSG pending{};
-                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_STARTUP_RESULT, PM_REMOVE)) {
+                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_STARTUP_ACTION_RESULT, PM_REMOVE)) {
                     if (pending.message == WM_APP_PROCESS_RESULT)
                         delete reinterpret_cast<ProcessScanResult*>(pending.lParam);
                     else if (pending.message == WM_APP_ACTION_RESULT)
                         delete reinterpret_cast<ProcessActionResult*>(pending.lParam);
                     else if (pending.message == WM_APP_STARTUP_RESULT)
                         delete reinterpret_cast<StartupScanResult*>(pending.lParam);
+                    else if (pending.message == WM_APP_STARTUP_ACTION_RESULT)
+                        delete reinterpret_cast<StartupActionResult*>(pending.lParam);
                 }
             }
             aureon::LogEvent("info", "application", "application.closed", "AUREON window closed");
