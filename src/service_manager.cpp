@@ -461,7 +461,7 @@ std::string BuildServicesJson() {
             << L",\"canStart\":" << (canStart ? L"true" : L"false")
             << L",\"canStop\":" << (canStop ? L"true" : L"false")
             << L",\"canChangeStartup\":" << ((item.startValue == SERVICE_BOOT_START || item.startValue == SERVICE_SYSTEM_START) ? L"false" : L"true")
-            << L",\"hasBackup\": << (BackupExists(item.name) ? L"true" : L"false")
+            << L",\"hasBackup\":" << (BackupExists(item.name) ? L"true" : L"false")
             << L"}";
     }
     out << L"],\"backups\":" << BackupListJson() << L"}";
