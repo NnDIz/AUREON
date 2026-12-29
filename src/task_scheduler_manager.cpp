@@ -32,6 +32,7 @@ struct ComApartment {
 struct TaskEntry {
     std::wstring path, name, trigger, command, author, state, token;
     bool enabled = false;
+    bool protectedTask = false;
 };
 
 struct BackupEntry {
@@ -214,6 +215,10 @@ std::wstring TaskAuthor(IRegisteredTask* task) {
     return BstrText(raw);
 }
 
+bool IsProtectedTaskPath(const std::wstring& path) {
+    return path.size() >= 17 && _wcsnicmp(path.c_str(), L"\\Microsoft\\Windows\\", 18) == 0;
+}
+
 bool BuildTaskEntry(IRegisteredTask* task, TaskEntry& item) {
     BSTR rawPath = nullptr, rawName = nullptr;
     if (FAILED(task->get_Path(&rawPath)) || !rawPath) return false;
@@ -223,6 +228,7 @@ bool BuildTaskEntry(IRegisteredTask* task, TaskEntry& item) {
     std::wstring xml;
     if (item.path.empty() || !ReadRegisteredTaskXml(task, xml) || !IsStartupTask(task, item.trigger)) return false;
     item.token = TaskToken(item.path, xml);
+    item.protectedTask = IsProtectedTaskPath(item.path);
     VARIANT_BOOL enabled = VARIANT_FALSE;
     if (SUCCEEDED(task->get_Enabled(&enabled))) item.enabled = enabled == VARIANT_TRUE;
     TASK_STATE state{};
@@ -389,7 +395,9 @@ void AppendTaskJson(std::wstringstream& json, bool& first, const TaskEntry& item
         << L"\"author\":\"" << JsonEscape(item.author) << L"\","
         << L"\"state\":\"" << JsonEscape(item.state) << L"\","
         << L"\"enabled\":" << (item.enabled ? L"true" : L"false") << L","
-        << L"\"canToggle\":" << (item.enabled ? L"true" : L"false") << L"}";
+        << L"\"protected\":" << (item.protectedTask ? L"true" : L"false") << L","
+        << L"\"protectionReason\":\"" << (item.protectedTask ? L"Системная задача Windows" : L"") << L"\","
+        << L"\"canToggle\":" << (item.enabled && !item.protectedTask ? L"true" : L"false") << L"}";
 }
 
 void AppendBackupJson(std::wstringstream& json, bool& first, const BackupEntry& item) {
@@ -470,6 +478,7 @@ std::string DisableScheduledTask(const std::wstring& token) {
     TaskEntry item;
     ComPtr<IRegisteredTask> task;
     if (!FindTaskByToken(service.Get(), token, item, task)) return WideToUtf8(Result(L"item_changed_or_missing"));
+    if (item.protectedTask) return WideToUtf8(Result(L"protected_task"));
     if (!item.enabled) return WideToUtf8(Result(L"task_already_disabled"));
     if (BackupExists(token)) return WideToUtf8(Result(L"backup_exists"));
     if (!CreateBackup(item)) return WideToUtf8(Result(L"backup_failed"));
