@@ -135,7 +135,7 @@ This feature is implemented on the feature branch but is not release-approved. T
 - The database is checkpointed from WAL before the encrypted database image is read. The image is encrypted in memory; no plaintext backup staging file is created.
 - The file is created with `CREATE_NEW`, write-through semantics, and is never silently overwritten.
 - Restore validates the container bounds, format version, exact length, GCM authentication, SQLite integrity, required tables, and recovery wrapper before replacing the live database. The previous database is retained as a rollback file until the restored database reopens successfully. The recovered data key is re-wrapped with the current Windows account's DPAPI.
-- The Windows bridge uses native file dialogs. The UI requires an explicit confirmation and asks for the recovery code. The native layer independently enforces confirmation and validates the code.
+- The Windows bridge uses native file dialogs. The UI exposes separate create, verify-only, and restore actions. Verification decrypts only into process memory, checks SQLite integrity, validates the recovery wrapper, and authenticates each record without replacing the live database. The UI requires explicit confirmation for export/restore and asks for the recovery code; the native layer independently enforces confirmation and validates the code.
 
 ### Current implementation status
 
@@ -147,7 +147,6 @@ Implemented on the feature branch:
 - Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, wrong backup code, modified backup ciphertext, truncation, appended bytes, unsupported backup versions, and preservation of the live vault after rejected restore. Filesystem fault-injection remains pending.
 
 Not yet release-complete:
-- Verify-only backup validation and a visible backup verification report.
 - Backup inventory/history (the application deliberately does not maintain a plaintext catalog of backup paths).
 - Automated fault injection for interrupted writes, rollback failures, and transaction failures.
 - Fresh Windows-user-profile restore test and independent security review.
