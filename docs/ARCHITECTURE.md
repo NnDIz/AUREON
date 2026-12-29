@@ -62,7 +62,7 @@ docs/
 
 ## JavaScript bridge security
 
-The first native bridge milestone supports only two message types: `ui-ready` and `get-system-info`. The latter returns Windows product/version/build, CPU model and logical processor count, physical memory totals/availability, and accessible logical-volume capacity/free space. The native host accepts messages only from the exact packaged `ui/index.html` URL and validates the request identifier. Unknown message types are ignored. This is a read-only capability; no process, shell, registry-write, filesystem-write, or system-setting operation is exposed.
+The native bridge accepts a strict allow-list of typed operations from the exact packaged `ui/index.html` origin and validates request identifiers and operation-specific payloads. Read-only operations include system inventory, process/service/startup/task inventories, file browsing, hung-window and Restart Manager diagnostics, event history and local settings retrieval. Explicit mutation operations are narrowly scoped: process termination with identity revalidation, reversible startup/task/service controls, moving a single eligible file to the Recycle Bin, and updating a fixed set of application preferences. No arbitrary shell/PowerShell execution, generic registry writes, unrestricted filesystem writes or generic command endpoint is exposed. Application preferences are stored through parameterized SQLite statements and validated against native allow-lists.
 
 - Expose explicit operations, never a generic command-execution endpoint.
 - Validate message schema, types, lengths and paths in C++.
