@@ -411,7 +411,8 @@ namespace {
 
         LPWSTR raw = nullptr;
         if (FAILED(args->get_WebMessageAsJson(&raw)) || !raw) return S_OK;
-        const std::wstring message(raw);
+        std::wstring message(raw);
+        SecureZeroMemory(raw, wcslen(raw) * sizeof(wchar_t));
         CoTaskMemFree(raw);
         if (message.empty() || message.size() > 65536) return S_OK;
 
