@@ -143,7 +143,7 @@ namespace {
     bool EnableShutdownPrivilege(HANDLE token, TOKEN_PRIVILEGES& previous, DWORD& previousSize)
     {
         LUID luid{};
-        if (!LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME, &luid)) return false;
+        if (!LookupPrivilegeValueW(nullptr, L"SeShutdownPrivilege", &luid)) return false;
 
         TOKEN_PRIVILEGES requested{};
         requested.PrivilegeCount = 1;
