@@ -84,7 +84,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [ ] Graceful close request and separately confirmed force termination (implemented; Windows runtime tests pending)
 - [ ] File-in-use diagnosis for individual files through Windows Restart Manager (implemented; attribution is intentionally not claimed as exhaustive)
 - [ ] Display blocker process, PID, executable path and service details where available (implemented; Windows runtime tests pending)
-- [ ] Directory-wide lock attribution, safe service-stop workflow and retry of a pending file operation (not implemented)
+- [ ] Directory-wide lock attribution and safe service-stop workflow (not implemented); explicit single-file retry is implemented in the File Manager
 - [ ] Critical-process protection and local audit events (implemented; Windows integration tests pending)
 
 **Exit criteria:** verify hung-window persistence and Restart Manager attribution on a Windows desktop; force termination and service stopping must never be automatic; file-lock diagnostics must clearly disclose incomplete attribution.
