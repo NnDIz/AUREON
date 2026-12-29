@@ -34,7 +34,6 @@ namespace {
         std::wstring title;
         std::wstring path;
         ULONGLONG creation = 0;
-        Clock::time_point firstSeen;
         bool protectedProcess = false;
     };
 
@@ -73,13 +72,6 @@ namespace {
         WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
             static_cast<int>(value.size()), out.data(), count, nullptr, nullptr);
         return out;
-    }
-
-    std::wstring FileTimeDecimal(const FILETIME& time) {
-        ULARGE_INTEGER value{};
-        value.LowPart = time.dwLowDateTime;
-        value.HighPart = time.dwHighDateTime;
-        return std::to_wstring(value.QuadPart);
     }
 
     bool ReadProcessIdentity(DWORD pid, ULONGLONG& creation, std::wstring& path) {
@@ -164,7 +156,6 @@ namespace {
         item.title.assign(title, static_cast<size_t>(titleLength));
         item.path = path;
         item.creation = creation;
-        item.firstSeen = now;
         item.protectedProcess = !identityAvailable || IsProtected(pid, path);
         context->windows.push_back(std::move(item));
         return TRUE;
