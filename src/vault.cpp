@@ -609,7 +609,7 @@ namespace {
         }
         if(sqlite3_deserialize(db,"main",deserialized,
             static_cast<sqlite3_int64>(image.size()),static_cast<sqlite3_int64>(image.size()),
-            SQLITE_DESERIALIZE_FREEONCLOSE|SQLITE_DESERIALIZE_RESIZEABLE)!=SQLITE_OK){
+            SQLITE_DESERIALIZE_FREEONCLOSE|SQLITE_DESERIALIZE_READONLY)!=SQLITE_OK){
             sqlite3_free(deserialized);
             if(failure)*failure=L"backup_database_deserialize_failed";
             goto done;
@@ -794,6 +794,10 @@ std::wstring RestoreBackup(const std::wstring& source,const std::wstring& recove
     const wchar_t* restoreValidationFailure=L"backup_validation_failed";
     if(!ValidateBackupDatabaseBytes(plain,recovery,&restoreValidationFailure)){
         Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(restoreValidationFailure);
+    }
+    // Normalize legacy WAL-mode v1 images before opening the staged database.
+    if(!NormalizeBackupDatabaseHeader(plain.data(),plain.size())){
+        Wipe(plain.data(),plain.size());Wipe(recovery.data(),32);return Error(L"backup_database_deserialize_failed");
     }
 
     const std::wstring unique=NewId();
