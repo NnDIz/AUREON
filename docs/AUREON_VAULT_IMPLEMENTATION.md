@@ -145,11 +145,11 @@ Implemented on the feature branch:
 - Encrypted backup export and restore.
 - Verify-only backup validation in an isolated in-memory SQLite connection, including authentication of every encrypted record; it does not replace the live database.
 - Native save/open dialogs and no-overwrite backup creation.
-- Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, verify-only validation, wrong backup code, modified backup ciphertext, truncation, appended bytes, unsupported backup versions, corrupted-source backup refusal, and preservation of the live vault after rejected restore. Fault injection covers a failed database replacement and verifies that the original database is reopened; interrupted writes and rollback-reopen failures remain pending.
+- Regression coverage for recovery round-trip, wrong recovery code, malformed recovery metadata, backup round-trip, verify-only validation, wrong backup code, modified backup ciphertext, truncation, appended bytes, unsupported backup versions, corrupted-source backup refusal, and preservation of the live vault after rejected restore. Fault injection covers interrupted backup writes, failed database replacement, and failure to reopen the new database followed by rollback to the original database. Rollback-reopen failure and low-level transaction fault injection remain pending.
 
 Not yet release-complete:
-- Backup inventory/history (the application deliberately does not maintain a plaintext catalog of backup paths).
-- Automated fault injection for interrupted writes, rollback-reopen failures, and low-level transaction failures.
+- Backup inventory/history is intentionally out of scope: each operation uses a native file picker, and AUREON does not persist backup paths or maintain a plaintext catalog. This avoids stale path records and unnecessary filesystem metadata in the vault.
+- Automated fault injection for rollback-reopen failures and low-level transaction failures.
 - Fresh Windows-user-profile restore test and independent security review.
 - Full release testing for install, upgrade, uninstall, lock/session transitions, and clipboard behavior on supported Windows configurations.
 - A grouped/checksummed recovery-code presentation; the current 64-character hexadecimal form remains intentional until a separately tested encoding is implemented.
@@ -161,5 +161,5 @@ Do not merge or advertise Vault as release-ready until:
 - Backup/restore corruption and rollback tests pass on Windows.
 - Restore is verified on a clean Windows profile.
 - No plaintext credentials, recovery codes, or decrypted database images are written to disk, logs, or WebView storage.
-- Backup inventory/history and fault-injection work is either completed or explicitly removed from the release scope with documented product behavior.
+- Backup inventory/history is intentionally excluded from release scope; the native file picker is the source of truth for user-selected backup files.
 - A security review confirms the crypto, key lifecycle, database snapshot, file replacement, and error paths.
