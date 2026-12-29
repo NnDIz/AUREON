@@ -456,6 +456,22 @@ namespace {
     bool ConstantTimeEqual(const BYTE* a,const BYTE* b,size_t n) {
         BYTE diff=0; for(size_t i=0;i<n;i++) diff |= static_cast<BYTE>(a[i]^b[i]); return diff==0;
     }
+    bool ValidateVaultSchema(sqlite3* db) {
+        static constexpr const char* requiredQueries[] = {
+            "SELECT meta_key,meta_value FROM vault_meta LIMIT 0",
+            "SELECT id,nonce,tag,ciphertext,created_at,updated_at FROM vault_entries LIMIT 0"
+        };
+        for(const char* query:requiredQueries) {
+            sqlite3_stmt* statement=nullptr;
+            const int rc=sqlite3_prepare_v2(db,query,-1,&statement,nullptr);
+            if(rc!=SQLITE_OK) {
+                if(statement)sqlite3_finalize(statement);
+                return false;
+            }
+            sqlite3_finalize(statement);
+        }
+        return true;
+    }
     bool VerifyEncryptedEntries(sqlite3* db,const BYTE* dataKey) {
         sqlite3_stmt* st=nullptr;
         if(sqlite3_prepare_v2(db,"SELECT id,nonce,tag,ciphertext FROM vault_entries",-1,&st,nullptr)!=SQLITE_OK)return false;
@@ -565,12 +581,7 @@ namespace {
             if(!integrity){sqlite3_finalize(check);check=nullptr;goto done;}
         }
         sqlite3_finalize(check);check=nullptr;
-        {
-            sqlite3_stmt* tables=nullptr;
-            if(sqlite3_prepare_v2(db,"SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('vault_meta','vault_entries')",-1,&tables,nullptr)!=SQLITE_OK)goto done;
-            const bool valid=sqlite3_step(tables)==SQLITE_ROW&&sqlite3_column_int(tables,0)==2;
-            sqlite3_finalize(tables);if(!valid)goto done;
-        }
+        if(!ValidateVaultSchema(db))goto done;
         {
             sqlite3_stmt* st=nullptr;
             if(sqlite3_prepare_v2(db,"SELECT meta_value FROM vault_meta WHERE meta_key='recovery_wrapper_v1'",-1,&st,nullptr)!=SQLITE_OK)goto done;
@@ -652,12 +663,7 @@ namespace {
 #endif
             sqlite3_finalize(check);if(!integrity){if(failure)*failure=L"backup_database_integrity_failed";goto done;}
         }
-        {
-            sqlite3_stmt* tables=nullptr;
-            if(sqlite3_prepare_v2(db,"SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('vault_meta','vault_entries')",-1,&tables,nullptr)!=SQLITE_OK){if(failure)*failure=L"backup_database_schema_invalid";goto done;}
-            const bool valid=sqlite3_step(tables)==SQLITE_ROW&&sqlite3_column_int(tables,0)==2;
-            sqlite3_finalize(tables);if(!valid){if(failure)*failure=L"backup_database_schema_invalid";goto done;}
-        }
+        if(!ValidateVaultSchema(db)){if(failure)*failure=L"backup_database_schema_invalid";goto done;}
         {
             sqlite3_stmt* st=nullptr;
             if(sqlite3_prepare_v2(db,"SELECT meta_value FROM vault_meta WHERE meta_key='recovery_wrapper_v1'",-1,&st,nullptr)!=SQLITE_OK){if(failure)*failure=L"backup_recovery_wrapper_invalid";goto done;}
