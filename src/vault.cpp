@@ -380,6 +380,8 @@ std::wstring Save(const std::wstring& idValue, const std::wstring& payloadJson) 
     if (!ValidId(id)) return Error(L"invalid_id");
     std::string plain = ToUtf8(payloadJson);
     if (plain.empty() || plain.size() > kMaxPayloadBytes) return Error(L"invalid_payload");
+    const std::string id8 = ToUtf8(id);
+    if (id8.empty()) { Wipe(plain.data(), plain.size()); return Error(L"invalid_id"); }
     std::vector<BYTE> nonce, tag, cipher;
     if (!Encrypt(plain, id8, nonce, tag, cipher)) { Wipe(plain.data(), plain.size()); return Error(L"encryption_failed"); }
     Wipe(plain.data(), plain.size());
@@ -390,7 +392,6 @@ std::wstring Save(const std::wstring& idValue, const std::wstring& payloadJson) 
         "ON CONFLICT(id) DO UPDATE SET nonce=excluded.nonce,tag=excluded.tag,"
         "ciphertext=excluded.ciphertext,updated_at=excluded.updated_at";
     if (sqlite3_prepare_v2(g_db, sql, -1, &st, nullptr) != SQLITE_OK) return Error(L"storage_error");
-    const std::string id8 = ToUtf8(id);
     sqlite3_bind_text(st, 1, id8.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_blob(st, 2, nonce.data(), static_cast<int>(nonce.size()), SQLITE_TRANSIENT);
     sqlite3_bind_blob(st, 3, tag.data(), static_cast<int>(tag.size()), SQLITE_TRANSIENT);
