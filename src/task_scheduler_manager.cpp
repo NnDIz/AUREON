@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iomanip>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -143,8 +144,6 @@ bool ConnectTaskService(ComPtr<ITaskService>& service) {
     return SUCCEEDED(service->Connect(empty, empty, empty, empty));
 }
 
-bool ReadTaskXml(ITask* /*unused*/, std::wstring&) = delete;
-
 bool ReadRegisteredTaskXml(IRegisteredTask* task, std::wstring& xml) {
     BSTR raw = nullptr;
     if (FAILED(task->get_Xml(&raw)) || !raw) return false;
@@ -275,7 +274,7 @@ void EnumerateFolder(ITaskFolder* folder, int depth, std::vector<TaskEntry>& ite
     }
 }
 
-bool CollectTasks(ComPtr<ITaskService>& service, std::vector<TaskEntry>& items) {
+bool CollectTasks(ITaskService* service, std::vector<TaskEntry>& items) {
     ComPtr<ITaskFolder> root;
     BSTR path = SysAllocString(L"\\");
     if (!path) return false;
@@ -344,7 +343,6 @@ bool CreateBackup(const TaskEntry& item) {
     const bool flushed = ok && RegFlushKey(key) == ERROR_SUCCESS;
     RegCloseKey(key);
     if (!flushed) {
-        const std::wstring parent = kBackupRoot;
         RegDeleteTreeW(HKEY_CURRENT_USER, keyPath.c_str());
     }
     return flushed;
@@ -427,8 +425,7 @@ bool FindTaskByToken(ITaskService* service, const std::wstring& token, TaskEntry
     std::vector<TaskEntry> tasks;
     ComPtr<ITaskService> holder;
     // Search all task folders once; then reopen the matching task by its registered path.
-    holder = service;
-    if (!CollectTasks(holder, tasks)) return false;
+    if (!CollectTasks(service, tasks)) return false;
     const auto found = std::find_if(tasks.begin(), tasks.end(),
         [&](const TaskEntry& item) { return item.token == token; });
     if (found == tasks.end()) return false;
@@ -447,7 +444,7 @@ std::string BuildScheduledStartupTasksJson() {
     bool collected = false;
     if (apartment.ready()) {
         ComPtr<ITaskService> service;
-        if (ConnectTaskService(service)) collected = CollectTasks(service, tasks);
+        if (ConnectTaskService(service)) collected = CollectTasks(service.Get(), tasks);
     }
     const auto backups = CollectBackups(tasks);
     std::wstringstream json;
