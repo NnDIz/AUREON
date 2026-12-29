@@ -97,7 +97,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -1008,7 +1008,7 @@
           const type = item.isDirectory ? "Папка" : (item.name.includes(".") ? item.name.split(".").pop().toUpperCase() + " · файл" : "Файл");
           const tags = [item.isHidden ? "Скрытый" : "", item.isSystem ? "Системный" : "", item.isReparsePoint ? "Ссылка" : ""].filter(Boolean).join(" · ");
           return '<tr class="' + (selected ? "selected" : "") + '" data-file-entry data-path="' + esc(item.path) + '" data-directory="' + (item.isDirectory ? "true" : "false") + '"><td><span class="file-entry-icon">' + (item.isDirectory ? "▰" : "▤") + '</span><strong>' + esc(item.name) + '</strong></td><td>' + esc(type) + '</td><td>' + (item.isDirectory ? "—" : esc(formatFileSize(item.sizeBytes))) + '</td><td>' + (tags ? '<span class="file-entry-tags">' + esc(tags) + '</span>' : '<span class="file-entry-normal">Доступен</span>') + '</td></tr>';
-        }).join("") + '</tbody></table></div>' + (bridgeState.fileEntries.length >= 1500 ? '<p class="file-footnote">Показаны первые 1500 элементов. Используй поиск по текущей папке.</p>' : "");
+        }).join("") + '</tbody></table></div>' + (bridgeState.fileTruncated ? '<p class="file-footnote">Список ограничен по объёму ответа. Уточни папку или используй фильтр по имени.</p>' : "");
       }
     }
 
@@ -1345,10 +1345,12 @@
           bridgeState.fileParent = message.data.parent || "";
           bridgeState.fileEntries = message.data.entries;
           bridgeState.fileDrives = message.data.drives;
+          bridgeState.fileTruncated = Boolean(message.data.truncated);
           bridgeState.fileError = null;
           if (bridgeState.fileSelected && !bridgeState.fileEntries.some(item => item.path === bridgeState.fileSelected.path)) bridgeState.fileSelected = null;
         } else {
           const errors = { invalid_path: "Путь имеет недопустимый формат или длину.", directory_unavailable: "Папка не найдена или путь указывает не на каталог.", directory_access_denied: "Нет доступа к этой папке.", reparse_directory_not_supported: "Переход в junction или символическую ссылку отключён.", collection_failed: "Не удалось прочитать содержимое папки." };
+          bridgeState.fileTruncated = false;
           bridgeState.fileError = errors[message.data?.error] || message.error || "Не удалось открыть папку.";
         }
         renderFileManagerBody();
