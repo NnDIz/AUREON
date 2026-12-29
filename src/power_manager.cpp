@@ -137,4 +137,73 @@ std::string SetActivePowerPlanJson(const std::wstring& planId)
     if (status != ERROR_SUCCESS) return "{\"status\":\"access_denied_or_failed\"}";
     return "{\"status\":\"changed\"}";
 }
+
+
+namespace {
+    bool EnableShutdownPrivilege(HANDLE token, TOKEN_PRIVILEGES& previous, DWORD& previousSize)
+    {
+        LUID luid{};
+        if (!LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME, &luid)) return false;
+
+        TOKEN_PRIVILEGES requested{};
+        requested.PrivilegeCount = 1;
+        requested.Privileges[0].Luid = luid;
+        requested.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        previousSize = sizeof(previous);
+        if (!AdjustTokenPrivileges(token, FALSE, &requested, sizeof(previous), &previous, &previousSize))
+            return false;
+        return GetLastError() != ERROR_NOT_ALL_ASSIGNED;
+    }
+}
+
+bool ExecutePowerAction(const std::wstring& action, std::wstring& error)
+{
+    error.clear();
+    if (action == L"lock") {
+        if (LockWorkStation()) return true;
+        error = L"lock_rejected";
+        return false;
+    }
+
+    if (action == L"sleep" || action == L"hibernate") {
+        const BOOLEAN hibernate = action == L"hibernate" ? TRUE : FALSE;
+        if (SetSuspendState(hibernate, FALSE, FALSE)) return true;
+        error = L"suspend_rejected";
+        return false;
+    }
+
+    if (action != L"shutdown" && action != L"restart") {
+        error = L"unsupported_action";
+        return false;
+    }
+
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
+        error = L"shutdown_privilege_unavailable";
+        return false;
+    }
+
+    TOKEN_PRIVILEGES previous{};
+    DWORD previousSize = 0;
+    if (!EnableShutdownPrivilege(token, previous, previousSize)) {
+        CloseHandle(token);
+        error = L"shutdown_privilege_unavailable";
+        return false;
+    }
+
+    const UINT flags = action == L"restart" ? EWX_REBOOT : EWX_POWEROFF;
+    const BOOL accepted = ExitWindowsEx(flags,
+        SHTDN_REASON_FLAG_PLANNED | SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER);
+    const DWORD actionError = accepted ? ERROR_SUCCESS : GetLastError();
+
+    AdjustTokenPrivileges(token, FALSE, &previous, 0, nullptr, nullptr);
+    CloseHandle(token);
+
+    if (!accepted) {
+        (void)actionError;
+        error = L"system_rejected";
+        return false;
+    }
+    return true;
+}
 }
