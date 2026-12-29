@@ -637,6 +637,21 @@ std::string DisableStartupItem(const std::wstring& token)
     if (!GetLocalBackupDirectory(token, backupDirectory)) return WideToUtf8(Result(L"backup_directory_failed"));
     const auto backupPath = backupDirectory / item.path.filename();
     if (!StoreFolderBackup(item, backupPath)) return WideToUtf8(Result(L"backup_failed"));
+    std::error_code verifyError;
+    const auto currentStatus = std::filesystem::symlink_status(item.path, verifyError);
+    const bool currentRegular = !verifyError && std::filesystem::is_regular_file(currentStatus);
+    const auto currentSize = currentRegular ? std::filesystem::file_size(item.path, verifyError) : 0;
+    const auto currentWriteTime = currentRegular && !verifyError
+        ? std::filesystem::last_write_time(item.path, verifyError) : std::filesystem::file_time_type{};
+    const std::wstring currentIdentity = item.path.lexically_normal().wstring() + L"|" +
+        std::to_wstring(currentSize) + L"|" +
+        std::to_wstring(static_cast<long long>(currentWriteTime.time_since_epoch().count()));
+    if (verifyError || !currentRegular || MakeToken(L"file-", currentIdentity) != token) {
+        DeleteBackupKey(token);
+        std::error_code cleanupError;
+        std::filesystem::remove(backupDirectory, cleanupError);
+        return WideToUtf8(Result(L"item_changed_or_missing"));
+    }
     if (!MoveFileExW(item.path.c_str(), backupPath.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH)) {
         const DWORD moveError = GetLastError();
         DeleteBackupKey(token);
