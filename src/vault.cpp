@@ -605,6 +605,12 @@ namespace {
             goto done;
         }
         {
+            // Integrity checking may use SQLite's temp database for sorting. Keep that
+            // entirely in memory: backup verification must not depend on disk temp paths.
+            if(sqlite3_exec(db,"PRAGMA temp_store=MEMORY;",nullptr,nullptr,nullptr)!=SQLITE_OK){
+                if(failure)*failure=L"backup_database_integrity_failed";
+                goto done;
+            }
             sqlite3_stmt* check=nullptr;
             const int prepareRc=sqlite3_prepare_v2(db,"PRAGMA integrity_check",-1,&check,nullptr);
             if(prepareRc!=SQLITE_OK){
