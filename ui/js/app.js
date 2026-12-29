@@ -1989,6 +1989,7 @@
         if (activeWorkspace === "Файловый менеджер") requestFileBrowser(bridgeState.filePath);
         if (activeWorkspace === "Персонализация") requestWallpaper();
         if (activeWorkspace === "Питание") { requestPowerPlans(); requestBatteryStatus(); }
+        if (activeWorkspace === "AUREON Vault") refreshVaultStatus();
       } else if (message.type === "settings-result" && message.requestId === bridgeState.settingsRequestId) {
         if (message.ok && message.data && typeof message.data === "object") {
           const firstLoad = !bridgeState.settingsLoaded;
