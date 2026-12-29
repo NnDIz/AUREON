@@ -256,7 +256,10 @@ namespace {
             L"Win+D", L"Win+E", L"Win+I", L"Win+R", L"Win+Tab",
             L"Ctrl+K", L"Ctrl+W", L"Ctrl+T", L"Ctrl+Shift+T",
             L"Ctrl+Tab", L"Ctrl+Shift+Tab", L"Ctrl+R", L"Ctrl+L",
-            L"Ctrl+F", L"Ctrl+S", L"Ctrl+N", L"Ctrl+O"
+            L"Ctrl+F", L"Ctrl+S", L"Ctrl+N", L"Ctrl+O", L"Ctrl+P",
+            L"Ctrl+C", L"Ctrl+V", L"Ctrl+X", L"Ctrl+Z", L"Ctrl+Y",
+            L"Ctrl+A", L"Ctrl+D", L"Ctrl+H", L"Ctrl+J", L"Ctrl+Shift+S",
+            L"Ctrl+Shift+Delete", L"Ctrl+Shift+N"
         };
         return std::find(reserved.begin(), reserved.end(), combo) != reserved.end();
     }
@@ -266,6 +269,7 @@ namespace {
         output.clear();
         if (json.size() > 8192 || json.empty() || json.front() != L'[' || json.back() != L']') return false;
         size_t pos = 1;
+        std::vector<std::wstring> allCombos;
         while (pos + 1 < json.size()) {
             while (pos < json.size() && (iswspace(json[pos]) || json[pos] == L',')) ++pos;
             if (pos >= json.size() || json[pos] == L']') break;
@@ -301,10 +305,9 @@ namespace {
                 (scope == L"global" && IsReservedGlobalHotkey(combo)) ||
                 std::find(allowedActions.begin(), allowedActions.end(), action) == allowedActions.end())
                 return false;
+            if (std::find(allCombos.begin(), allCombos.end(), combo) != allCombos.end()) return false;
+            allCombos.push_back(combo);
             if (scope == L"in-app") continue;
-            if (std::any_of(output.begin(), output.end(), [&](const GlobalHotkey& entry) {
-                return entry.combo == combo;
-            })) return false;
             if (output.size() >= 32) return false;
             GlobalHotkey entry;
             entry.id = 0xA400 + static_cast<int>(output.size());
