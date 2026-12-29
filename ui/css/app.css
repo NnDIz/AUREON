@@ -281,3 +281,27 @@ body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{an
 .hotkey-scope-toggle:hover:not(:disabled){border-color:var(--accent);color:var(--text)}
 .hotkey-scope-toggle:disabled{opacity:.4;cursor:not-allowed}
 @media(max-width:650px){.hotkey-emergency-bar{align-items:flex-start;flex-direction:column}.custom-hotkey-row{align-items:flex-start}.hotkey-scope-toggle{order:3}.hotkey-remove{order:4}}
+
+
+/* Windows Personalization — desktop wallpaper */
+.wallpaper-panel{padding:20px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(145deg,rgba(26,22,35,.9),rgba(17,15,23,.9))}
+.wallpaper-refresh{padding:8px 11px;border:1px solid var(--line2);border-radius:7px;background:rgba(255,255,255,.025);color:var(--soft);font:inherit;font-size:9px;cursor:pointer}
+.wallpaper-refresh:disabled{opacity:.45;cursor:not-allowed}
+.wallpaper-current{display:flex;align-items:flex-start;gap:12px;padding:15px;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.018)}
+.wallpaper-state-dot{flex:none;width:8px;height:8px;margin-top:4px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.wallpaper-current strong,.wallpaper-picker-copy strong{color:var(--text);font-size:11px}
+.wallpaper-path{margin:6px 0 0;color:var(--muted);font-size:9px;line-height:1.55;overflow-wrap:anywhere;user-select:text}
+.wallpaper-picker-card{display:flex;align-items:center;gap:14px;margin-top:12px;padding:16px;border:1px dashed var(--line2);border-radius:9px;background:rgba(255,255,255,.012)}
+.wallpaper-picker-icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent2);font-size:20px}
+.wallpaper-picker-copy{flex:1;min-width:0}
+.wallpaper-picker-copy p{margin:5px 0 0;color:var(--muted);font-size:9px;line-height:1.5}
+.wallpaper-selected-path{overflow-wrap:anywhere;color:var(--accent2)!important}
+.wallpaper-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}
+.wallpaper-actions button{padding:8px 11px;border-radius:7px;font:inherit;font-size:9px;cursor:pointer}
+.wallpaper-actions button:disabled{opacity:.45;cursor:not-allowed}
+.wallpaper-secondary{border:1px solid var(--line2);background:rgba(255,255,255,.035);color:var(--soft)}
+.wallpaper-primary{border:1px solid color-mix(in srgb,var(--accent) 50%,transparent);background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent2);font-weight:600}
+.wallpaper-clear{border:1px solid transparent;background:transparent;color:var(--muted)}
+.wallpaper-note{margin:14px 0 0;color:var(--muted);font-size:9px;line-height:1.6}
+.wallpaper-error{margin:12px 0 0;padding:10px 12px;border:1px solid rgba(224,116,116,.25);border-radius:7px;background:rgba(224,116,116,.06);color:#e0aaa9;font-size:9px}
+@media(max-width:700px){.wallpaper-picker-card{align-items:flex-start;flex-wrap:wrap}.wallpaper-picker-copy{flex-basis:calc(100% - 60px)}.wallpaper-actions{width:100%;justify-content:flex-start}}
