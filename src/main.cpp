@@ -538,7 +538,7 @@ namespace {
                 if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
                 else data = aureon::vault::RotateRecoveryCode();
             }
-            else if (type == L"vault-backup-export" || type == L"vault-backup-restore") {
+            else if (type == L"vault-backup-export" || type == L"vault-backup-restore" || type == L"vault-backup-verify") {
                 auto recoveryCode = ReadJsonString(message, L"recoveryCode");
                 if (!ReadJsonBoolean(message, L"confirmed")) data = L"{\"ok\":false,\"error\":\"confirmation_required\"}";
                 else {
@@ -552,7 +552,8 @@ namespace {
                         : (dialog.Flags |= OFN_FILEMUSTEXIST, GetOpenFileNameW(&dialog));
                     if (!chosen) data = L"{\"ok\":false,\"error\":\"dialog_cancelled\"}";
                     else if (type == L"vault-backup-export") data = aureon::vault::CreateBackup(selectedPath, recoveryCode);
-                    else data = aureon::vault::RestoreBackup(selectedPath, recoveryCode);
+                    else if (type == L"vault-backup-restore") data = aureon::vault::RestoreBackup(selectedPath, recoveryCode);
+                    else data = aureon::vault::VerifyBackup(selectedPath, recoveryCode);
                 }
                 if (!recoveryCode.empty()) SecureZeroMemory(recoveryCode.data(), recoveryCode.size() * sizeof(wchar_t));
             }
