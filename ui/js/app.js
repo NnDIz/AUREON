@@ -1726,6 +1726,8 @@
       vaultState.revealId = null;
       vaultState.recoveryCode = null;
       vaultState.pendingEntryAction = null;
+      vaultState.editingId = null;
+      vaultState.editPayload = null;
       const lockRequestId = (window.crypto?.randomUUID) ? crypto.randomUUID() : "vault-lock-" + Date.now();
       vaultState.requestId = lockRequestId;
       window.chrome.webview.postMessage({ type: "vault-lock", requestId: lockRequestId });
@@ -2092,6 +2094,9 @@
             vaultState.entries = [];
             vaultState.revealId = null;
             vaultState.pendingEntryAction = null;
+            vaultState.editingId = null;
+            vaultState.editPayload = null;
+            ["vault-title","vault-username","vault-password","vault-url","vault-note","vault-backup-code","vault-recovery-input","vault-recovery-confirm"].forEach(id => { const field = document.getElementById(id); if (field) field.value = ""; });
             toast("Vault заблокирован.");
           } else vaultState.error = vaultErrorText(data.error);
           if (activeWorkspace === "AUREON Vault") renderVault();
