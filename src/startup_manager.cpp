@@ -402,10 +402,10 @@ namespace {
             SetBackupDword(key, L"view", item.location.view == KEY_WOW64_32KEY ? 32 : 64) &&
             SetBackupDword(key, L"type", item.type) &&
             SetBackupBinary(key, L"rawData", item.data);
-        if (ok) RegFlushKey(key);
+        const bool flushed = ok && RegFlushKey(key) == ERROR_SUCCESS;
         RegCloseKey(key);
-        if (!ok) DeleteBackupKey(item.token);
-        return ok;
+        if (!flushed) DeleteBackupKey(item.token);
+        return flushed;
     }
 
     bool GetLocalBackupDirectory(const std::wstring& token, std::filesystem::path& directory)
@@ -729,7 +729,7 @@ std::string RestoreStartupItem(const std::wstring& token)
         try { expectedWriteTime = std::stoll(writeTimeText); } catch (...) { return WideToUtf8(Result(L"backup_corrupt")); }
         if (static_cast<long long>(std::filesystem::last_write_time(backup, ec).time_since_epoch().count()) != expectedWriteTime || ec)
             return WideToUtf8(Result(L"backup_file_changed"));
-        if (!MoveFileExW(backup.c_str(), original.c_str(), MOVEFILE_WRITE_THROUGH))
+        if (!MoveFileExW(backup.c_str(), original.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH))
             return WideToUtf8(Result(GetLastError() == ERROR_ACCESS_DENIED ? L"access_denied" : L"restore_failed"));
         DeleteBackupKey(token);
         std::filesystem::remove(expectedDirectory, ec);
