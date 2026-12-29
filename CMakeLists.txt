@@ -61,6 +61,7 @@ add_executable(aureon WIN32
     src/system_info.cpp
     src/database.cpp
     src/process_monitor.cpp
+    src/startup_manager.cpp
 )
 target_include_directories(aureon PRIVATE "${WEBVIEW2_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(aureon PRIVATE
