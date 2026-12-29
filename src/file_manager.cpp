@@ -7,6 +7,9 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <cwctype>
+#include <iterator>
 #include <algorithm>
 #include <cwchar>
 #include <filesystem>
