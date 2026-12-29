@@ -431,10 +431,10 @@ namespace {
             SetBackupDword(key, L"fileSizeLow", static_cast<DWORD>(item.size & 0xFFFFFFFFULL)) &&
             SetBackupDword(key, L"fileSizeHigh", static_cast<DWORD>(item.size >> 32)) &&
             SetBackupString(key, L"writeTime", std::to_wstring(item.writeTime));
-        if (ok) RegFlushKey(key);
+        const bool flushed = ok && RegFlushKey(key) == ERROR_SUCCESS;
         RegCloseKey(key);
-        if (!ok) DeleteBackupKey(item.token);
-        return ok;
+        if (!flushed) DeleteBackupKey(item.token);
+        return flushed;
     }
 
     bool ReadBackupMetadata(const std::wstring& token, HKEY& key)
