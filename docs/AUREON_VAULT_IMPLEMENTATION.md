@@ -1,0 +1,113 @@
+# AUREON Vault — implementation contract
+
+Status: foundation specification. This document is not a claim that Vault is implemented or security-audited.
+
+## Product scope
+
+A local-first credential vault inside AUREON. No cloud sync, telemetry, password export by default, or third-party password service is required. The vault must remain useful offline.
+
+### User flows
+
+1. First launch: explain local-only storage, create a master unlock secret, confirm it, and create a recovery key. Recovery material is shown once and is never transmitted.
+2. Unlock: Windows Hello user verification where supported, followed by an explicit in-app confirmation action. If Hello is unavailable, use the configured master secret. Do not silently downgrade.
+3. Vault home: search, filter, sort, item count, last unlock time, lock action, and clear locked/unlocked state.
+4. Entry types: website login, secure note, identity, and payment-card metadata. Never store CVV.
+5. Entry CRUD: create, view, edit, duplicate, delete with confirmation, and copy individual fields. Clipboard contents must be cleared after a short timeout when possible.
+6. Password generator: configurable length, character groups, exclusion of ambiguous characters, cryptographic randomness, and strength estimate. Never use Math.random for secrets.
+7. Audit: local event log for unlock, lock, create, update, delete, copy, failed authentication, and recovery. Never log secret values.
+8. Browser integration: later phase, via a separately signed extension and a narrowly scoped native-messaging host. The extension must verify exact origin, require user confirmation before filling, and never expose the master key to page JavaScript.
+
+## Security architecture
+
+### Cryptography
+
+- Use Windows CNG / BCrypt for cryptographic operations.
+- Generate a random 256-bit data-encryption key (DEK) using BCryptGenRandom.
+- Encrypt each record independently with AES-256-GCM and a fresh 96-bit nonce.
+- Store the GCM authentication tag alongside ciphertext. Bind record ID, schema version, and record type as authenticated additional data (AAD).
+- Never reuse a nonce with the same key.
+- Keep the DEK wrapped by a key-encryption key protected using Windows DPAPI with user scope. The DPAPI-protected blob is not itself the encryption key.
+- The master unlock secret must be processed with a memory-hard KDF (Argon2id via a vetted, pinned dependency) before it can participate in key-unwrapping. If the dependency is not present, do not silently substitute a weak custom KDF; keep this path disabled until dependency and parameters are reviewed.
+- Windows Hello is a user-verification gate, not a cryptographic primitive and not a substitute for key derivation. Use the supported Windows user-verification API; do not claim biometric proof if the platform only confirms user presence.
+- Constant-time comparison for authentication verifiers. Zero sensitive buffers with SecureZeroMemory / SecureZeroMemory-compatible routines on every exit path.
+
+### Storage
+
+- Use a dedicated SQLite database file under %LOCALAPPDATA%\\AUREON\\Vault.
+- Enable foreign keys, WAL, busy timeout, and restrictive file ACLs for the current user.
+- Persist only metadata in plaintext: opaque record ID, type, timestamps, schema version, nonce, authentication tag, and ciphertext. Titles/usernames/URLs are sensitive and must be encrypted too; do not leak them through SQLite indexes or logs.
+- Do not use the existing general AUREON settings database for secret payloads.
+- Use prepared statements only. Disable SQLite extension loading. Use a transaction for every mutation.
+- Backups must be encrypted and include a versioned manifest. Never create plaintext temporary export files.
+
+### Locking and lifecycle
+
+- Lock on explicit request, application exit, Windows session lock, user switch, and configurable inactivity timeout.
+- On lock: zero in-memory DEK and decrypted record buffers, clear sensitive UI, cancel pending clipboard timers, and stop browser/native-messaging sessions.
+- Do not persist decrypted secrets in WebView localStorage, sessionStorage, IndexedDB, cache, or diagnostic logs.
+- Avoid passing secret values in URLs, command-line arguments, process environment, or window titles.
+- Clipboard copy must be opt-in per field and show a visible confirmation. Clear clipboard only if it still contains the value copied by AUREON.
+
+## Native bridge contract
+
+Use request IDs and typed responses, matching the existing WebView2 bridge convention. Proposed request types:
+
+- vault-status
+- vault-initialize
+- vault-unlock
+- vault-lock
+- vault-list
+- vault-get
+- vault-create
+- vault-update
+- vault-delete
+- vault-generate-password
+- vault-recovery-rotate
+
+All mutating requests must validate payload sizes, types, record IDs, and current unlocked state in native code. UI state is never an authorization boundary. Require an explicit confirmation flag for delete and recovery rotation. Never accept arbitrary SQL, file paths, or cryptographic parameters from the WebView.
+
+The native bridge must return only the minimum fields needed by the UI. Secret values should be returned only for an explicitly requested record while unlocked. Responses must not be cached by WebView.
+
+## Browser extension phase (separate deliverable)
+
+- Chromium/Firefox extension with a native-messaging host installed by the AUREON installer.
+- Host accepts a strict versioned JSON schema and rejects oversized or unknown messages.
+- Extension requests candidate credentials only for the active tab's exact origin; no wildcard subdomain matching by default.
+- Filling requires an explicit user gesture and a confirmation panel. No automatic submit.
+- Content scripts must not receive the vault master key or DEK. Only the selected credential fields are sent to the isolated content-script channel after confirmation.
+- No remote scripts, analytics, or external network requests.
+
+## UI acceptance criteria
+
+- Locked screen clearly explains why the vault is locked and offers unlock/setup actions.
+- Unlocked view has search, type filters, empty state, add-entry flow, and visible lock control.
+- Secret fields are masked by default. Reveal is temporary and resets when navigating away or locking.
+- Add/edit forms validate required fields and display errors without discarding entered non-secret metadata.
+- Delete and recovery actions require a second explicit confirmation.
+- Every action has loading, success, and failure states. Never display success until native response confirms it.
+- Keyboard navigation, screen-reader labels, and responsive layout are required.
+
+## Release gates
+
+Vault must not be marked complete until all of these are true:
+
+- AES-GCM known-answer tests pass and tamper/wrong-key tests fail closed.
+- DPAPI wrap/unwrap tests pass for current-user scope and fail for another user.
+- KDF parameters and dependency version are documented and pinned.
+- Database inspection confirms no plaintext secrets or identifying metadata.
+- Crash/exit/session-lock paths clear sensitive buffers and lock the vault.
+- Fuzz tests cover native bridge JSON validation and record IDs.
+- Clipboard timeout and clipboard ownership behavior are tested.
+- Browser extension is not advertised as available until the native host and extension are separately implemented, packaged, signed, and tested.
+- Windows build, install, upgrade, and uninstall are tested on a clean Windows 11 machine.
+
+## Delivery sequence
+
+1. Native cryptographic/storage core and automated tests.
+2. Native bridge and lifecycle locking.
+3. Full Vault UI and CRUD flows.
+4. Recovery and encrypted backup/restore.
+5. Browser extension and native messaging host.
+6. Security review and Windows release validation.
+
+The module is complete only after the release gates pass.
