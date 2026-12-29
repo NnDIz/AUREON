@@ -158,7 +158,7 @@
   const search = document.getElementById("nav-search");
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
-  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null, pendingEntryAction: null, helloVerified: false, recoveryCode: null };
+  const vaultState = { status: null, entries: [], loading: false, requestId: null, error: null, revealId: null, pendingEntryAction: null, helloVerified: false, recoveryCode: null, editingId: null };
   let toastTimer;
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
@@ -1628,8 +1628,8 @@
       const title = p.title || "Защищённая запись";
       const username = p.username || (p.url || "Нажми «Показать», чтобы расшифровать");
       const visible = vaultState.revealId === entry.id;
-      return '<article class="vault-entry"><div class="vault-entry-main"><span class="vault-entry-icon">▤</span><div><strong>' + esc(title) + '</strong><small>' + esc(username || p.url || "Личная запись") + '</small></div></div><div class="vault-entry-actions"><button data-vault-reveal="' + esc(entry.id) + '" title="Показать или скрыть пароль">' + (visible ? "Скрыть" : "Показать") + '</button><button data-vault-copy="' + esc(entry.id) + '" title="Копировать пароль">Копировать</button><button class="vault-danger" data-vault-delete="' + esc(entry.id) + '" title="Удалить запись">Удалить</button></div>' +
-        (visible ? '<div class="vault-secret"><span>' + esc(p.password || "") + '</span><small>' + esc(p.url || "") + '</small></div>' : '') + '</article>';
+      return '<article class="vault-entry"><div class="vault-entry-main"><span class="vault-entry-icon">▤</span><div><strong>' + esc(title) + '</strong><small>' + esc(username || p.url || "Личная запись") + '</small></div></div><div class="vault-entry-actions"><button data-vault-reveal="' + esc(entry.id) + '" title="Показать или скрыть пароль">' + (visible ? "Скрыть" : "Показать") + '</button><button data-vault-edit="' + esc(entry.id) + '" title="Изменить запись">Изменить</button><button data-vault-copy="' + esc(entry.id) + '" title="Копировать пароль">Копировать</button><button class="vault-danger" data-vault-delete="' + esc(entry.id) + '" title="Удалить запись">Удалить</button></div>' +
+        (visible ? '<div class="vault-secret"><span>' + esc(p.password || p.note || "") + '</span><small>' + esc(p.url || "") + '</small></div>' : '') + '</article>';
     }).join("");
     content.innerHTML = header +
       '<section class="vault-toolbar"><div><div class="eyebrow">ЗАЩИЩЁННЫЕ ЗАПИСИ</div><h3>' + vaultState.entries.length + ' записей</h3></div><button class="vault-lock" id="vault-lock">Заблокировать</button></section>' +
@@ -1638,7 +1638,7 @@
       (s.recovery_configured ? '<h3>Recovery-код настроен</h3><p>Код не хранится в базе и не может быть показан повторно. Храни его офлайн отдельно от компьютера.</p>' : '<h3>Создай аварийный ключ восстановления</h3><p>Случайный 256-битный код позволит восстановить Vault после потери DPAPI-доступа. Запиши его и храни отдельно от компьютера.</p><button class="vault-primary" id="vault-recovery-create" ' + (vaultState.loading ? "disabled" : "") + '>Создать recovery-код</button>')) + '</section>' +
       '<section class="vault-panel"><div class="eyebrow">BACKUP / RESTORE</div><h3>Зашифрованные резервные копии</h3><p>Копия шифруется отдельным ключом, производным от recovery-кода. Для восстановления нужен тот же код. Существующие backup-файлы не перезаписываются.</p><label class="vault-full">Recovery-код для резервирования и восстановления<input id="vault-backup-code" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="64 символа A–F и 0–9"></label><div class="vault-form-footer"><button id="vault-backup-export" ' + (vaultState.loading ? "disabled" : "") + '>Создать backup</button><button id="vault-backup-restore" class="vault-primary" ' + (vaultState.loading ? "disabled" : "") + '>Восстановить из backup</button></div><p class="vault-warning">Восстановление заменяет текущее содержимое Vault. Сначала создай отдельную резервную копию текущей базы.</p><div class="vault-form-footer"><span>Старые backup-файлы останутся привязаны к прежнему recovery-коду.</span><button id="vault-recovery-rotate" ' + (vaultState.loading ? "disabled" : "") + '>Сменить recovery-код</button></div></section>' +
       '<section class="vault-panel"><div class="vault-entry-list">' + (entries || '<div class="vault-empty">Пока нет записей. Добавь первый логин или защищённую заметку.</div>') + '</div></section>' +
-      '<section class="vault-panel"><div class="eyebrow">НОВАЯ ЗАПИСЬ</div><h3>Добавить учётные данные</h3><div class="vault-form-grid">' +
+      '<section class="vault-panel"><div class="eyebrow">' + (vaultState.editingId ? "РЕДАКТИРОВАНИЕ" : "НОВАЯ ЗАПИСЬ") + '</div><h3>' + (vaultState.editingId ? "Изменить запись" : "Добавить учётные данные") + '</h3><div class="vault-form-grid">' + '<label>Тип записи<select id="vault-entry-type"><option value="login">Учётные данные сайта</option><option value="secure_note">Защищённая заметка</option></select></label>' +
       '<label>Название<input id="vault-title" maxlength="120" placeholder="Например, Почта"></label>' +
       '<label>Сайт<input id="vault-url" maxlength="500" placeholder="https://example.com"></label>' +
       '<label>Логин<input id="vault-username" maxlength="500" autocomplete="off"></label>' +
@@ -1816,10 +1816,13 @@
       const password = document.getElementById("vault-password")?.value || "";
       const url = document.getElementById("vault-url")?.value.trim() || "";
       const note = document.getElementById("vault-note")?.value || "";
-      if (!title || !password) { toast("Укажи название и пароль."); return; }
-      requestVault("save", { payload: JSON.stringify({ type: "login", title, username, password, url, note }) });
+      const type = document.getElementById("vault-entry-type")?.value || "login";
+      if (!title || (type === "login" && !password) || (type === "secure_note" && !note.trim())) { toast(type === "login" ? "Укажи название и пароль." : "Укажи название и текст заметки."); return; }
+      requestVault("save", { id: vaultState.editingId || "", payload: JSON.stringify({ type, title, username, password, url, note }) });
       return;
     }
+    const edit = event.target.closest("[data-vault-edit]");
+    if (edit) { const id = edit.dataset.vaultEdit; vaultState.pendingEntryAction = { type: "edit", id }; requestVault("get", { id }); return; }
     const reveal = event.target.closest("[data-vault-reveal]");
     if (reveal) {
       const id = reveal.dataset.vaultReveal;
@@ -2025,6 +2028,15 @@
             const pending = vaultState.pendingEntryAction;
             vaultState.pendingEntryAction = null;
             if (pending && pending.id === data.id && pending.type === "reveal") vaultState.revealId = data.id;
+            if (pending && pending.id === data.id && pending.type === "edit" && entry?.payload) {
+              vaultState.editingId = data.id; vaultState.revealId = null; renderVault();
+              const payload = entry.payload;
+              const setField = (id, value) => { const field = document.getElementById(id); if (field) field.value = value || ""; };
+              setField("vault-entry-type", payload.type === "secure_note" ? "secure_note" : "login");
+              setField("vault-title", payload.title); setField("vault-username", payload.username);
+              setField("vault-password", payload.password); setField("vault-url", payload.url); setField("vault-note", payload.note);
+              const titleField = document.getElementById("vault-title"); if (titleField) titleField.focus();
+            }
             if (pending && pending.id === data.id && pending.type === "copy") {
               const password = entry?.payload?.password || "";
               if (password && navigator.clipboard?.writeText)
@@ -2044,6 +2056,7 @@
         } else if (action === "save" || action === "delete") {
           if (data.ok) {
             vaultState.revealId = null;
+            if (action === "save") { vaultState.editingId = null; ["vault-title","vault-username","vault-password","vault-url","vault-note"].forEach(id => { const field = document.getElementById(id); if (field) field.value = ""; }); }
             toast(action === "save" ? "Запись зашифрована и сохранена." : "Запись удалена.");
             requestVault("list");
           } else {
