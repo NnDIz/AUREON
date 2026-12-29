@@ -286,7 +286,9 @@ namespace {
             if (nonce && tag && cipher && nonceSize == kNonceBytes && tagSize == kTagBytes && cipherSize >= 0) {
                 std::string plain;
                 if (Decrypt(nonce, tag, cipher, static_cast<size_t>(cipherSize), std::string("AUREON_VAULT_RECORD_V1:") + ToUtf8(id), plain)) {
-                    result = L"{\"ok\":true,\"id\":\"" + id + L"\",\"payload\":\"" + Escape(ToWide(plain)) + L"\"}";
+                    std::wstring widePlain = ToWide(plain);
+                    result = L"{\"ok\":true,\"id\":\"" + id + L"\",\"payload\":\"" + Escape(widePlain) + L"\"}";
+                    Wipe(widePlain.data(), widePlain.size() * sizeof(wchar_t));
                     Wipe(plain.data(), plain.size());
                 } else result = Error(L"authentication_failed");
             } else result = Error(L"corrupt_record");
