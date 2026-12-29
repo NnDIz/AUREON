@@ -138,7 +138,44 @@ namespace {
             return S_OK;
         }
 
-        if (type == L"get-processes") {
+        if (type == L"terminate-process") {
+            const auto pidText = ReadJsonString(message, L"pid");
+            const auto creationText = ReadJsonString(message, L"creationTime");
+            unsigned long long pidValue = 0;
+            unsigned long long creationValue = 0;
+            const bool forceConfirmed = message.find(L"\"forceConfirmed\":true") != std::wstring::npos;
+            if (!ParseUnsignedDecimal(pidText, pidValue) || pidValue > 0xFFFFFFFFULL ||
+                !ParseUnsignedDecimal(creationText, creationValue) || !forceConfirmed) {
+                std::wstring response = L"{\"type\":\"process-action-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"invalid_action_request\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                if (g_actionWorker.joinable()) g_actionWorker.join();
+                const DWORD targetPid = static_cast<DWORD>(pidValue);
+                g_actionWorker = std::thread([targetWindow, requestId, targetPid, creationValue]() {
+                    auto result = std::make_unique<ProcessActionResult>();
+                    result->requestId = requestId;
+                    try {
+                        result->data = Utf8ToWide(aureon::TerminateProcessSafely(targetPid, creationValue, true));
+                    } catch (...) {
+                        result->data = L"{\"status\":\"operation_failed\"}";
+                    }
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_ACTION_RESULT, 0, reinterpret_cast<LPARAM>(rawResult))) {
+                        delete rawResult;
+                    }
+                });
+            } catch (...) {
+                std::wstring response = L"{\"type\":\"process-action-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+        } else if (type == L"get-processes") {
             const HWND targetWindow = g_mainWindow;
             if (!targetWindow || g_shuttingDown.load()) return S_OK;
             const std::wstring capturedRequestId = requestId;
