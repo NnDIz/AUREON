@@ -81,7 +81,7 @@
     "Управление Windows": "Планируется",
     "Производительность": "Частично реализован",
     "Диагностика": "Планируется",
-    "Контроль приложений": "Спецификация",
+    "Контроль приложений": "Подключено · Windows",
     "Горячие клавиши": "Спецификация",
     "AUREON Vault": "Спецификация",
     "Конвертер": "Спецификация",
@@ -96,7 +96,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -768,6 +768,160 @@
     }
   }
 
+
+  function stopAppControlPolling() {
+    if (bridgeState.hungTimer) {
+      clearInterval(bridgeState.hungTimer);
+      bridgeState.hungTimer = null;
+    }
+  }
+
+  function requestHungWindows() {
+    if (!window.chrome?.webview || activeWorkspace !== "Контроль приложений" || bridgeState.hungLoading) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "hung-" + Date.now();
+    bridgeState.hungRequestId = requestId;
+    bridgeState.hungLoading = true;
+    try {
+      window.chrome.webview.postMessage({ type: "get-hung-windows", requestId });
+    } catch (error) {
+      bridgeState.hungLoading = false;
+      bridgeState.hungError = "Не удалось запросить список неотвечающих окон.";
+      renderHungWindowRows();
+    }
+  }
+
+  function requestResourceUsers() {
+    const field = document.getElementById("resource-path");
+    const path = (field?.value || bridgeState.resourcePath || "").trim();
+    if (!path) {
+      toast("Укажи полный путь к существующему файлу.");
+      field?.focus();
+      return;
+    }
+    if (!window.chrome?.webview || bridgeState.resourceLoading) return;
+    bridgeState.resourcePath = path;
+    bridgeState.resourceUsers = [];
+    bridgeState.resourceError = null;
+    bridgeState.resourceLoading = true;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "resource-" + Date.now();
+    bridgeState.resourceRequestId = requestId;
+    renderResourceUsers();
+    try {
+      window.chrome.webview.postMessage({ type: "find-resource-users", requestId, path });
+    } catch (error) {
+      bridgeState.resourceLoading = false;
+      bridgeState.resourceError = "Не удалось отправить запрос в Restart Manager.";
+      renderResourceUsers();
+    }
+  }
+
+  function requestAppControlClose(pid, creationTime, force) {
+    if (!window.chrome?.webview || bridgeState.processActionRequestId) return;
+    const prompt = force
+      ? "Принудительно завершить этот процесс? Несохранённые документы и другие данные могут быть потеряны. Продолжить?"
+      : "Отправить приложению обычный запрос на закрытие? Оно сможет показать запрос на сохранение данных.";
+    if (!window.confirm(prompt)) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "app-action-" + Date.now();
+    bridgeState.processActionRequestId = requestId;
+    if (activeWorkspace === "Контроль приложений") {
+      renderHungWindowRows();
+      renderResourceUsers();
+    }
+    try {
+      window.chrome.webview.postMessage(force
+        ? { type: "terminate-process", requestId, pid: String(pid), creationTime: String(creationTime), forceConfirmed: true }
+        : { type: "close-process", requestId, pid: String(pid), creationTime: String(creationTime), confirmed: true });
+    } catch (error) {
+      bridgeState.processActionRequestId = null;
+      toast("Не удалось отправить команду приложению.");
+      renderHungWindowRows();
+      renderResourceUsers();
+    }
+  }
+
+  function renderHungWindowRows() {
+    const host = document.getElementById("hung-window-list");
+    if (!host) return;
+    if (bridgeState.hungLoading) {
+      host.innerHTML = '<div class="app-control-empty">Проверяем окна Windows…</div>';
+      return;
+    }
+    if (bridgeState.hungError) {
+      host.innerHTML = '<div class="app-control-empty app-control-error">' + esc(bridgeState.hungError) + '</div>';
+      return;
+    }
+    if (!bridgeState.hungWindows.length) {
+      host.innerHTML = '<div class="app-control-empty"><strong>Неотвечающих окон не обнаружено</strong><span>Проверяются только видимые окна, которые Windows пометила как неотвечающие не менее 5 секунд.</span></div>';
+      return;
+    }
+    host.innerHTML = bridgeState.hungWindows.map(item => {
+      const title = item.title || item.path.split(/[\\/]/).pop() || "Окно без заголовка";
+      const actions = item.canClose && item.creationTime
+        ? '<div class="app-control-actions"><button type="button" class="app-control-button" data-hung-close data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '" ' + (bridgeState.processActionRequestId ? 'disabled' : '') + '>Попросить закрыться</button><button type="button" class="app-control-button danger" data-hung-force data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '" ' + (bridgeState.processActionRequestId ? 'disabled' : '') + '>Завершить принудительно</button></div>'
+        : '<span class="app-control-protected">Действия заблокированы защитой Windows / AUREON</span>';
+      return '<article class="app-control-row"><div class="app-control-row-main"><div class="app-control-row-title">' + esc(title) + '</div><div class="app-control-meta">PID ' + esc(item.pid) + ' · не отвечает ' + esc(item.secondsHung) + ' сек.</div><div class="app-control-path">' + esc(item.path || "Путь недоступен") + '</div></div>' + actions + '</article>';
+    }).join("");
+  }
+
+  function renderResourceUsers() {
+    const host = document.getElementById("resource-user-list");
+    if (!host) return;
+    if (bridgeState.resourceLoading) {
+      host.innerHTML = '<div class="app-control-empty">Windows Restart Manager проверяет зарегистрированных пользователей файла…</div>';
+      return;
+    }
+    if (bridgeState.resourceError) {
+      host.innerHTML = '<div class="app-control-empty app-control-error">' + esc(bridgeState.resourceError) + '</div>';
+      return;
+    }
+    if (!bridgeState.resourcePath) {
+      host.innerHTML = '<div class="app-control-empty">Укажи путь к файлу и запусти диагностику.</div>';
+      return;
+    }
+    if (!bridgeState.resourceUsers.length) {
+      host.innerHTML = '<div class="app-control-empty"><strong>Restart Manager не обнаружил зарегистрированных пользователей</strong><span>Это не гарантирует, что файл свободен: некоторые открытые дескрипторы и системные блокировки могут не отображаться через этот API.</span></div>';
+      return;
+    }
+    host.innerHTML = bridgeState.resourceUsers.map(item => {
+      const name = item.appName || item.serviceName || (item.path.split(/[\\/]/).pop()) || "Неизвестное приложение";
+      const actions = item.canClose && item.creationTime
+        ? '<div class="app-control-actions"><button type="button" class="app-control-button" data-resource-close data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '" ' + (bridgeState.processActionRequestId ? 'disabled' : '') + '>Попросить закрыться</button><button type="button" class="app-control-button danger" data-resource-force data-pid="' + esc(item.pid) + '" data-created="' + esc(item.creationTime) + '" ' + (bridgeState.processActionRequestId ? 'disabled' : '') + '>Завершить принудительно</button></div>'
+        : '<span class="app-control-protected">Нельзя безопасно закрыть из AUREON</span>';
+      return '<article class="app-control-row"><div class="app-control-row-main"><div class="app-control-row-title">' + esc(name) + '</div><div class="app-control-meta">PID ' + esc(item.pid) + (item.serviceName ? ' · служба ' + esc(item.serviceName) : '') + ' · сеанс ' + esc(item.sessionId) + '</div><div class="app-control-path">' + esc(item.path || "Путь процесса недоступен") + '</div></div>' + actions + '</article>';
+    }).join("");
+  }
+
+  function renderAppControl() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">◉</div><div class="workspace-copy"><div class="eyebrow">AUREON / APPLICATION CONTROL</div><h2>Контроль приложений</h2><p>Находи зависшие окна и выясняй, какие приложения зарегистрированы Windows как использующие файл.</p></div><span class="workspace-status">НАТИВНЫЙ МОДУЛЬ</span></section>' +
+      '<section class="app-control-metrics"><article><span>ЗАВИСШИЕ ОКНА</span><strong id="hung-window-count">—</strong></article><article><span>ПОСЛЕДНЯЯ ПРОВЕРКА</span><strong id="hung-window-updated">ОЖИДАНИЕ</strong></article><article><span>РЕЖИМ</span><strong>ТОЛЬКО ПО ЗАПРОСУ</strong></article></section>' +
+      '<section class="section-block app-control-panel"><div class="section-heading"><div><div class="eyebrow">WINDOWS / RESPONSIVENESS</div><h2>Зависшие приложения</h2><p class="section-description">Окно попадёт в список, если Windows считает его неотвечающим непрерывно не менее 5 секунд. Сканирование не блокирует интерфейс.</p></div><button type="button" id="app-control-refresh" class="app-control-button">Проверить сейчас</button></div><div id="hung-window-list" class="app-control-list"><div class="app-control-empty">Ожидаем подключения системного моста…</div></div></section>' +
+      '<section class="section-block app-control-panel"><div class="section-heading"><div><div class="eyebrow">WINDOWS / RESTART MANAGER</div><h2>Что мешает работе с файлом</h2><p class="section-description">Укажи полный путь к существующему файлу. На первом этапе диагностика работает с файлами, не с целыми папками.</p></div></div><div class="resource-search"><input id="resource-path" type="text" spellcheck="false" placeholder="Например: C:\\Users\\User\\Downloads\\file.zip" value="' + esc(bridgeState.resourcePath) + '"><button type="button" id="resource-scan" class="app-control-button">Найти процессы</button></div><div id="resource-user-list" class="app-control-list"><div class="app-control-empty">Restart Manager покажет приложения и службы, зарегистрированные как использующие этот файл.</div></div><p class="app-control-disclaimer">Важно: Restart Manager не является универсальным просмотрщиком открытых дескрипторов. Отсутствие результатов не доказывает, что файл свободен. AUREON не закрывает процессы и не удаляет файлы автоматически.</p></section>';
+    content.querySelector("#app-control-refresh")?.addEventListener("click", requestHungWindows);
+    content.querySelector("#resource-scan")?.addEventListener("click", requestResourceUsers);
+    content.querySelector("#resource-path")?.addEventListener("keydown", event => {
+      if (event.key === "Enter") requestResourceUsers();
+    });
+    content.addEventListener("click", event => {
+      const button = event.target.closest("button");
+      if (!button || button.disabled) return;
+      const pid = button.dataset.pid;
+      const created = button.dataset.created;
+      if (button.hasAttribute("data-hung-close") || button.hasAttribute("data-resource-close"))
+        requestAppControlClose(pid, created, false);
+      else if (button.hasAttribute("data-hung-force") || button.hasAttribute("data-resource-force"))
+        requestAppControlClose(pid, created, true);
+    });
+    renderHungWindowRows();
+    renderResourceUsers();
+    if (bridgeState.connected) requestHungWindows();
+    else {
+      bridgeState.hungError = "Системный мост пока не подключён.";
+      renderHungWindowRows();
+    }
+    stopAppControlPolling();
+    bridgeState.hungTimer = setInterval(requestHungWindows, 6000);
+  }
+
   function renderWorkspace(name) {
     const meta = descriptions[name] || ["Рабочее пространство AUREON", "Раздел будет развиваться как независимый модуль единого центра управления.", ["Обзор","Инструменты","Настройки","История"]];
     const status = statusByWorkspace[name] || "Планируется";
@@ -801,7 +955,9 @@
     breadcrumb.textContent = name === "Главная" ? "ОБЗОР" : name.toLocaleUpperCase("ru");
     buildNavigation(search.value);
     stopProcessPolling();
-    if (name === "Главная") renderDashboard();
+    stopAppControlPolling();
+    if (name === "Контроль приложений") renderAppControl();
+    else if (name === "Главная") renderDashboard();
     else if (name === "Погода") renderWeather();
     else if (name === "Производительность") renderPerformance();
     else if (name === "Автозагрузка") renderStartupManager();
@@ -850,6 +1006,7 @@
         if (activeWorkspace === "Производительность") startProcessPolling();
         if (activeWorkspace === "Автозагрузка") requestStartupItems();
         if (activeWorkspace === "Службы Windows") requestServices();
+        if (activeWorkspace === "Контроль приложений") requestHungWindows();
       } else if (message.type === "recent-events-result" && message.requestId === bridgeState.eventsRequestId) {
         if (message.ok && Array.isArray(message.data)) {
           bridgeState.recentEvents = message.data;
@@ -962,6 +1119,42 @@
         if (!message.ok) toast("Не удалось выполнить действие: " + (message.error || "ошибка запроса"));
         else toast(outcomes[status] || "Операция завершилась: " + (status || "неизвестный статус"));
         if (activeWorkspace === "Автозагрузка") requestStartupItems();
+      } else if (message.type === "hung-windows-result" && message.requestId === bridgeState.hungRequestId) {
+        bridgeState.hungLoading = false;
+        if (message.ok && message.data && message.data.complete && Array.isArray(message.data.windows)) {
+          bridgeState.hungWindows = message.data.windows;
+          bridgeState.hungError = null;
+        } else {
+          bridgeState.hungError = message.data?.error === "scan_failed"
+            ? "Не удалось проверить окна Windows."
+            : "Windows не смогла завершить проверку неотвечающих окон.";
+        }
+        const count = document.getElementById("hung-window-count");
+        if (count) count.textContent = String(bridgeState.hungWindows.length);
+        const updated = document.getElementById("hung-window-updated");
+        if (updated) updated.textContent = new Date().toLocaleTimeString("ru-RU");
+        renderHungWindowRows();
+      } else if (message.type === "resource-users-result" && message.requestId === bridgeState.resourceRequestId) {
+        bridgeState.resourceLoading = false;
+        if (message.ok && message.data && Array.isArray(message.data.users) && message.data.complete) {
+          bridgeState.resourceUsers = message.data.users;
+          bridgeState.resourceError = null;
+          if (message.data.error === "directory_not_supported")
+            bridgeState.resourceError = "На этом этапе Restart Manager принимает отдельный файл, а не папку. Выбери конкретный файл внутри каталога.";
+        } else {
+          const errors = {
+            invalid_path: "Путь пустой или имеет недопустимую длину.",
+            absolute_path_required: "Укажи абсолютный путь, например C:\\Users\\User\\file.txt.",
+            path_not_found: "Файл не найден. Проверь путь и доступ к нему.",
+            directory_not_supported: "Выбери конкретный файл, а не папку.",
+            restart_manager_unavailable: "Windows Restart Manager недоступен.",
+            resource_registration_failed: "Windows не смогла зарегистрировать этот файл для диагностики.",
+            restart_manager_list_failed: "Windows не смогла получить список использующих файл приложений.",
+            scan_failed: "Во время диагностики произошла ошибка."
+          };
+          bridgeState.resourceError = errors[message.data?.error] || message.error || "Не удалось выполнить диагностику файла.";
+        }
+        renderResourceUsers();
       } else if (message.type === "process-list-result" && message.requestId === bridgeState.processRequestId) {
         bridgeState.processRequestInFlight = false;
         if (message.ok && message.data && Array.isArray(message.data.processes) && !message.data.error) {
@@ -992,13 +1185,18 @@
         };
         toast(message.ok ? (outcomes[status] || "Операция завершена с неизвестным результатом.") : "Не удалось выполнить действие: " + (message.error || "ошибка"));
         renderProcessRows();
-        requestProcesses();
+        if (activeWorkspace === "Контроль приложений") {
+          renderHungWindowRows();
+          renderResourceUsers();
+          requestHungWindows();
+          if (bridgeState.resourcePath) requestResourceUsers();
+        } else requestProcesses();
       } else if (message.type === "system-info-result" && message.requestId === bridgeState.requestId) {
         if (message.ok && message.data) applySystemInfo(message.data);
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
       }
     });
-    window.chrome.webview.postMessage({type: "ui-ready", version: "0.8.0"});
+    window.chrome.webview.postMessage({type: "ui-ready", version: "0.9.0"});
   }
   buildNavigation();
   selectWorkspace("Главная");
