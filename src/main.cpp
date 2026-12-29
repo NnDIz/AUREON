@@ -99,6 +99,19 @@ namespace {
         return true;
     }
 
+    bool ReadJsonBoolean(const std::wstring& json, const std::wstring& key)
+    {
+        const std::wstring token = L"\"" + key + L"\"";
+        const auto keyPos = json.find(token);
+        if (keyPos == std::wstring::npos) return false;
+        auto pos = json.find(L':', keyPos + token.size());
+        if (pos == std::wstring::npos) return false;
+        ++pos;
+        while (pos < json.size() && iswspace(json[pos])) ++pos;
+        return json.compare(pos, 4, L"true") == 0 &&
+            (pos + 4 == json.size() || json[pos + 4] == L',' || json[pos + 4] == L'}');
+    }
+
     void SendError(const std::wstring& requestId, const wchar_t* message)
     {
         if (!g_webView || !ValidRequestId(requestId)) return;
@@ -143,7 +156,7 @@ namespace {
             const auto creationText = ReadJsonString(message, L"creationTime");
             unsigned long long pidValue = 0;
             unsigned long long creationValue = 0;
-            const bool forceConfirmed = message.find(L"\"forceConfirmed\":true") != std::wstring::npos;
+            const bool forceConfirmed = ReadJsonBoolean(message, L"forceConfirmed");
             if (!ParseUnsignedDecimal(pidText, pidValue) || pidValue > 0xFFFFFFFFULL ||
                 !ParseUnsignedDecimal(creationText, creationValue) || !forceConfirmed) {
                 std::wstring response = L"{\"type\":\"process-action-result\",\"requestId\":\"" + requestId +
