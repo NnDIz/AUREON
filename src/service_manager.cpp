@@ -297,8 +297,9 @@ namespace {
         if (!ChangeServiceConfigW(service, SERVICE_NO_CHANGE, startType,
             SERVICE_NO_CHANGE, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr))
             return false;
+        if (startType != SERVICE_AUTO_START) return true;
         SERVICE_DELAYED_AUTO_START_INFO info{};
-        info.fDelayedAutostart = (startType == SERVICE_AUTO_START && delayed != 0) ? TRUE : FALSE;
+        info.fDelayedAutostart = delayed != 0 ? TRUE : FALSE;
         return ChangeServiceConfig2W(service, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, &info) != FALSE;
     }
 
@@ -483,9 +484,11 @@ std::string ControlServiceSafe(const std::wstring& token, const std::wstring& ac
         return ResultUtf8(StatusJson(L"protected_service"));
     }
     CloseServiceHandle(service);
-    service = OpenServiceW(manager, name.c_str(),
-        SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | SERVICE_ENUMERATE_DEPENDENTS |
-        SERVICE_START | SERVICE_STOP);
+    const DWORD actionAccess = SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS |
+        (action == L"start" ? SERVICE_START :
+            (action == L"stop" ? (SERVICE_STOP | SERVICE_ENUMERATE_DEPENDENTS) :
+                (SERVICE_START | SERVICE_STOP | SERVICE_ENUMERATE_DEPENDENTS)));
+    service = OpenServiceW(manager, name.c_str(), actionAccess);
     if (!service) {
         CloseServiceHandle(manager);
         return ResultUtf8(StatusJson(GetLastError() == ERROR_ACCESS_DENIED ? L"access_denied" : L"service_open_failed"));
