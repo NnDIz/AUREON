@@ -113,3 +113,36 @@ Vault must not be marked complete until all of these are true:
 6. Security review and Windows release validation.
 
 The module is complete only after the release gates pass.
+
+## Recovery and encrypted backup design (next implementation phase)
+
+This phase is deliberately separate from the current DPAPI-only baseline. Do not expose recovery or backup controls until the native implementation and restore tests are complete.
+
+### Recovery key
+
+- Generate 32 random bytes with BCryptGenRandom. Display as a grouped, checksummed Base32 recovery code; do not derive it from a user-chosen password.
+- The recovery code is a high-entropy secret, not a short PIN. Explain that anyone holding it can recover the vault. It must be shown once, with explicit acknowledgement and a confirmation re-entry before setup is committed.
+- Derive a recovery wrapping key using HKDF-SHA-256 with a per-vault random salt and a fixed, versioned context string (for example, `AUREON Vault DEK recovery v1`). Use a distinct context for backup encryption.
+- Wrap the existing 256-bit DEK with AES-256-GCM using a fresh nonce. Authenticate the vault format version and key-purpose string as AAD. Persist only salt, nonce, tag, and wrapped DEK in `vault_meta`; never persist the recovery code or derived key.
+- Recovery unlock decrypts the wrapped DEK, then re-wraps it with DPAPI for the current Windows user in a single SQLite transaction. It must not delete or overwrite the recovery wrapper. Reject wrong codes and tampering without changing the database.
+- Recovery-key rotation must require an already-unlocked vault, explicit confirmation, a newly generated code, and successful confirmation re-entry. Commit the new wrapper atomically; keep the old wrapper until the transaction commits. Clearly warn that old recovery codes and backups made under an old key may no longer be recoverable.
+
+### Encrypted backup container v1
+
+- Snapshot SQLite using the SQLite online backup API into an in-memory database or the serialize API. Never write a plaintext temporary database, WAL, or export file to disk.
+- Place a strict upper bound on serialized database size (initial target 256 MiB) and reject malformed or oversized inputs before allocation.
+- Encrypt the serialized snapshot with AES-256-GCM. Derive a backup-specific key from the recovery code with HKDF-SHA-256, using a fresh random salt and a distinct context string. Use a fresh 96-bit nonce for every backup.
+- Container fields: fixed magic bytes, format version, KDF/context identifier, salt, nonce, ciphertext length, authentication tag, ciphertext. Authenticate the complete fixed header as AAD. Reject unknown versions, trailing data, truncation, invalid lengths, and authentication failures.
+- Save directly to a user-selected destination through a restrictive, newly created file. Never create plaintext staging files. Use write-then-flush and atomic rename where supported; do not overwrite an existing backup without explicit confirmation.
+- Restore must decrypt and validate completely before touching the live vault. Deserialize into an isolated in-memory SQLite connection, validate required schema and metadata, and verify that the recovery wrapper decrypts to a 32-byte DEK. Only then close the live connection and atomically replace the database files, re-wrap the DEK with DPAPI for the current user, reopen, and run integrity checks. Preserve the previous database until the replacement passes validation; provide rollback on failure.
+- Backup creation and restore must lock the Vault, clear in-memory secret buffers on every exit path, and never log recovery codes, key material, ciphertext contents, or record payloads.
+- Backup UI must show destination, timestamp, file size, format version, and a restore verification result. A successful backup is not a successful restore: provide a verify-only operation and automated round-trip tests.
+
+### Release tests required for this phase
+
+- Correct recovery code restores access after DPAPI wrapper loss; incorrect code and modified recovery metadata fail closed.
+- Recovery setup/rotation survives injected transaction failures without losing the previous working wrapper.
+- Backup round-trip restores entries on a fresh Windows user profile and preserves the encrypted-at-rest invariant.
+- Wrong recovery code, bit flips, truncation, appended bytes, unsupported versions, oversized lengths, and malformed SQLite all fail before replacing the live vault.
+- Verify that no plaintext snapshot or recovery code is written to disk, logs, or WebView storage.
+- Exercise interrupted writes and failed restore rollback. Test on a clean Windows 11 profile before release.
