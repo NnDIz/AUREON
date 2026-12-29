@@ -147,7 +147,8 @@ namespace {
             return S_OK;
         }
         if (type != L"get-system-info" && type != L"get-recent-events" &&
-            type != L"get-processes" && type != L"terminate-process" &&\n            type != L"get-startup-items") return S_OK;
+            type != L"get-processes" && type != L"terminate-process" &&
+            type != L"get-startup-items") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
