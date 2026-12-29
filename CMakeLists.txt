@@ -79,6 +79,7 @@ target_link_libraries(aureon PRIVATE
     taskschd
     bcrypt
     crypt32
+    windowsapp
     user32
     advapi32
     psapi
