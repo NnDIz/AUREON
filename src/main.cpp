@@ -820,8 +820,12 @@ namespace {
             bool hotkeysApplied = false;
             std::wstring previousHotkeys;
             if (isHotkeySetting) {
-                previousHotkeys = ReadJsonString(Utf8ToWide(aureon::ReadSettingsJson()), L"hotkeys.custom");
-                hotkeysApplied = ApplyGlobalHotkeys(value, hotkeyError);
+                if (g_databaseReady) {
+                    previousHotkeys = ReadJsonString(Utf8ToWide(aureon::ReadSettingsJson()), L"hotkeys.custom");
+                    hotkeysApplied = ApplyGlobalHotkeys(value, hotkeyError);
+                } else {
+                    hotkeyError = L"settings_database_unavailable";
+                }
             }
             const bool saved = (!isHotkeySetting || hotkeysApplied) &&
                 aureon::SetAppSetting(WideToUtf8(key), WideToUtf8(value));
