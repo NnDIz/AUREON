@@ -126,6 +126,19 @@ static void TestEncryptedBackupRoundTripAndRotation() {
     { std::fstream file(damaged,std::ios::in|std::ios::out|std::ios::binary); file.seekg(-1,std::ios::end); char byte=0; file.read(&byte,1); byte ^= 0x01; file.seekp(-1,std::ios::end); file.write(&byte,1); file.flush(); }
     Check(aureon::vault::RestoreBackup(damaged.wstring(),oldCode).find(L"backup_authentication_failed")!=std::wstring::npos, "modified backup fails authentication");
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "tampered backup cannot damage live vault");
+    const auto truncated = root / L"truncated.auvault";
+    fs::copy_file(backup,truncated);
+    fs::resize_file(truncated,fs::file_size(truncated)-1);
+    Check(aureon::vault::RestoreBackup(truncated.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "truncated backup is rejected");
+    const auto appended = root / L"appended.auvault";
+    fs::copy_file(backup,appended);
+    { std::ofstream out(appended,std::ios::binary|std::ios::app); const char extra='X'; out.write(&extra,1); }
+    Check(aureon::vault::RestoreBackup(appended.wstring(),oldCode).find(L"backup_length_invalid")!=std::wstring::npos, "backup with trailing bytes is rejected");
+    const auto unsupported = root / L"unsupported.auvault";
+    fs::copy_file(backup,unsupported);
+    { std::fstream file(unsupported,std::ios::in|std::ios::out|std::ios::binary); file.seekp(4); const char version=2; file.write(&version,1); }
+    Check(aureon::vault::RestoreBackup(unsupported.wstring(),oldCode).find(L"backup_format_unsupported")!=std::wstring::npos, "unsupported backup version is rejected");
+    Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "malformed backups leave live vault untouched");
     Check(aureon::vault::Remove(id).find(L"\"ok\":true")!=std::wstring::npos, "mutate vault after backup");
     Check(aureon::vault::RestoreBackup(backup.wstring(),oldCode).find(L"\"restored\":true")!=std::wstring::npos, "restore authenticated backup");
     Check(aureon::vault::GetJson(id).find(L"backup-round-trip-secret")!=std::wstring::npos, "restored backup decrypts original entry");
