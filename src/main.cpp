@@ -127,9 +127,31 @@ namespace {
         }
 
         if (type == L"get-processes") {
-            const std::wstring data = Utf8ToWide(aureon::BuildProcessListJson());
-            const std::wstring response = L"{\"type\":\"process-list-result\",\"requestId\":\"" + requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
-            sender->PostWebMessageAsJson(response.c_str());
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            const std::wstring capturedRequestId = requestId;
+            try {
+                if (g_processWorker.joinable()) g_processWorker.join();
+                g_processWorker = std::thread([targetWindow, capturedRequestId]() {
+                    auto result = std::make_unique<ProcessScanResult>();
+                    result->requestId = capturedRequestId;
+                    try {
+                        result->data = Utf8ToWide(aureon::BuildProcessListJson());
+                        if (result->data.empty()) result->data = L"{\\"processes\\":[],\\"error\\":\\"collection_failed\\"}";
+                    } catch (...) {
+                        result->data = L"{\\"processes\\":[],\\"error\\":\\"collection_failed\\"}";
+                    }
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_PROCESS_RESULT, 0, reinterpret_cast<LPARAM>(rawResult))) {
+                        delete rawResult;
+                    }
+                });
+            } catch (...) {
+                const std::wstring response = L"{\\"type\\":\\"process-list-result\\",\\"requestId\\":\\"" +
+                    requestId + L"\\",\\"ok\\":false,\\"error\\":\\"Could not start process scan\\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
         } else if (type == L"get-system-info") {
             aureon::LogEvent("info", "system", "system.info.requested", "System inventory requested");
             const std::wstring data = Utf8ToWide(aureon::BuildSystemInfoJson());
