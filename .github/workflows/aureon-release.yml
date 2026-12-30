@@ -29,6 +29,10 @@ jobs:
           $cmake = Get-Content CMakeLists.txt -Raw
           if ($cmake -notmatch 'project\(AUREON VERSION ([0-9]+\.[0-9]+\.[0-9]+)') { throw "Could not read AUREON version from CMakeLists.txt" }
           $appVersion = $Matches[1]
+          $appJs = Get-Content ui/js/app.js -Raw
+          if ($appJs -notmatch 'const AUREON_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"' -or $Matches[1] -ne $appVersion) {
+            throw "CMake and UI application versions do not match"
+          }
           "AUREON_VERSION=$appVersion" | Out-File -FilePath $env:GITHUB_ENV -Append
           if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') {
             if ($Matches[1] -ne $appVersion) {
@@ -73,6 +77,11 @@ jobs:
           $version = if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') { $env:AUREON_VERSION } else { "$($env:AUREON_VERSION)-preview" }
           $zip = "AUREON-windows-x64-$version.zip"
           Compress-Archive -Path "$packageDir/*" -DestinationPath $zip -Force
+          $verifyDir = Join-Path $env:RUNNER_TEMP "AUREON-package-verify"
+          Expand-Archive -LiteralPath $zip -DestinationPath $verifyDir -Force
+          if (!(Test-Path (Join-Path $verifyDir "aureon.exe")) -or !(Test-Path (Join-Path $verifyDir "ui/index.html"))) {
+            throw "Packaged ZIP is missing aureon.exe or ui/index.html"
+          }
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
           "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
           "PACKAGE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
