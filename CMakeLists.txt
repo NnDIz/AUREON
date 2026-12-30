@@ -90,6 +90,9 @@ target_link_libraries(aureon PRIVATE
 )
 
 add_custom_command(TARGET aureon POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/tools/AUREON-Updater.ps1"
+        "$<TARGET_FILE_DIR:aureon>/AUREON-Updater.ps1"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_SOURCE_DIR}/ui"
         "$<TARGET_FILE_DIR:aureon>/ui"
