@@ -1137,7 +1137,7 @@ namespace {
             std::unique_ptr<MaintenanceResult> result(reinterpret_cast<MaintenanceResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
                 const auto mode = ReadJsonString(result->data, L"mode");
-                const bool success = mode == L"executed" || result->responseType != L"cleanup-result";
+                const bool success = mode == L"executed" || ReadJsonBoolean(result->data, L"complete");
                 const char* maintenanceCategory =
                     result->responseType == L"network-diagnostics-result" ? "network" :
                     (result->responseType == L"hardware-snapshot-result" ? "hardware" :
