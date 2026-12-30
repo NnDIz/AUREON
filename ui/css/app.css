@@ -409,10 +409,10 @@ body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{an
 .update-actions button,.profile-create-panel button,.developer-toolbar button{padding:11px 15px;border:1px solid #654b7c;border-radius:8px;background:#2a1e35;color:#eadcf5;font-size:10px;cursor:pointer}
 .update-actions button:disabled{opacity:.55;cursor:wait}
 .update-error{padding:12px 14px;border:1px solid #70434b;border-radius:8px;background:#281a20;color:#e5b3bb;font-size:11px;line-height:1.5}
-.profile-create-panel{display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:12px;align-items:end;padding:18px;border:1px solid #3b3046;border-radius:12px;background:#15121b}
+.profile-create-panel{display:grid;grid-template-columns:1.15fr 1fr 1fr 1fr auto;gap:12px;align-items:end;padding:18px;border:1px solid #3b3046;border-radius:12px;background:#15121b}
 .profile-create-panel>div p{color:#9e93a8;font-size:10px;line-height:1.5}
 .profile-create-panel label{display:grid;gap:7px;color:#a89bb4;font-size:9px}
-.profile-create-panel input{min-width:0;width:100%;padding:11px 12px;border:1px solid #403449;border-radius:8px;background:#100e16;color:#eee7f5;font-size:11px}
+.profile-create-panel input,.profile-create-panel select{min-width:0;width:100%;padding:11px 12px;border:1px solid #403449;border-radius:8px;background:#100e16;color:#eee7f5;font-size:11px}
 .profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .profile-card{padding:17px;border:1px solid #352b40;border-radius:10px;background:#15121b;min-width:0}
 .profile-card-top{display:flex;justify-content:space-between;gap:8px;color:#978ba1;font-size:8px;letter-spacing:1px}
