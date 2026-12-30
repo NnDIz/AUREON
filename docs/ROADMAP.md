@@ -62,7 +62,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - Cleanup history (not implemented)
 - Disk treemap and top-level folder size aggregation (not implemented)
 - Windows diagnostics and reports
-- Application inventory
+- [ ] Installed application inventory from 32/64-bit HKLM/HKCU uninstall registry views (implemented; Windows runtime tests pending; portable apps may be absent)
 - Network diagnostics
 
 **Exit criteria:** read-only analysis is separated from destructive operations; file deletion is confirmed and routed to the Recycle Bin; lock attribution is clearly described as incomplete; Windows runtime tests pass.
