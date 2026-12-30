@@ -356,7 +356,7 @@ std::string SearchFilesJson(const std::wstring& rootPath, const std::wstring& qu
     std::vector<Match> results;
     std::error_code ec;
     std::filesystem::recursive_directory_iterator it(std::filesystem::path(root),
-        fs::directory_options::skip_permission_denied, ec), end;
+        std::filesystem::directory_options::skip_permission_denied, ec), end;
     if (ec) return ToUtf8(L"{\"complete\":false,\"error\":\"directory_access_denied\",\"results\":[]}");
     for (; it != end; it.increment(ec)) {
         if (ec) { ec.clear(); continue; }
@@ -415,14 +415,14 @@ std::string CreateFolderJson(const std::wstring& parentPath, const std::wstring&
         return ToUtf8(L"{\"status\":\"parent_unavailable\",\"win32Error\":3}");
     const std::wstring resolvedParent = ResolveDirectoryPath(parent);
     if (resolvedParent.empty() || IsProtectedLocation(resolvedParent))
-        return ToUtf8(L"{\"status\":\"protected_location\",\"win32Error\":ERROR_ACCESS_DENIED}");
+        return ToUtf8(L"{\"status\":\"protected_location\",\"win32Error\":5}");
     std::filesystem::path target = std::filesystem::path(resolvedParent) / folderName;
     const std::wstring targetPath = target.wstring();
     if (targetPath.size() >= MAX_PATH)
         return ToUtf8(L"{\"status\":\"path_too_long\",\"win32Error\":206}");
     const DWORD existing = GetFileAttributesW(targetPath.c_str());
     if (existing != INVALID_FILE_ATTRIBUTES)
-        return ToUtf8(L"{\"status\":\"already_exists\",\"win32Error\":ERROR_ALREADY_EXISTS}");
+        return ToUtf8(L"{\"status\":\"already_exists\",\"win32Error\":183}");
     if (!CreateDirectoryW(targetPath.c_str(), nullptr))
         return ToUtf8(DeleteStatus(L"create_failed", GetLastError()));
     std::wstringstream out;
