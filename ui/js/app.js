@@ -165,7 +165,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const maintenanceState = { analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null };
+  const maintenanceState = { analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null, appsRequestId: null, appsLoading: false, appsData: [], appsError: null, appsFilter: "" };
 
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
@@ -1275,6 +1275,45 @@
     if (count) count.textContent = bridgeState.filePath ? bridgeState.fileEntries.length + " элементов" : bridgeState.fileDrives.length + " дисков";
   }
 
+  function requestInstalledApps() {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.appsLoading) {
+      if (!bridgeState.connected) { maintenanceState.appsError = "Системный мост AUREON пока не подключён."; renderInstalledAppsBody(); }
+      return;
+    }
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "apps-" + Date.now();
+    maintenanceState.appsRequestId = requestId;
+    maintenanceState.appsLoading = true;
+    maintenanceState.appsError = null;
+    renderInstalledAppsBody();
+    window.chrome.webview.postMessage({ type: "get-installed-apps", requestId });
+  }
+
+  function renderInstalledApps() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">▦</div><div class="workspace-copy"><div class="eyebrow">AUREON / APPLICATION INVENTORY</div><h2>Установленные приложения</h2><p>Локальный каталог программ, зарегистрированных в Windows. Показывает версию, издателя, дату установки и оценочный размер, если Windows хранит эти сведения.</p></div><span class="workspace-status">READ ONLY</span></section>' +
+      '<section class="file-toolbar-panel"><div class="file-toolbar"><input id="installed-apps-filter" type="search" placeholder="Поиск по названию или издателю" value="' + esc(maintenanceState.appsFilter) + '"><button type="button" id="installed-apps-refresh" class="file-toolbar-button">↻ Обновить список</button></div><div class="file-toolbar-bottom"><span id="installed-apps-count">Ожидаем данные Windows…</span></div></section>' +
+      '<section class="section-block"><div id="installed-apps-list" class="file-list"><div class="file-empty">Читаем список установленных программ…</div></div></section>' +
+      '<p class="file-footnote">Это инвентаризация записей реестра Windows, а не полный forensic-скан. Portable-программы и приложения без записи деинсталлятора могут отсутствовать. Удаление программ из этого экрана пока не поддерживается.</p>';
+    content.querySelector("#installed-apps-filter")?.addEventListener("input", event => { maintenanceState.appsFilter = event.currentTarget.value; renderInstalledAppsBody(); });
+    content.querySelector("#installed-apps-refresh")?.addEventListener("click", requestInstalledApps);
+    renderInstalledAppsBody();
+  }
+
+  function renderInstalledAppsBody() {
+    const host = document.getElementById("installed-apps-list");
+    const count = document.getElementById("installed-apps-count");
+    if (!host) return;
+    if (maintenanceState.appsLoading) { host.innerHTML = '<div class="file-empty">Получаем список из реестра Windows…</div>'; if (count) count.textContent = "Сканирование…"; return; }
+    if (maintenanceState.appsError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.appsError) + '</div>'; if (count) count.textContent = "Ошибка"; return; }
+    const apps = maintenanceState.appsData || [];
+    const query = maintenanceState.appsFilter.trim().toLocaleLowerCase("ru");
+    const filtered = apps.filter(app => (app.name + " " + app.publisher + " " + app.version).toLocaleLowerCase("ru").includes(query));
+    if (count) count.textContent = filtered.length + " из " + apps.length + " приложений";
+    if (!filtered.length) { host.innerHTML = '<div class="file-empty">' + (apps.length ? "По запросу ничего не найдено." : "Windows не вернула зарегистрированные приложения.") + '</div>'; return; }
+    host.innerHTML = '<div class="file-table-wrap"><table class="file-table"><thead><tr><th>Приложение</th><th>Версия</th><th>Издатель</th><th>Размер</th></tr></thead><tbody>' + filtered.map(app =>
+      '<tr><td><strong>' + esc(app.name) + '</strong>' + (app.installDate ? '<small class="file-blocker-path">Установка: ' + esc(app.installDate) + '</small>' : '') + '</td><td>' + esc(app.version || "—") + '</td><td>' + esc(app.publisher || "Не указан") + '</td><td>' + (app.estimatedSizeBytes ? esc(formatFileSize(app.estimatedSizeBytes)) : "—") + '</td></tr>'
+    ).join("") + '</tbody></table></div>' + (!maintenanceState.appsComplete ? '<p class="file-footnote">Список может быть неполным: Windows сообщила об ошибках чтения или достигнут лимит записей.</p>' : '');
+  }
+
   function requestDiskAnalysis(path) {
     if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.analysisLoading) {
       if (!bridgeState.connected) toast("Системный мост AUREON пока не подключён.");
@@ -1797,6 +1836,7 @@
     if (name === "Контроль приложений") renderAppControl();
     else if (name === "Файловый менеджер") renderFileManager();
     else if (name === "Анализ дисков") renderDiskAnalyzer();
+    else if (name === "Приложения") { renderInstalledApps(); requestInstalledApps(); }
     else if (name === "Очистка ПК") { renderCleanupManager(); requestCleanupPreview(); }
     else if (name === "Главная") renderDashboard();
     else if (name === "Погода") renderWeather();
@@ -2176,6 +2216,15 @@
         const updated = document.getElementById("hung-window-updated");
         if (updated) updated.textContent = new Date().toLocaleTimeString("ru-RU");
         renderHungWindowRows();
+      } else if (message.type === "installed-apps-result" && message.requestId === maintenanceState.appsRequestId) {
+        maintenanceState.appsRequestId = null;
+        maintenanceState.appsLoading = false;
+        if (message.ok && Array.isArray(message.data?.apps)) {
+          maintenanceState.appsData = message.data.apps;
+          maintenanceState.appsComplete = Boolean(message.data.complete);
+          maintenanceState.appsError = null;
+        } else maintenanceState.appsError = message.data?.error || message.error || "Не удалось получить список программ.";
+        renderInstalledAppsBody();
       } else if (message.type === "disk-analysis-result" && message.requestId === maintenanceState.analysisRequestId) {
         maintenanceState.analysisRequestId = null;
         maintenanceState.analysisLoading = false;
