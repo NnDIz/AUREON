@@ -165,6 +165,8 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
+  const maintenanceState = { analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null };
+
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
   function formatBytes(value) {
@@ -1273,6 +1275,98 @@
     if (count) count.textContent = bridgeState.filePath ? bridgeState.fileEntries.length + " элементов" : bridgeState.fileDrives.length + " дисков";
   }
 
+  function requestDiskAnalysis(path) {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.analysisLoading) {
+      if (!bridgeState.connected) toast("Системный мост AUREON пока не подключён.");
+      return;
+    }
+    const requestedPath = String(path || "").trim();
+    if (!requestedPath || requestedPath.length > 32760) { maintenanceState.analysisError = "Укажи полный путь к папке."; renderDiskAnalysisBody(); return; }
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "disk-" + Date.now();
+    maintenanceState.analysisRequestId = requestId;
+    maintenanceState.analysisPath = requestedPath;
+    maintenanceState.analysisLoading = true;
+    maintenanceState.analysisError = null;
+    maintenanceState.analysis = null;
+    renderDiskAnalysisBody();
+    window.chrome.webview.postMessage({ type: "get-disk-analysis", requestId, path: requestedPath });
+  }
+
+  function renderDiskAnalyzer() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">▤</div><div class="workspace-copy"><div class="eyebrow">AUREON / STORAGE ANALYZER</div><h2>Анализатор дисков</h2><p>Проводи локальное сканирование выбранной папки, находи самые объёмные файлы и смотри, какие типы данных занимают место. Анализ ничего не изменяет.</p></div><span class="workspace-status">READ ONLY</span></section>' +
+      '<section class="file-toolbar-panel"><div class="file-toolbar"><input id="disk-analysis-path" type="text" spellcheck="false" placeholder="Например: C:\\Users\\Имя\\Downloads" value="' + esc(maintenanceState.analysisPath) + '"><button type="button" id="disk-scan" class="file-toolbar-button primary">Сканировать папку</button></div><p class="section-description">Сканирование ограничено 50 000 элементами за один проход. Символические ссылки и junction-папки пропускаются.</p></section>' +
+      '<section id="disk-analysis-results" class="section-block"><div class="file-empty">Укажи папку и запусти анализ.</div></section>';
+    content.querySelector("#disk-scan")?.addEventListener("click", () => requestDiskAnalysis(document.getElementById("disk-analysis-path")?.value || ""));
+    content.querySelector("#disk-analysis-path")?.addEventListener("keydown", event => { if (event.key === "Enter") requestDiskAnalysis(event.currentTarget.value); });
+    renderDiskAnalysisBody();
+  }
+
+  function renderDiskAnalysisBody() {
+    const host = document.getElementById("disk-analysis-results");
+    if (!host) return;
+    if (maintenanceState.analysisLoading) { host.innerHTML = '<div class="file-empty">Сканируем папку и подсчитываем размеры…</div>'; return; }
+    if (maintenanceState.analysisError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.analysisError) + '</div>'; return; }
+    const data = maintenanceState.analysis;
+    if (!data) return;
+    if (!data.complete) { host.innerHTML = '<div class="file-empty file-error">Не удалось просканировать папку: ' + esc(data.error || "ошибка доступа") + '</div>'; return; }
+    const largest = (data.largest || []).map((item, index) => '<tr><td>' + (index + 1) + '</td><td><strong>' + esc(item.name) + '</strong><small class="file-blocker-path">' + esc(item.path) + '</small></td><td>' + esc(formatFileSize(item.sizeBytes)) + '</td></tr>').join("");
+    const extensions = (data.extensions || []).map(item => '<div class="foundation-item"><div><strong>' + esc(item.name) + '</strong><small>' + esc(formatFileSize(item.sizeBytes)) + '</small></div><span class="foundation-state">' + (data.totalBytes ? Math.round(item.sizeBytes / data.totalBytes * 100) : 0) + '%</span></div>').join("");
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Занято в выбранной папке</div><div class="system-value">' + esc(formatFileSize(data.totalBytes)) + '</div></article><article class="system-card"><div class="system-name">Файлов</div><div class="system-value">' + esc(String(data.files)) + '</div></article><article class="system-card"><div class="system-name">Подпапок</div><div class="system-value">' + esc(String(data.directories)) + '</div></article><article class="system-card"><div class="system-name">Проверено объектов</div><div class="system-value">' + esc(String(data.visited)) + '</div></article></div>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">LARGEST FILES</div><h2>Самые крупные файлы</h2></div><span class="section-hint">До 30 файлов</span></div><div class="file-table-wrap"><table class="file-table"><thead><tr><th>#</th><th>Файл</th><th>Размер</th></tr></thead><tbody>' + (largest || '<tr><td colspan="3">Файлы не найдены.</td></tr>') + '</tbody></table></div></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">FILE TYPES</div><h2>Распределение по типам</h2></div></div><div class="foundation-grid">' + (extensions || '<p>Нет данных.</p>') + '</div></section>' +
+      (data.truncated ? '<p class="file-footnote">Достигнут лимит сканирования. Результат частичный — выбери более узкую папку для полного анализа.</p>' : '') +
+      '<p class="file-footnote">Сканирование пропускает junction, символические ссылки и недоступные объекты. Размеры не включают содержимое пропущенных каталогов.</p>';
+  }
+
+  function requestCleanupPreview() {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.cleanupLoading) {
+      if (!bridgeState.connected) maintenanceState.cleanupError = "Системный мост AUREON пока не подключён.";
+      renderCleanupManagerBody();
+      return;
+    }
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "cleanup-preview-" + Date.now();
+    maintenanceState.cleanupPreviewRequestId = requestId;
+    maintenanceState.cleanupLoading = true;
+    maintenanceState.cleanupError = null;
+    renderCleanupManagerBody();
+    window.chrome.webview.postMessage({ type: "get-cleanup-preview", requestId });
+  }
+
+  function runSafeCleanup() {
+    const preview = maintenanceState.cleanupPreview;
+    if (!preview || !preview.complete || !preview.eligibleFiles || maintenanceState.cleanupRequestId) return;
+    const prompt = "Переместить в Корзину Windows " + preview.eligibleFiles + " старых временных файлов (примерно " + formatFileSize(preview.eligibleBytes) + ")?\\n\\nБудут затронуты только временные папки и кэш текущего пользователя. Продолжить?";
+    if (!window.confirm(prompt)) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "cleanup-" + Date.now();
+    maintenanceState.cleanupRequestId = requestId;
+    maintenanceState.cleanupError = null;
+    renderCleanupManagerBody();
+    window.chrome.webview.postMessage({ type: "run-safe-cleanup", requestId, confirmed: true });
+  }
+
+  function renderCleanupManager() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⌫</div><div class="workspace-copy"><div class="eyebrow">AUREON / SAFE CLEANUP</div><h2>Очистка ПК</h2><p>Находит старые временные файлы и выбранные системные кэши текущего пользователя. Перед удалением показывает объём, а файлы отправляет в Корзину Windows.</p></div><span class="workspace-status">SAFE MODE</span></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">CLEANUP PREVIEW</div><h2>Что можно освободить</h2></div><button type="button" id="cleanup-refresh" class="file-toolbar-button">↻ Пересчитать</button></div><div id="cleanup-preview-body"><div class="file-empty">Собираем список временных файлов…</div></div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Что именно очищается</strong><p>Только файлы старше 3 дней в TEMP текущего пользователя, кэше DirectX (D3DSCache) и Internet Cache. Загрузки, документы, корзина, пароли браузеров и системные каталоги не затрагиваются. Занятые или недоступные файлы будут пропущены.</p></div></section>';
+    content.querySelector("#cleanup-refresh")?.addEventListener("click", requestCleanupPreview);
+    renderCleanupManagerBody();
+  }
+
+  function renderCleanupManagerBody() {
+    const host = document.getElementById("cleanup-preview-body");
+    if (!host) return;
+    if (maintenanceState.cleanupRequestId) { host.innerHTML = '<div class="file-empty">Перемещаем подходящие файлы в Корзину Windows…</div>'; return; }
+    if (maintenanceState.cleanupLoading) { host.innerHTML = '<div class="file-empty">Анализируем временные папки…</div>'; return; }
+    if (maintenanceState.cleanupError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.cleanupError) + '</div>'; return; }
+    const data = maintenanceState.cleanupPreview;
+    if (!data) { host.innerHTML = '<div class="file-empty">Нажми «Пересчитать», чтобы выполнить анализ.</div>'; return; }
+    if (!data.complete) { host.innerHTML = '<div class="file-empty file-error">Не удалось выполнить анализ: ' + esc(data.error || "ошибка") + '</div>'; return; }
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Потенциально освободится</div><div class="system-value">' + esc(formatFileSize(data.eligibleBytes)) + '</div><div class="system-foot">Предварительная оценка</div></article><article class="system-card"><div class="system-name">Подходящих файлов</div><div class="system-value">' + esc(String(data.eligibleFiles)) + '</div><div class="system-foot">Старше ' + esc(String(data.minimumAgeDays)) + ' дней</div></article></div>' +
+      (data.eligibleFiles ? '<button type="button" id="cleanup-run" class="file-toolbar-button primary">Очистить выбранные временные области</button>' : '<div class="file-empty">Подходящих старых временных файлов не найдено. Очищать пока нечего.</div>') +
+      '<p class="file-footnote">Все операции отправляют файлы в Корзину Windows, где их можно восстановить. Фактически освобождённый объём может отличаться от предварительной оценки.</p>';
+    host.querySelector("#cleanup-run")?.addEventListener("click", runSafeCleanup);
+  }
+
   function renderFileManager() {
     content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">▧</div><div class="workspace-copy"><div class="eyebrow">AUREON / FILE MANAGER</div><h2>Файловый менеджер</h2><p>Просматривай диски и папки Windows. Удаление выполняется через Корзину, а при отказе Windows AUREON автоматически ищет приложения, использующие файл.</p></div><span class="workspace-status">WINDOWS / NATIVE</span></section>' +
       '<section class="file-toolbar-panel"><div class="file-toolbar"><button type="button" id="file-parent" class="file-toolbar-button">← Назад</button><input id="file-current-path" type="text" spellcheck="false" placeholder="Выбери диск или введи полный путь к папке"><button type="button" id="file-go" class="file-toolbar-button primary">Перейти</button><button type="button" id="file-refresh" class="file-toolbar-button">↻</button></div><div class="file-toolbar-bottom"><input id="file-filter" type="search" placeholder="Фильтр в текущей папке" value="' + esc(bridgeState.fileFilter) + '"><span id="file-entry-count">—</span></div></section>' +
@@ -1702,6 +1796,8 @@
     stopAppControlPolling();
     if (name === "Контроль приложений") renderAppControl();
     else if (name === "Файловый менеджер") renderFileManager();
+    else if (name === "Анализ дисков") renderDiskAnalyzer();
+    else if (name === "Очистка ПК") { renderCleanupManager(); requestCleanupPreview(); }
     else if (name === "Главная") renderDashboard();
     else if (name === "Погода") renderWeather();
     else if (name === "Конвертер" && window.AureonConverter) window.AureonConverter.render(content, esc, toast);
@@ -2080,6 +2176,31 @@
         const updated = document.getElementById("hung-window-updated");
         if (updated) updated.textContent = new Date().toLocaleTimeString("ru-RU");
         renderHungWindowRows();
+      } else if (message.type === "disk-analysis-result" && message.requestId === maintenanceState.analysisRequestId) {
+        maintenanceState.analysisRequestId = null;
+        maintenanceState.analysisLoading = false;
+        maintenanceState.analysis = message.ok ? message.data : null;
+        maintenanceState.analysisError = message.ok ? null : (message.error || "Не удалось выполнить анализ папки.");
+        renderDiskAnalysisBody();
+      } else if (message.type === "cleanup-preview-result" && message.requestId === maintenanceState.cleanupPreviewRequestId) {
+        maintenanceState.cleanupPreviewRequestId = null;
+        maintenanceState.cleanupLoading = false;
+        if (message.ok && message.data?.complete) {
+          maintenanceState.cleanupPreview = message.data;
+          maintenanceState.cleanupError = null;
+        } else maintenanceState.cleanupError = message.data?.error || message.error || "Не удалось просканировать временные файлы.";
+        renderCleanupManagerBody();
+      } else if (message.type === "cleanup-result" && message.requestId === maintenanceState.cleanupRequestId) {
+        maintenanceState.cleanupRequestId = null;
+        if (message.ok && message.data?.complete) {
+          maintenanceState.cleanupPreview = null;
+          maintenanceState.cleanupError = null;
+          toast("Очистка завершена. В Корзину перемещено " + (message.data.removedFiles || 0) + " файлов.");
+          requestCleanupPreview();
+        } else {
+          maintenanceState.cleanupError = message.data?.error || message.error || "Очистка завершилась с ошибкой.";
+          renderCleanupManagerBody();
+        }
       } else if (message.type === "file-browser-result" && message.requestId === bridgeState.fileBrowserRequestId) {
         bridgeState.fileLoading = false;
         if (message.ok && message.data && message.data.complete && Array.isArray(message.data.entries) && Array.isArray(message.data.drives)) {
