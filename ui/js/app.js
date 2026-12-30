@@ -1363,7 +1363,7 @@
     if (!data.complete) { host.innerHTML = '<div class="file-empty file-error">Не удалось выполнить анализ: ' + esc(data.error || "ошибка") + '</div>'; return; }
     host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Потенциально освободится</div><div class="system-value">' + esc(formatFileSize(data.eligibleBytes)) + '</div><div class="system-foot">Предварительная оценка</div></article><article class="system-card"><div class="system-name">Подходящих файлов</div><div class="system-value">' + esc(String(data.eligibleFiles)) + '</div><div class="system-foot">Старше ' + esc(String(data.minimumAgeDays)) + ' дней</div></article></div>' +
       (data.eligibleFiles ? '<button type="button" id="cleanup-run" class="file-toolbar-button primary">Очистить выбранные временные области</button>' : '<div class="file-empty">Подходящих старых временных файлов не найдено. Очищать пока нечего.</div>') +
-      '<p class="file-footnote">Все операции отправляют файлы в Корзину Windows, где их можно восстановить. Фактически освобождённый объём может отличаться от предварительной оценки.</p>';
+      (data.truncated ? '<p class="file-footnote">Сканирование достигло лимита ' + esc(String(data.scanLimit)) + ' объектов. Оценка частичная.</p>' : '') + '<p class="file-footnote">Все операции отправляют файлы в Корзину Windows, где их можно восстановить. Фактически освобождённый объём может отличаться от предварительной оценки.</p>';
     host.querySelector("#cleanup-run")?.addEventListener("click", runSafeCleanup);
   }
 
@@ -2195,7 +2195,7 @@
         if (message.ok && message.data?.complete) {
           maintenanceState.cleanupPreview = null;
           maintenanceState.cleanupError = null;
-          toast("Очистка завершена. В Корзину перемещено " + (message.data.removedFiles || 0) + " файлов.");
+          toast("В Корзину перемещено " + (message.data.removedFiles || 0) + " из " + (message.data.eligibleFiles || 0) + " файлов.");
           requestCleanupPreview();
         } else {
           maintenanceState.cleanupError = message.data?.error || message.error || "Очистка завершилась с ошибкой.";
