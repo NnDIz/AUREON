@@ -173,7 +173,7 @@ namespace {
             }
         }
         std::wostringstream out;
-        out << L"{\"complete\":true,\"mode\":\"" << (execute ? L\"executed\" : L\"preview\")
+        out << L"{\"complete\":true,\"mode\":\"" << (execute ? L"executed" : L"preview")
             << L"\",\"eligibleFiles\":" << candidates.size()
             << L",\"eligibleBytes\":" << totalBytes
             << L",\"removedFiles\":" << removed
