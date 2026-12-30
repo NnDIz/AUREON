@@ -205,7 +205,7 @@ namespace {
         unsigned long long value = 0;
         while (pos < json.size() && json[pos] >= L'0' && json[pos] <= L'9') {
             const unsigned digit = static_cast<unsigned>(json[pos++] - L'0');
-            if (value > (ULLONG_MAX - digit) / 10) return ULLONG_MAX;
+            if (value > (ULLONG_MAX - digit) / 10) return ~0ull;
             value = value * 10 + digit;
         }
         return value;
