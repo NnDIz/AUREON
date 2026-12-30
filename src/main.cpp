@@ -1138,9 +1138,17 @@ namespace {
             if (result && g_webView && !g_shuttingDown.load()) {
                 const auto mode = ReadJsonString(result->data, L"mode");
                 const bool success = mode == L"executed" || result->responseType != L"cleanup-result";
-                aureon::LogEvent(success ? "info" : "warning", "maintenance",
+                const char* maintenanceCategory =
+                    result->responseType == L"network-diagnostics-result" ? "network" :
+                    (result->responseType == L"hardware-snapshot-result" ? "hardware" :
+                    (result->responseType == L"duplicate-files-result" ? "duplicates" : "maintenance"));
+                const char* maintenanceEvent =
                     result->responseType == L"disk-analysis-result" ? "disk.analysis.completed" :
-                    (result->responseType == L"cleanup-result" ? "cleanup.completed" : "cleanup.preview.completed"),
+                    (result->responseType == L"cleanup-result" ? "cleanup.completed" :
+                    (result->responseType == L"network-diagnostics-result" ? "network.diagnostics.completed" :
+                    (result->responseType == L"hardware-snapshot-result" ? "hardware.snapshot.completed" :
+                    (result->responseType == L"duplicate-files-result" ? "duplicates.scan.completed" : "cleanup.preview.completed"))));
+                aureon::LogEvent(success ? "info" : "warning", maintenanceCategory, maintenanceEvent,
                     "Maintenance operation completed");
                 const std::wstring response = L"{\"type\":\"" + result->responseType + L"\",\"requestId\":\"" +
                     result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
