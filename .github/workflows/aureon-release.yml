@@ -9,6 +9,7 @@ on:
       - feature/aureon-safe-updater
       - feature/storage-analyzer-cleaner
       - feature/network-tools-diagnostics
+      - feature/file-workspace-maintenance-history
     tags:
       - "v*"
   pull_request:
@@ -18,6 +19,7 @@ on:
       - feature/aureon-package-verification
       - feature/aureon-safe-updater
       - feature/storage-analyzer-cleaner
+      - feature/network-tools-diagnostics
   workflow_dispatch:
 
 permissions:
