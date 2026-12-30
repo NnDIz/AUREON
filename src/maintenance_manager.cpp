@@ -8,6 +8,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <iphlpapi.h>
+#include <icmpapi.h>
 #include <bcrypt.h>
 #include <shellapi.h>
 #include <shlobj.h>
