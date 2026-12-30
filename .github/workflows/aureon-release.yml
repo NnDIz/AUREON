@@ -15,6 +15,7 @@ on:
       - main
       - feature/aureon-updater-and-utilities
       - feature/aureon-package-verification
+      - feature/aureon-safe-updater
   workflow_dispatch:
 
 permissions:
