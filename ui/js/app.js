@@ -1335,7 +1335,7 @@
   function runSafeCleanup() {
     const preview = maintenanceState.cleanupPreview;
     if (!preview || !preview.complete || !preview.eligibleFiles || maintenanceState.cleanupRequestId) return;
-    const prompt = "Переместить в Корзину Windows " + preview.eligibleFiles + " старых временных файлов (примерно " + formatFileSize(preview.eligibleBytes) + ")?\\n\\nБудут затронуты только временные папки и кэш текущего пользователя. Продолжить?";
+    const prompt = "Переместить в Корзину Windows " + preview.eligibleFiles + " старых временных файлов (примерно " + formatFileSize(preview.eligibleBytes) + ")?\n\nБудут затронуты только временные папки и кэш текущего пользователя. Продолжить?";
     if (!window.confirm(prompt)) return;
     const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "cleanup-" + Date.now();
     maintenanceState.cleanupRequestId = requestId;
