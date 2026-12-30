@@ -1598,9 +1598,17 @@
       (updateState.error?'<div class="update-error">'+esc(updateState.error)+'</div>':'')+
       (release?'<section class="update-release-card"><div class="update-release-heading"><div><div class="eyebrow">ПОСЛЕДНИЙ РЕЛИЗ</div><h2>'+esc(release.name||release.tag_name)+'</h2></div><span class="update-tag">'+esc(release.tag_name)+'</span></div><p class="update-release-meta">Опубликован: '+esc(release.published_at?new Date(release.published_at).toLocaleString("ru-RU"):"дата не указана")+' · '+(release.prerelease?"Предварительный релиз":"Стабильный релиз")+'</p><pre class="update-release-notes">'+esc((release.body||"Автор не добавил описание релиза.").slice(0,12000))+'</pre><div class="update-downloads">'+(zip?'<a class="update-download-link" href="'+esc(zip.browser_download_url)+'" target="_blank" rel="noopener noreferrer">Скачать '+esc(zip.name)+' · '+esc((zip.size/1048576).toFixed(1))+' МБ</a>':'<span class="update-no-asset">В релизе нет ZIP-сборки AUREON.</span>')+(checksum?'<a class="update-checksum-link" href="'+esc(checksum.browser_download_url)+'" target="_blank" rel="noopener noreferrer">Файл контрольной суммы</a>':'')+'<a class="update-release-link" href="'+esc(release.html_url)+'" target="_blank" rel="noopener noreferrer">Открыть страницу релиза</a></div></section>':'<section class="update-empty">Нажми «Проверить обновления», чтобы получить сведения из официального репозитория AUREON.</section>')+
       (release?'<section class="update-verification-panel"><div class="eyebrow">ЛОКАЛЬНАЯ ПРОВЕРКА ПАКЕТА</div><h3>Проверить SHA-256 перед установкой</h3><p>Скачай ZIP и .sha256 с официального GitHub Release и выбери оба файла здесь. После успешной проверки распакуй ZIP во временную папку, открой PowerShell в ней и запусти .\\AUREON-Updater.ps1. Помощник повторно проверит SHA-256, запросит папку установки и подтверждение закрытия AUREON, затем создаст резервную копию перед заменой файлов.</p><label>ZIP-пакет<input type="file" id="update-zip-file" accept=".zip,application/zip"></label><label>Контрольная сумма<input type="file" id="update-hash-file" accept=".sha256,.txt,text/plain"></label><button type="button" id="update-verify-button">Проверить целостность</button><p id="update-verify-result" role="status" aria-live="polite">Ожидаем выбранные файлы.</p></section>':'')+
-      '<div class="update-actions"><button type="button" id="update-check-button" '+(updateState.loading?"disabled":"")+'>'+(updateState.loading?"Проверяем…":"Проверить обновления")+'</button>'+(release?'<a href="'+esc(release.html_url)+'" target="_blank" rel="noopener noreferrer">Открыть GitHub Releases</a>':'')+'</div>'+
+      '<div class="update-actions"><button type="button" id="update-check-button" '+(updateState.loading?"disabled":"")+'>'+(updateState.loading?"Проверяем…":"Проверить обновления")+'</button>'+(release?'<button type="button" id="update-launch-helper">Запустить помощник установки</button><a href="'+esc(release.html_url)+'" target="_blank" rel="noopener noreferrer">Открыть GitHub Releases</a>':'')+'</div>'+
       '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасность установки</strong><p>Обновление пока не устанавливается одной кнопкой внутри приложения. В ZIP-пакет включён отдельный PowerShell-помощник: он повторно проверяет SHA-256, проверяет структуру архива, сохраняет резервную копию aureon.exe, папки ui и локальной базы SQLite, закрывает приложение только после подтверждения и пытается восстановить прежнюю версию, если новая сборка сразу завершается. Контрольная сумма подтверждает целостность относительно выбранного файла, но не цифровую подпись издателя. Помощник ещё требует полноценного теста на реальном Windows-ПК.</p></div></section>';
     const button=document.getElementById("update-check-button");if(button)button.addEventListener("click",checkForUpdates);
+    const launchHelper=document.getElementById("update-launch-helper");
+    if(launchHelper)launchHelper.addEventListener("click",()=>{
+      if(!window.chrome?.webview){toast("Нативный мост недоступен. Запусти AUREON-Updater.ps1 вручную из папки приложения.");return;}
+      if(!window.confirm("AUREON откроет отдельный помощник обновления. Он попросит выбрать ZIP и SHA-256, проверит пакет, затем запросит папку установки и подтверждение закрытия приложения. Продолжить?"))return;
+      launchHelper.disabled=true;launchHelper.textContent="Запускаем помощник…";
+      const requestId="updater-"+Date.now()+"-"+Math.random().toString(36).slice(2,8);
+      window.chrome.webview.postMessage({type:"launch-updater",requestId,confirmed:true});
+    });
     const verifyButton=document.getElementById("update-verify-button");
     if(verifyButton)verifyButton.addEventListener("click",async()=>{
       const zipInput=document.getElementById("update-zip-file"),hashInput=document.getElementById("update-hash-file"),result=document.getElementById("update-verify-result");
@@ -2185,6 +2193,14 @@
           renderFileBlockers();
           if (bridgeState.resourcePath) requestResourceUsers();
         } else requestProcesses();
+      } else if (message.type === "updater-launch-result") {
+        const launchButton=document.getElementById("update-launch-helper");
+        if(launchButton){launchButton.disabled=false;launchButton.textContent="Запустить помощник установки";}
+        if(message.ok) toast("Помощник обновления запущен. Следуй его инструкциям в отдельном окне.");
+        else {
+          const errors={updater_helper_missing:"Рядом с aureon.exe не найден AUREON-Updater.ps1. Скачай полный ZIP-релиз и сохрани помощник рядом с приложением.",application_path_unavailable:"Не удалось определить папку AUREON.",powershell_launch_failed:"Windows не смогла запустить PowerShell."};
+          toast(errors[message.error]||"Не удалось запустить помощник обновления.");
+        }
       } else if (message.type === "system-info-result" && message.requestId === bridgeState.requestId) {
         if (message.ok && message.data) applySystemInfo(message.data);
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
