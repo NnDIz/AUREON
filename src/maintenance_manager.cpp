@@ -503,7 +503,7 @@ std::string BuildHardwareSnapshotJson() {
     const DWORD drives = GetLogicalDrives();
     for (wchar_t letter = L'A'; letter <= L'Z'; ++letter) {
         if (!(drives & (1u << (letter - L'A')))) continue;
-        wchar_t root[] = { letter, L':', L'\\\\', L'\\0' };
+        wchar_t root[] = { letter, L':', L'\\', L'\0' };
         if (GetDriveTypeW(root) != DRIVE_FIXED) continue;
         ULARGE_INTEGER available{}, totalBytes{}, freeBytes{};
         if (!GetDiskFreeSpaceExW(root, &available, &totalBytes, &freeBytes)) continue;
