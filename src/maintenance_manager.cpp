@@ -261,4 +261,98 @@ std::string BuildDiskAnalysisJson(const std::wstring& requestedPath) {
 std::string BuildCleanupPreviewJson() { return ToUtf8(CleanupJson(false)); }
 std::string ExecuteSafeCleanupJson() { return ToUtf8(CleanupJson(true)); }
 
+namespace {
+    std::wstring ReadRegistryString(HKEY key, const wchar_t* name) {
+        DWORD type = 0, bytes = 0;
+        if (RegQueryValueExW(key, name, nullptr, &type, nullptr, &bytes) != ERROR_SUCCESS ||
+            (type != REG_SZ && type != REG_EXPAND_SZ) || bytes < sizeof(wchar_t) || bytes > 32768) return {};
+        std::wstring value(bytes / sizeof(wchar_t), L'\0');
+        if (RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<LPBYTE>(value.data()), &bytes) != ERROR_SUCCESS) return {};
+        while (!value.empty() && value.back() == L'\0') value.pop_back();
+        if (type == REG_EXPAND_SZ && !value.empty()) {
+            const DWORD needed = ExpandEnvironmentStringsW(value.c_str(), nullptr, 0);
+            if (needed && needed <= 32768) {
+                std::wstring expanded(needed, L'\0');
+                if (ExpandEnvironmentStringsW(value.c_str(), expanded.data(), needed)) {
+                    while (!expanded.empty() && expanded.back() == L'\0') expanded.pop_back();
+                    return expanded;
+                }
+            }
+        }
+        return value;
+    }
+
+    DWORD ReadRegistryDword(HKEY key, const wchar_t* name) {
+        DWORD value = 0, type = 0, bytes = sizeof(value);
+        if (RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<LPBYTE>(&value), &bytes) != ERROR_SUCCESS ||
+            type != REG_DWORD || bytes != sizeof(value)) return 0;
+        return value;
+    }
+
+    struct InstalledApp {
+        std::wstring name, version, publisher, installDate;
+        ULONGLONG sizeBytes = 0;
+    };
+}
+
+std::string BuildInstalledAppsJson() {
+    const wchar_t* uninstallPath = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    const struct { HKEY root; REGSAM view; } locations[] = {
+        { HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY },
+        { HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY },
+        { HKEY_CURRENT_USER, KEY_WOW64_64KEY },
+        { HKEY_CURRENT_USER, KEY_WOW64_32KEY }
+    };
+    std::vector<InstalledApp> apps;
+    std::map<std::wstring, bool> seen;
+    bool complete = true;
+    for (const auto& location : locations) {
+        HKEY uninstallKey = nullptr;
+        if (RegOpenKeyExW(location.root, uninstallPath, 0, KEY_READ | location.view, &uninstallKey) != ERROR_SUCCESS) continue;
+        for (DWORD index = 0; index < 4096; ++index) {
+            wchar_t subkeyName[1024]{};
+            DWORD nameLength = static_cast<DWORD>(std::size(subkeyName));
+            const LONG enumStatus = RegEnumKeyExW(uninstallKey, index, subkeyName, &nameLength, nullptr, nullptr, nullptr, nullptr);
+            if (enumStatus == ERROR_NO_MORE_ITEMS) break;
+            if (enumStatus != ERROR_SUCCESS) { complete = false; continue; }
+            HKEY appKey = nullptr;
+            if (RegOpenKeyExW(uninstallKey, subkeyName, 0, KEY_QUERY_VALUE | location.view, &appKey) != ERROR_SUCCESS) continue;
+            InstalledApp app;
+            app.name = ReadRegistryString(appKey, L"DisplayName");
+            if (!app.name.empty() && ReadRegistryDword(appKey, L"SystemComponent") == 0 &&
+                ReadRegistryString(appKey, L"NoDisplay").empty()) {
+                app.version = ReadRegistryString(appKey, L"DisplayVersion");
+                app.publisher = ReadRegistryString(appKey, L"Publisher");
+                app.installDate = ReadRegistryString(appKey, L"InstallDate");
+                const DWORD sizeKb = ReadRegistryDword(appKey, L"EstimatedSize");
+                app.sizeBytes = static_cast<ULONGLONG>(sizeKb) * 1024ull;
+                const std::wstring identity = Lower(app.name + L"|" + app.version + L"|" + app.publisher);
+                if (!seen[identity]) {
+                    seen[identity] = true;
+                    apps.push_back(std::move(app));
+                }
+            }
+            RegCloseKey(appKey);
+            if (apps.size() >= 2000) { complete = false; break; }
+        }
+        RegCloseKey(uninstallKey);
+        if (apps.size() >= 2000) break;
+    }
+    std::sort(apps.begin(), apps.end(), [](const InstalledApp& a, const InstalledApp& b) {
+        return Lower(a.name) < Lower(b.name);
+    });
+    std::wostringstream out;
+    out << L"{\"complete\":" << (complete ? L"true" : L"false") << L",\"count\":" << apps.size() << L",\"apps\":[";
+    for (size_t i = 0; i < apps.size(); ++i) {
+        if (i) out << L",";
+        out << L"{\"name\":\"" << JsonEscape(apps[i].name)
+            << L"\",\"version\":\"" << JsonEscape(apps[i].version)
+            << L"\",\"publisher\":\"" << JsonEscape(apps[i].publisher)
+            << L"\",\"installDate\":\"" << JsonEscape(apps[i].installDate)
+            << L"\",\"estimatedSizeBytes\":" << apps[i].sizeBytes << L"}";
+    }
+    out << L"]}";
+    return ToUtf8(out.str());
+}
+
 } // namespace aureon
