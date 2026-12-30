@@ -7,6 +7,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.IO.Compression
 
 function Select-UpdateFiles {
     Add-Type -AssemblyName System.Windows.Forms
@@ -255,7 +256,7 @@ try {
     Write-Host "Резервная копия базы данных AUREON также сохранена, если она существовала."
 }
 catch {
-    Write-Error $_
+    Write-Host ("Ошибка обновления: " + $_.Exception.Message) -ForegroundColor Red
     if ($updateStarted -and $backup -and (Test-Path -LiteralPath $backup)) {
         try {
             if ($launchProcess -and -not $launchProcess.HasExited) {
