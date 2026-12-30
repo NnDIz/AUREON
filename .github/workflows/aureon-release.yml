@@ -6,12 +6,14 @@ on:
       - main
       - feature/aureon-release-pipeline
       - feature/aureon-package-verification
+      - feature/aureon-safe-updater
     tags:
       - "v*"
   pull_request:
     branches:
       - main
       - feature/aureon-updater-and-utilities
+      - feature/aureon-package-verification
   workflow_dispatch:
 
 permissions:
@@ -65,6 +67,17 @@ jobs:
       - name: Validate UI JavaScript
         run: node --check ui/js/app.js
 
+      - name: Validate updater PowerShell syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("tools/AUREON-Updater.ps1", [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw "Updater PowerShell syntax validation failed"
+          }
+
       - name: Build
         run: cmake --build build --config Release --parallel
 
@@ -75,16 +88,18 @@ jobs:
           New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
           Copy-Item "build/Release/aureon.exe" $packageDir
           Copy-Item "build/Release/ui" $packageDir -Recurse
+          Copy-Item "tools/AUREON-Updater.ps1" (Join-Path $packageDir "AUREON-Updater.ps1")
           $version = if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') { $env:AUREON_VERSION } else { "$($env:AUREON_VERSION)-preview" }
           $zip = "AUREON-windows-x64-$version.zip"
           Compress-Archive -Path "$packageDir/*" -DestinationPath $zip -Force
           $verifyDir = Join-Path $env:RUNNER_TEMP "AUREON-package-verify"
           Expand-Archive -LiteralPath $zip -DestinationPath $verifyDir -Force
-          if (!(Test-Path (Join-Path $verifyDir "aureon.exe")) -or !(Test-Path (Join-Path $verifyDir "ui/index.html"))) {
-            throw "Packaged ZIP is missing aureon.exe or ui/index.html"
+          if (!(Test-Path (Join-Path $verifyDir "aureon.exe")) -or !(Test-Path (Join-Path $verifyDir "ui/index.html")) -or !(Test-Path (Join-Path $verifyDir "AUREON-Updater.ps1"))) {
+            throw "Packaged ZIP is missing aureon.exe, ui/index.html, or AUREON-Updater.ps1"
           }
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
           "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
+          & "./tools/AUREON-Updater.ps1" -PackagePath $zip -ChecksumPath "$zip.sha256" -ValidateOnly
           "PACKAGE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
           "PACKAGE_HASH=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append
 

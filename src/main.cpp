@@ -2,6 +2,7 @@
 #define _UNICODE
 
 #include <windows.h>
+#include <shellapi.h>
 #include <wrl.h>
 #include <WebView2.h>
 #include <filesystem>
@@ -442,11 +443,49 @@ namespace {
             type != L"get-file-browser" && type != L"delete-file" &&
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
             type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
-            type != L"get-battery-status") return S_OK;
+            type != L"get-battery-status" && type != L"launch-updater") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
             SendError(requestId, L"Invalid request identifier");
+            return S_OK;
+        }
+
+        if (type == L"launch-updater") {
+            if (!ReadJsonBoolean(message, L"confirmed")) {
+                const std::wstring response = L"{\"type\":\"updater-launch-result\",\"requestId\":\"" + requestId + L"\",\"ok\":false,\"error\":\"confirmation_required\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            wchar_t modulePath[32768]{};
+            const DWORD length = GetModuleFileNameW(nullptr, modulePath, static_cast<DWORD>(std::size(modulePath)));
+            if (length == 0 || length >= std::size(modulePath)) {
+                const std::wstring response = L"{\"type\":\"updater-launch-result\",\"requestId\":\"" + requestId + L"\",\"ok\":false,\"error\":\"application_path_unavailable\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const std::filesystem::path updaterPath = std::filesystem::path(modulePath).parent_path() / L"AUREON-Updater.ps1";
+            std::error_code updaterPathError;
+            if (!std::filesystem::is_regular_file(updaterPath, updaterPathError) || updaterPathError) {
+                const std::wstring response = L"{\"type\":\"updater-launch-result\",\"requestId\":\"" + requestId + L"\",\"ok\":false,\"error\":\"updater_helper_missing\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            std::wstring parameters = L"-NoProfile -ExecutionPolicy Bypass -File \"" + updaterPath.wstring() + L"\" -DownloadLatest";
+            SHELLEXECUTEINFOW launch{};
+            launch.cbSize = sizeof(launch);
+            launch.fMask = SEE_MASK_NOCLOSEPROCESS;
+            launch.lpVerb = L"open";
+            launch.lpFile = L"powershell.exe";
+            launch.lpParameters = parameters.data();
+            const std::wstring workingDirectory = updaterPath.parent_path().wstring();
+            launch.lpDirectory = workingDirectory.c_str();
+            launch.nShow = SW_SHOWNORMAL;
+            const bool started = ShellExecuteExW(&launch) == TRUE;
+            if (launch.hProcess) CloseHandle(launch.hProcess);
+            aureon::LogEvent(started ? "info" : "warning", "updates", "updater.helper_launch", started ? "User launched the verified update helper" : "Failed to launch the update helper");
+            const std::wstring response = L"{\"type\":\"updater-launch-result\",\"requestId\":\"" + requestId + L"\",\"ok\":" + (started ? L"true" : L"false") + (started ? L"}" : L",\"error\":\"powershell_launch_failed\"}");
+            sender->PostWebMessageAsJson(response.c_str());
             return S_OK;
         }
 
