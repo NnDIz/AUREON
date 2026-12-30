@@ -8,4 +8,6 @@ namespace aureon {
     // Preview and execute only for aged files inside the current user's approved cache/temp roots.
     std::string BuildCleanupPreviewJson();
     std::string ExecuteSafeCleanupJson();
+    // Read-only inventory of installed desktop applications from Windows uninstall registry keys.
+    std::string BuildInstalledAppsJson();
 }
