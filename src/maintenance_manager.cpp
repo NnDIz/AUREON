@@ -8,6 +8,8 @@
 #include <shellapi.h>
 #include <algorithm>
 #include <cstdint>
+#include <cwchar>
+#include <cwctype>
 #include <filesystem>
 #include <map>
 #include <sstream>
