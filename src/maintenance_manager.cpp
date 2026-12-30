@@ -4,11 +4,17 @@
 
 #include "maintenance_manager.h"
 
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
+#include <iphlpapi.h>
+#include <bcrypt.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <KnownFolders.h>
 #include <algorithm>
+#include <array>
+#include <unordered_map>
 #include <cstdint>
 #include <cwchar>
 #include <cwctype>
@@ -355,5 +361,237 @@ std::string BuildInstalledAppsJson() {
     out << L"]}";
     return ToUtf8(out.str());
 }
+
+
+namespace {
+    std::wstring SocketAddressText(const SOCKADDR* address) {
+        if (!address) return {};
+        wchar_t buffer[128]{};
+        if (!InetNtopW(address->sa_family,
+            address->sa_family == AF_INET
+                ? reinterpret_cast<void*>(const_cast<IN_ADDR*>(&reinterpret_cast<const SOCKADDR_IN*>(address)->sin_addr))
+                : reinterpret_cast<void*>(const_cast<IN6_ADDR*>(&reinterpret_cast<const SOCKADDR_IN6*>(address)->sin6_addr)),
+            buffer, static_cast<DWORD>(std::size(buffer)))) return {};
+        return buffer;
+    }
+
+    bool Sha256File(const fs::path& path, std::wstring& digest) {
+        digest.clear();
+        BCRYPT_ALG_HANDLE algorithm = nullptr;
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        std::vector<UCHAR> hashObject;
+        std::vector<UCHAR> hashBytes;
+        HANDLE file = INVALID_HANDLE_VALUE;
+        bool ok = false;
+        if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0) return false;
+        DWORD objectLength = 0, hashLength = 0, returned = 0;
+        if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &returned, 0) < 0 ||
+            BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashLength), sizeof(hashLength), &returned, 0) < 0) goto cleanup;
+        hashObject.resize(objectLength);
+        hashBytes.resize(hashLength);
+        if (BCryptCreateHash(algorithm, &hash, hashObject.data(), objectLength, nullptr, 0, 0) < 0) goto cleanup;
+        file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (file == INVALID_HANDLE_VALUE) goto cleanup;
+        {
+            std::array<UCHAR, 1024 * 1024> buffer{};
+            DWORD read = 0;
+            while (ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) && read) {
+                if (BCryptHashData(hash, buffer.data(), read, 0) < 0) goto cleanup;
+            }
+            if (GetLastError() != ERROR_HANDLE_EOF && read == 0) {
+                // A zero-byte read is the normal EOF condition for synchronous files.
+            }
+        }
+        if (BCryptFinishHash(hash, hashBytes.data(), hashLength, 0) < 0) goto cleanup;
+        {
+            static constexpr wchar_t hex[] = L"0123456789abcdef";
+            digest.reserve(hashBytes.size() * 2);
+            for (UCHAR byte : hashBytes) { digest += hex[byte >> 4]; digest += hex[byte & 15]; }
+        }
+        ok = true;
+    cleanup:
+        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+        if (hash) BCryptDestroyHash(hash);
+        if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+        return ok;
+    }
+}
+
+std::string BuildNetworkDiagnosticsJson() {
+    ULONG bytes = 0;
+    ULONG status = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST,
+        nullptr, nullptr, &bytes);
+    if (status != ERROR_BUFFER_OVERFLOW || bytes == 0 || bytes > 4 * 1024 * 1024)
+        return ToUtf8(L"{\"complete\":false,\"error\":\"adapter_query_failed\"}");
+    std::vector<BYTE> storage(bytes);
+    auto* first = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(storage.data());
+    status = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST,
+        nullptr, first, &bytes);
+    if (status != NO_ERROR) return ToUtf8(L"{\"complete\":false,\"error\":\"adapter_query_failed\"}");
+
+    std::wostringstream out;
+    out << L"{\"complete\":true,\"adapters\":[";
+    bool firstAdapter = true;
+    size_t adapterCount = 0;
+    for (auto* adapter = first; adapter && adapterCount < 64; adapter = adapter->Next, ++adapterCount) {
+        if (!firstAdapter) out << L",";
+        firstAdapter = false;
+        out << L"{\"name\":\"" << JsonEscape(adapter->FriendlyName ? adapter->FriendlyName : L"")
+            << L"\",\"description\":\"" << JsonEscape(adapter->Description ? adapter->Description : L"")
+            << L"\",\"status\":\"" << (adapter->OperStatus == IfOperStatusUp ? L"up" :
+                (adapter->OperStatus == IfOperStatusDown ? L"down" : L"other"))
+            << L"\",\"type\":" << adapter->IfType << L",\"ipv4\":[";
+        bool firstAddress = true;
+        for (auto* address = adapter->FirstUnicastAddress; address; address = address->Next) {
+            if (!address->Address.lpSockaddr || address->Address.lpSockaddr->sa_family != AF_INET) continue;
+            const auto value = SocketAddressText(address->Address.lpSockaddr);
+            if (value.empty()) continue;
+            if (!firstAddress) out << L",";
+            firstAddress = false;
+            out << L"\"" << JsonEscape(value) << L"\"";
+        }
+        out << L"],\"gateways\":[";
+        firstAddress = true;
+        for (auto* address = adapter->FirstGatewayAddress; address; address = address->Next) {
+            const auto value = SocketAddressText(address->Address.lpSockaddr);
+            if (value.empty()) continue;
+            if (!firstAddress) out << L",";
+            firstAddress = false;
+            out << L"\"" << JsonEscape(value) << L"\"";
+        }
+        out << L"],\"dns\":[";
+        firstAddress = true;
+        for (auto* address = adapter->FirstDnsServerAddress; address; address = address->Next) {
+            const auto value = SocketAddressText(address->Address.lpSockaddr);
+            if (value.empty()) continue;
+            if (!firstAddress) out << L",";
+            firstAddress = false;
+            out << L"\"" << JsonEscape(value) << L"\"";
+        }
+        out << L"]}";
+    }
+    out << L"],\"adapterCount\":" << adapterCount << L"}";
+    return ToUtf8(out.str());
+}
+
+std::string BuildHardwareSnapshotJson() {
+    FILETIME idle1{}, kernel1{}, user1{}, idle2{}, kernel2{}, user2{};
+    GetSystemTimes(&idle1, &kernel1, &user1);
+    Sleep(300);
+    GetSystemTimes(&idle2, &kernel2, &user2);
+    auto ticks = [](const FILETIME& value) {
+        ULARGE_INTEGER result{}; result.LowPart = value.dwLowDateTime; result.HighPart = value.dwHighDateTime;
+        return result.QuadPart;
+    };
+    const ULONGLONG idle = ticks(idle2) - ticks(idle1);
+    const ULONGLONG total = (ticks(kernel2) - ticks(kernel1)) + (ticks(user2) - ticks(user1));
+    const unsigned cpuPercent = total > 0 && total >= idle
+        ? static_cast<unsigned>(std::min<ULONGLONG>(100, ((total - idle) * 100) / total)) : 0;
+
+    MEMORYSTATUSEX memory{}; memory.dwLength = sizeof(memory);
+    const bool memoryOk = GlobalMemoryStatusEx(&memory) == TRUE;
+    std::wostringstream out;
+    out << L"{\"complete\":true,\"cpuPercent\":" << cpuPercent
+        << L",\"memoryAvailable\":" << (memoryOk ? L"true" : L"false")
+        << L",\"memoryTotalBytes\":" << (memoryOk ? memory.ullTotalPhys : 0)
+        << L",\"memoryAvailableBytes\":" << (memoryOk ? memory.ullAvailPhys : 0)
+        << L",\"memoryUsedPercent\":" << (memoryOk && memory.ullTotalPhys
+            ? (100 - (memory.ullAvailPhys * 100 / memory.ullTotalPhys)) : 0)
+        << L",\"temperatureAvailable\":false,\"temperatureNote\":\"Windows не предоставила универсальный доступный датчик температуры.\""
+        << L",\"volumes\":[";
+    bool firstVolume = true;
+    const DWORD drives = GetLogicalDrives();
+    for (wchar_t letter = L'A'; letter <= L'Z'; ++letter) {
+        if (!(drives & (1u << (letter - L'A')))) continue;
+        wchar_t root[] = { letter, L':', L'\\\\', L'\\0' };
+        if (GetDriveTypeW(root) != DRIVE_FIXED) continue;
+        ULARGE_INTEGER available{}, totalBytes{}, freeBytes{};
+        if (!GetDiskFreeSpaceExW(root, &available, &totalBytes, &freeBytes)) continue;
+        if (!firstVolume) out << L",";
+        firstVolume = false;
+        out << L"{\"drive\":\"" << letter << L":\",\"totalBytes\":" << totalBytes.QuadPart
+            << L",\"freeBytes\":" << freeBytes.QuadPart
+            << L",\"usedPercent\":" << (totalBytes.QuadPart
+                ? ((totalBytes.QuadPart - freeBytes.QuadPart) * 100 / totalBytes.QuadPart) : 0) << L"}";
+    }
+    out << L"]}";
+    return ToUtf8(out.str());
+}
+
+std::string BuildDuplicateFinderJson(const std::wstring& requestedPath) {
+    if (requestedPath.empty() || requestedPath.size() > 32760)
+        return ToUtf8(L"{\"complete\":false,\"error\":\"invalid_path\"}");
+    fs::path root(requestedPath);
+    if (!root.is_absolute()) return ToUtf8(L"{\"complete\":false,\"error\":\"absolute_path_required\"}");
+    std::error_code ec;
+    root = fs::weakly_canonical(root, ec);
+    if (ec || !fs::is_directory(root, ec) || ec)
+        return ToUtf8(L"{\"complete\":false,\"error\":\"directory_unavailable\"}");
+
+    constexpr size_t maxEntries = 30000;
+    constexpr ULONGLONG maxHashFileBytes = 1024ull * 1024ull * 1024ull;
+    std::map<ULONGLONG, std::vector<fs::path>> bySize;
+    size_t visited = 0, files = 0, candidates = 0, hashed = 0, inaccessible = 0;
+    fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
+    for (; it != end && visited < maxEntries; it.increment(ec)) {
+        if (ec) { ec.clear(); continue; }
+        ++visited;
+        const auto status = it->symlink_status(ec);
+        if (ec) { ec.clear(); ++inaccessible; continue; }
+        const DWORD attributes = GetFileAttributesW(it->path().c_str());
+        if (fs::is_symlink(status) || (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))) {
+            it.disable_recursion_pending();
+            continue;
+        }
+        if (!fs::is_regular_file(status)) continue;
+        const auto size = it->file_size(ec);
+        if (ec) { ec.clear(); ++inaccessible; continue; }
+        ++files;
+        if (size == 0 || size > maxHashFileBytes) continue;
+        bySize[static_cast<ULONGLONG>(size)].push_back(it->path());
+    }
+
+    std::map<std::wstring, std::vector<fs::path>> byHash;
+    for (const auto& entry : bySize) {
+        if (entry.second.size() < 2) continue;
+        for (const auto& path : entry.second) {
+            ++candidates;
+            std::wstring hash;
+            if (Sha256File(path, hash)) { byHash[hash].push_back(path); ++hashed; }
+            else ++inaccessible;
+        }
+    }
+    std::wostringstream out;
+    out << L"{\"complete\":true,\"path\":\"" << JsonEscape(root.wstring())
+        << L"\",\"visited\":" << visited << L",\"files\":" << files
+        << L",\"candidateFiles\":" << candidates << L",\"hashedFiles\":" << hashed
+        << L",\"inaccessibleFiles\":" << inaccessible
+        << L",\"truncated\":" << (visited >= maxEntries ? L"true" : L"false")
+        << L",\"maxFileBytes\":" << maxHashFileBytes << L",\"groups\":[";
+    bool firstGroup = true;
+    size_t groupCount = 0;
+    ULONGLONG reclaimableBytes = 0;
+    for (const auto& group : byHash) {
+        if (group.second.size() < 2) continue;
+        if (groupCount >= 100) break;
+        if (!firstGroup) out << L",";
+        firstGroup = false;
+        ++groupCount;
+        std::error_code sizeError;
+        const auto size = fs::file_size(group.second.front(), sizeError);
+        if (!sizeError) reclaimableBytes += static_cast<ULONGLONG>(size) * (group.second.size() - 1);
+        out << L"{\"sha256\":\"" << group.first << L"\",\"sizeBytes\":" << (sizeError ? 0 : size)
+            << L",\"copies\":" << group.second.size() << L",\"files\":[";
+        for (size_t i = 0; i < group.second.size(); ++i) {
+            if (i) out << L",";
+            out << L"\"" << JsonEscape(group.second[i].wstring()) << L"\"";
+        }
+        out << L"]}";
+    }
+    out << L"],\"groupCount\":" << groupCount << L",\"reclaimableBytes\":" << reclaimableBytes << L"}";
+    return ToUtf8(out.str());
+}
+
 
 } // namespace aureon
