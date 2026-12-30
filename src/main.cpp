@@ -447,7 +447,7 @@ namespace {
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
             type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
             type != L"get-battery-status" && type != L"launch-updater" &&
-            type != L"get-disk-analysis" && type != L"get-cleanup-preview" && type != L"run-safe-cleanup" && type != L"get-installed-apps" && type != L"get-network-diagnostics" && type != L"get-hardware-snapshot" && type != L"find-duplicate-files") return S_OK;
+            type != L"get-disk-analysis" && type != L"get-cleanup-preview" && type != L"run-safe-cleanup" && type != L"get-installed-apps" && type != L"get-network-diagnostics" && type != L"test-network-host" && type != L"get-hardware-snapshot" && type != L"find-duplicate-files") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -490,6 +490,40 @@ namespace {
             aureon::LogEvent(started ? "info" : "warning", "updates", "updater.helper_launch", started ? "User launched the verified update helper" : "Failed to launch the update helper");
             const std::wstring response = L"{\"type\":\"updater-launch-result\",\"requestId\":\"" + requestId + L"\",\"ok\":" + (started ? L"true" : L"false") + (started ? L"}" : L",\"error\":\"powershell_launch_failed\"}");
             sender->PostWebMessageAsJson(response.c_str());
+            return S_OK;
+        }
+
+
+        if (type == L"test-network-host") {
+            const auto requestedHost = ReadJsonString(message, L"host");
+            if (requestedHost.empty() || requestedHost.size() > 253) {
+                const std::wstring response = L"{\"type\":\"network-probe-result\",\"requestId\":\"" + requestId + L"\",\"ok\":false,\"error\":\"invalid_host\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                if (g_maintenanceWorker.joinable()) g_maintenanceWorker.join();
+                g_maintenanceWorker = std::thread([targetWindow, requestId, requestedHost]() {
+                    auto result = std::make_unique<MaintenanceResult>();
+                    result->requestId = requestId;
+                    result->responseType = L"network-probe-result";
+                    try {
+                        result->data = Utf8ToWide(aureon::BuildNetworkProbeJson(requestedHost));
+                        if (result->data.empty()) result->data = L"{\"complete\":false,\"error\":\"collection_failed\"}";
+                    } catch (...) {
+                        result->data = L"{\"complete\":false,\"error\":\"operation_failed\"}";
+                    }
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_MAINTENANCE_RESULT, 0, reinterpret_cast<LPARAM>(rawResult)))
+                        delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring response = L"{\"type\":\"network-probe-result\",\"requestId\":\"" + requestId + L"\",\"ok\":false,\"error\":\"worker_start_failed\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
             return S_OK;
         }
 
@@ -1139,15 +1173,16 @@ namespace {
                 const auto mode = ReadJsonString(result->data, L"mode");
                 const bool success = mode == L"executed" || ReadJsonBoolean(result->data, L"complete");
                 const char* maintenanceCategory =
-                    result->responseType == L"network-diagnostics-result" ? "network" :
+                    (result->responseType == L"network-diagnostics-result" || result->responseType == L"network-probe-result") ? "network" :
                     (result->responseType == L"hardware-snapshot-result" ? "hardware" :
                     (result->responseType == L"duplicate-files-result" ? "duplicates" : "maintenance"));
                 const char* maintenanceEvent =
                     result->responseType == L"disk-analysis-result" ? "disk.analysis.completed" :
                     (result->responseType == L"cleanup-result" ? "cleanup.completed" :
+                    (result->responseType == L"network-probe-result" ? "network.probe.completed" :
                     (result->responseType == L"network-diagnostics-result" ? "network.diagnostics.completed" :
                     (result->responseType == L"hardware-snapshot-result" ? "hardware.snapshot.completed" :
-                    (result->responseType == L"duplicate-files-result" ? "duplicates.scan.completed" : "cleanup.preview.completed"))));
+                    (result->responseType == L"duplicate-files-result" ? "duplicates.scan.completed" : "cleanup.preview.completed")))));
                 aureon::LogEvent(success ? "info" : "warning", maintenanceCategory, maintenanceEvent,
                     "Maintenance operation completed");
                 const std::wstring response = L"{\"type\":\"" + result->responseType + L"\",\"requestId\":\"" +

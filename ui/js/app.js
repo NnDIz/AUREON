@@ -167,7 +167,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const maintenanceState = { networkRequestId: null, networkLoading: false, networkData: null, networkError: null, hardwareRequestId: null, hardwareLoading: false, hardwareData: null, hardwareError: null, duplicateRequestId: null, duplicatePath: "", duplicateLoading: false, duplicateData: null, duplicateError: null, analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null, appsRequestId: null, appsLoading: false, appsData: [], appsComplete: false, appsError: null, appsFilter: "" };
+  const maintenanceState = { networkRequestId: null, networkLoading: false, networkData: null, networkError: null, networkProbeRequestId: null, networkProbeLoading: false, networkProbeHost: "example.com", networkProbeData: null, networkProbeError: null, hardwareRequestId: null, hardwareLoading: false, hardwareData: null, hardwareError: null, duplicateRequestId: null, duplicatePath: "", duplicateLoading: false, duplicateData: null, duplicateError: null, analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null, appsRequestId: null, appsLoading: false, appsData: [], appsComplete: false, appsError: null, appsFilter: "" };
 
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
@@ -1836,12 +1836,41 @@
     window.chrome.webview.postMessage({ type: "get-network-diagnostics", requestId });
   }
 
+  function requestNetworkProbe() {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.networkProbeLoading) return;
+    const field = document.getElementById("network-probe-host");
+    const host = (field?.value || maintenanceState.networkProbeHost).trim();
+    if (!host) { toast("Укажи домен или IPv4-адрес."); return; }
+    maintenanceState.networkProbeHost = host;
+    maintenanceState.networkProbeRequestId = "netprobe-" + Date.now();
+    maintenanceState.networkProbeLoading = true;
+    maintenanceState.networkProbeError = null;
+    maintenanceState.networkProbeData = null;
+    renderNetworkProbeBody();
+    window.chrome.webview.postMessage({ type: "test-network-host", requestId: maintenanceState.networkProbeRequestId, host });
+  }
+
+  function renderNetworkProbeBody() {
+    const host = document.getElementById("network-probe-body"); if (!host) return;
+    if (maintenanceState.networkProbeLoading) { host.innerHTML = '<div class="file-empty">Разрешаем адрес и отправляем 4 ICMP-запроса…</div>'; return; }
+    if (maintenanceState.networkProbeError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.networkProbeError) + '</div>'; return; }
+    const data = maintenanceState.networkProbeData;
+    if (!data) { host.innerHTML = '<div class="file-empty">Введи домен или IPv4-адрес и запусти проверку.</div>'; return; }
+    const state = data.reachable ? "Ответ получен" : "ICMP-ответа нет";
+    const rtt = data.received ? String(data.averageRttMs) + " мс" : "—";
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Результат</div><div class="system-value">' + esc(state) + '</div></article><article class="system-card"><div class="system-name">IP-адрес</div><div class="system-value">' + esc(data.address || "—") + '</div></article><article class="system-card"><div class="system-name">Средняя задержка</div><div class="system-value">' + esc(rtt) + '</div></article><article class="system-card"><div class="system-name">Потери пакетов</div><div class="system-value">' + esc(String(data.lossPercent || 0)) + '%</div></article></div><p class="file-footnote">Получено ' + esc(String(data.received)) + ' из ' + esc(String(data.sent)) + ' ответов. DNS-разрешение успешно. Отсутствие ICMP-ответа не доказывает отсутствие интернета: узел или сеть могут блокировать ping.</p>';
+  }
+
   function renderNetworkDiagnostics() {
     content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⌘</div><div class="workspace-copy"><div class="eyebrow">AUREON / NETWORK DIAGNOSTICS</div><h2>Диагностика сети</h2><p>Локальные сведения Windows о сетевых адаптерах, IPv4-адресах, шлюзах и DNS. Ничего не меняет в настройках подключения.</p></div><span class="workspace-status">READ ONLY</span></section>' +
-      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">NETWORK INTERFACES</div><h2>Сетевые адаптеры</h2></div><button id="network-refresh" class="file-toolbar-button">↻ Обновить</button></div><div id="network-diagnostics-body"><div class="file-empty">Получаем данные Windows…</div></div></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">CONNECTIVITY TEST</div><h2>Проверка соединения</h2></div></div><div class="file-toolbar-bottom"><input id="network-probe-host" type="text" maxlength="253" value="' + esc(maintenanceState.networkProbeHost) + '" placeholder="example.com или 1.1.1.1"><button id="network-probe-run" class="file-toolbar-button">Проверить</button></div><div id="network-probe-body"></div><p class="file-footnote">Проверка выполняет DNS-разрешение и четыре ICMP-запроса. Она не меняет настройки сети.</p></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">NETWORK INTERFACES</div><h2>Сетевые адаптеры</h2></div><button id="network-refresh" class="file-toolbar-button">↻ Обновить</button></div><div id="network-diagnostics-body"><div class="file-empty">Получаем данные Windows…</div></div></section>'
       '<p class="file-footnote">Состояние «подключён» означает, что адаптер поднят на уровне Windows. Это само по себе не гарантирует доступ к интернету.</p>';
     content.querySelector("#network-refresh")?.addEventListener("click", requestNetworkDiagnostics);
+    content.querySelector("#network-probe-run")?.addEventListener("click", requestNetworkProbe);
+    content.querySelector("#network-probe-host")?.addEventListener("keydown", event => { if (event.key === "Enter") requestNetworkProbe(); });
     renderNetworkDiagnosticsBody();
+    renderNetworkProbeBody();
   }
 
   function renderNetworkDiagnosticsBody() {
@@ -2313,6 +2342,12 @@
         maintenanceState.networkData = message.ok && message.data?.complete ? message.data : null;
         maintenanceState.networkError = maintenanceState.networkData ? null : (message.data?.error || message.error || "Не удалось получить сведения о сети.");
         renderNetworkDiagnosticsBody();
+      } else if (message.type === "network-probe-result" && message.requestId === maintenanceState.networkProbeRequestId) {
+        maintenanceState.networkProbeRequestId = null;
+        maintenanceState.networkProbeLoading = false;
+        maintenanceState.networkProbeData = message.ok && message.data?.complete ? message.data : null;
+        maintenanceState.networkProbeError = maintenanceState.networkProbeData ? null : (message.data?.error || message.error || "Не удалось проверить узел сети.");
+        renderNetworkProbeBody();
       } else if (message.type === "hardware-snapshot-result" && message.requestId === maintenanceState.hardwareRequestId) {
         maintenanceState.hardwareRequestId = null;
         maintenanceState.hardwareLoading = false;

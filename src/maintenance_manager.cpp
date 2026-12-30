@@ -8,6 +8,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <iphlpapi.h>
+#include <icmpapi.h>
 #include <bcrypt.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -471,6 +472,69 @@ std::string BuildNetworkDiagnosticsJson() {
         out << L"]}";
     }
     out << L"],\"adapterCount\":" << adapterCount << L"}";
+    return ToUtf8(out.str());
+}
+
+
+std::string BuildNetworkProbeJson(const std::wstring& requestedHost) {
+    if (requestedHost.empty() || requestedHost.size() > 253 ||
+        std::any_of(requestedHost.begin(), requestedHost.end(), [](wchar_t ch) {
+            return !((ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z') ||
+                (ch >= L'0' && ch <= L'9') || ch == L'.' || ch == L'-');
+        })) return ToUtf8(L"{\"complete\":false,\"error\":\"invalid_host\"}");
+
+    WSADATA wsa{};
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+        return ToUtf8(L"{\"complete\":false,\"error\":\"winsock_unavailable\"}");
+    ADDRINFOW hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    ADDRINFOW* addresses = nullptr;
+    const int resolveStatus = GetAddrInfoW(requestedHost.c_str(), nullptr, &hints, &addresses);
+    if (resolveStatus != 0 || !addresses) {
+        WSACleanup();
+        std::wostringstream failed;
+        failed << L"{\"complete\":false,\"error\":\"dns_resolution_failed\",\"dnsCode\":" << resolveStatus << L"}";
+        return ToUtf8(failed.str());
+    }
+    const auto* ipv4 = reinterpret_cast<const SOCKADDR_IN*>(addresses->ai_addr);
+    wchar_t addressText[INET_ADDRSTRLEN]{};
+    InetNtopW(AF_INET, const_cast<IN_ADDR*>(&ipv4->sin_addr), addressText, static_cast<DWORD>(std::size(addressText)));
+    const ULONG destination = ipv4->sin_addr.S_un.S_addr;
+    HANDLE icmp = IcmpCreateFile();
+    const bool icmpAvailable = icmp != INVALID_HANDLE_VALUE;
+    unsigned received = 0;
+    unsigned long long totalRtt = 0;
+    DWORD lastError = ERROR_SUCCESS;
+    if (icmpAvailable) {
+        std::array<unsigned char, 32> payload{};
+        for (unsigned attempt = 0; attempt < 4; ++attempt) {
+            constexpr size_t replyBytes = sizeof(ICMP_ECHO_REPLY) + 32 + 8;
+            std::array<ULONG, (replyBytes + sizeof(ULONG) - 1) / sizeof(ULONG)> replyBuffer{};
+            const DWORD replies = IcmpSendEcho(icmp, destination, payload.data(),
+                static_cast<WORD>(payload.size()), nullptr, replyBuffer.data(),
+                static_cast<DWORD>(replyBytes), 1200);
+            if (replies > 0) {
+                const auto* reply = reinterpret_cast<const ICMP_ECHO_REPLY*>(replyBuffer.data());
+                if (reply->Status == IP_SUCCESS) { ++received; totalRtt += reply->RoundTripTime; }
+                else lastError = reply->Status;
+            } else lastError = GetLastError();
+        }
+        IcmpCloseHandle(icmp);
+    } else lastError = GetLastError();
+    FreeAddrInfoW(addresses);
+    WSACleanup();
+    constexpr unsigned sent = 4;
+    const unsigned loss = ((sent - received) * 100) / sent;
+    std::wostringstream out;
+    out << L"{\"complete\":true,\"host\":\"" << JsonEscape(requestedHost)
+        << L"\",\"address\":\"" << JsonEscape(addressText)
+        << L"\",\"dnsResolved\":true,\"icmpAvailable\":" << (icmpAvailable ? L"true" : L"false")
+        << L",\"sent\":" << sent << L",\"received\":" << received
+        << L",\"lossPercent\":" << loss
+        << L",\"averageRttMs\":" << (received ? totalRtt / received : 0)
+        << L",\"reachable\":" << (received ? L"true" : L"false")
+        << L",\"icmpError\":" << lastError << L"}";
     return ToUtf8(out.str());
 }
 
