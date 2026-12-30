@@ -1597,9 +1597,30 @@
       '<section class="update-version-grid"><article class="update-version-card"><span>УСТАНОВЛЕННАЯ ВЕРСИЯ</span><strong>v'+AUREON_VERSION+'</strong><small>Текущая сборка</small></article><article class="update-version-card"><span>СОСТОЯНИЕ ОБНОВЛЕНИЯ</span><strong>'+esc(status)+'</strong><small>Последняя проверка: '+esc(checked)+'</small></article></section>'+
       (updateState.error?'<div class="update-error">'+esc(updateState.error)+'</div>':'')+
       (release?'<section class="update-release-card"><div class="update-release-heading"><div><div class="eyebrow">ПОСЛЕДНИЙ РЕЛИЗ</div><h2>'+esc(release.name||release.tag_name)+'</h2></div><span class="update-tag">'+esc(release.tag_name)+'</span></div><p class="update-release-meta">Опубликован: '+esc(release.published_at?new Date(release.published_at).toLocaleString("ru-RU"):"дата не указана")+' · '+(release.prerelease?"Предварительный релиз":"Стабильный релиз")+'</p><pre class="update-release-notes">'+esc((release.body||"Автор не добавил описание релиза.").slice(0,12000))+'</pre><div class="update-downloads">'+(zip?'<a class="update-download-link" href="'+esc(zip.browser_download_url)+'" target="_blank" rel="noopener noreferrer">Скачать '+esc(zip.name)+' · '+esc((zip.size/1048576).toFixed(1))+' МБ</a>':'<span class="update-no-asset">В релизе нет ZIP-сборки AUREON.</span>')+(checksum?'<a class="update-checksum-link" href="'+esc(checksum.browser_download_url)+'" target="_blank" rel="noopener noreferrer">Файл контрольной суммы</a>':'')+'<a class="update-release-link" href="'+esc(release.html_url)+'" target="_blank" rel="noopener noreferrer">Открыть страницу релиза</a></div></section>':'<section class="update-empty">Нажми «Проверить обновления», чтобы получить сведения из официального репозитория AUREON.</section>')+
+      (release?'<section class="update-verification-panel"><div class="eyebrow">ЛОКАЛЬНАЯ ПРОВЕРКА ПАКЕТА</div><h3>Проверить SHA-256 перед установкой</h3><p>Сначала скачай ZIP и его файл .sha256 с официальной страницы релиза, затем выбери оба файла здесь. Проверка выполняется локально в AUREON; файлы никуда не отправляются.</p><label>ZIP-пакет<input type="file" id="update-zip-file" accept=".zip,application/zip"></label><label>Контрольная сумма<input type="file" id="update-hash-file" accept=".sha256,.txt,text/plain"></label><button type="button" id="update-verify-button">Проверить целостность</button><p id="update-verify-result" role="status" aria-live="polite">Ожидаем выбранные файлы.</p></section>':'')+
       '<div class="update-actions"><button type="button" id="update-check-button" '+(updateState.loading?"disabled":"")+'>'+(updateState.loading?"Проверяем…":"Проверить обновления")+'</button>'+(release?'<a href="'+esc(release.html_url)+'" target="_blank" rel="noopener noreferrer">Открыть GitHub Releases</a>':'')+'</div>'+
       '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасность установки</strong><p>Сейчас модуль выполняет проверку релиза и открывает официальные файлы для скачивания. Автоматическая установка, проверка SHA-256 перед применением, резервная копия и откат ещё не подключены. Не заменяй файлы работающей программы вручную.</p></div></section>';
     const button=document.getElementById("update-check-button");if(button)button.addEventListener("click",checkForUpdates);
+    const verifyButton=document.getElementById("update-verify-button");
+    if(verifyButton)verifyButton.addEventListener("click",async()=>{
+      const zipInput=document.getElementById("update-zip-file"),hashInput=document.getElementById("update-hash-file"),result=document.getElementById("update-verify-result");
+      const zip=zipInput?.files?.[0],hashFile=hashInput?.files?.[0];
+      if(!zip||!hashFile){if(result)result.textContent="Выбери ZIP-пакет и соответствующий файл .sha256.";return;}
+      if(zip.size>536870912){result.textContent="Пакет больше 512 МБ. Проверка в интерфейсе ограничена для защиты памяти.";return;}
+      if(!window.crypto?.subtle){result.textContent="В этой среде недоступен Web Crypto. Проверка не выполнена.";return;}
+      verifyButton.disabled=true;verifyButton.textContent="Вычисляем SHA-256…";result.textContent="Читаем локальные файлы и вычисляем контрольную сумму ZIP.";
+      try{
+        const checksumText=await hashFile.text();
+        const match=checksumText.trim().match(/^([a-fA-F0-9]{64})(?:\s+\*?(.+))?$/);
+        if(!match)throw new Error("Файл контрольной суммы имеет неизвестный формат.");
+        if(match[2]&&match[2].trim()!==zip.name)throw new Error("Имя ZIP не совпадает с именем в файле контрольной суммы.");
+        const digest=await window.crypto.subtle.digest("SHA-256",await zip.arrayBuffer());
+        const actual=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+        if(actual!==match[1].toLowerCase())throw new Error("SHA-256 не совпадает. Не устанавливай этот пакет: файл повреждён или подменён.");
+        result.textContent="Проверка пройдена: SHA-256 совпадает. Это подтверждает целостность относительно выбранного .sha256, но не подтверждает цифровую подпись издателя.";
+      }catch(error){result.textContent=error?.message||"Не удалось проверить пакет.";}
+      finally{verifyButton.disabled=false;verifyButton.textContent="Проверить целостность";}
+    });
   }
   function loadProfiles(){
     try{const value=JSON.parse(localStorage.getItem("aureon.profiles.v1")||"[]");return Array.isArray(value)?value.filter(x=>x&&typeof x.name==="string"&&typeof x.startPage==="string"&&allItems.some(item=>item[0]===x.startPage)):[];}catch(_){return [];}
