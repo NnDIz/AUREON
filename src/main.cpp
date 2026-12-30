@@ -471,7 +471,7 @@ namespace {
                 sender->PostWebMessageAsJson(response.c_str());
                 return S_OK;
             }
-            std::wstring parameters = L"-NoProfile -ExecutionPolicy Bypass -File \"" + updaterPath.wstring() + L"\"";
+            std::wstring parameters = L"-NoProfile -ExecutionPolicy Bypass -File \"" + updaterPath.wstring() + L"\" -DownloadLatest";
             SHELLEXECUTEINFOW launch{};
             launch.cbSize = sizeof(launch);
             launch.fMask = SEE_MASK_NOCLOSEPROCESS;
