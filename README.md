@@ -32,6 +32,9 @@ The local database is stored at `%LOCALAPPDATA%\\AUREON\\aureon.db`. The first r
 - Searchable Windows shortcut reference and custom in-app navigation bindings.
 - Offline unit converter for 12 measurement categories, including affine temperature conversion and separate SI/IEC data units.
 - Local event center with search and severity filters over the latest 20 SQLite journal entries.
+- GitHub Releases update checker with version comparison, release notes and official ZIP links (automatic installation and rollback are not yet implemented).
+- Local AUREON workspace profiles with saved start pages.
+- Developer diagnostics snapshot with JSON copy and export.
 
 ### Known limitations
 
