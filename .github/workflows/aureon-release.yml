@@ -13,6 +13,7 @@ on:
     branches:
       - main
       - feature/aureon-updater-and-utilities
+      - feature/aureon-package-verification
   workflow_dispatch:
 
 permissions:
