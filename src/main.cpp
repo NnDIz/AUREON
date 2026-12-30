@@ -1182,7 +1182,7 @@ namespace {
                     (result->responseType == L"network-probe-result" ? "network.probe.completed" :
                     (result->responseType == L"network-diagnostics-result" ? "network.diagnostics.completed" :
                     (result->responseType == L"hardware-snapshot-result" ? "hardware.snapshot.completed" :
-                    (result->responseType == L"duplicate-files-result" ? "duplicates.scan.completed" : "cleanup.preview.completed"))));
+                    (result->responseType == L"duplicate-files-result" ? "duplicates.scan.completed" : "cleanup.preview.completed")))));
                 aureon::LogEvent(success ? "info" : "warning", maintenanceCategory, maintenanceEvent,
                     "Maintenance operation completed");
                 const std::wstring response = L"{\"type\":\"" + result->responseType + L"\",\"requestId\":\"" +
