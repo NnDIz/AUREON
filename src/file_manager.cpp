@@ -333,6 +333,104 @@ std::string BuildFileBrowserJson(const std::wstring& requestedPath) {
     return ToUtf8(json.str());
 }
 
+
+std::string SearchFilesJson(const std::wstring& rootPath, const std::wstring& query) {
+    std::wstring root;
+    DWORD pathError = ERROR_SUCCESS;
+    if (!NormalizePath(rootPath, root, pathError) || query.empty() || query.size() > 128) {
+        return ToUtf8(L"{\"complete\":false,\"error\":\"invalid_search_request\",\"results\":[]}");
+    }
+    const DWORD attributes = GetFileAttributesW(root.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+        (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        return ToUtf8(L"{\"complete\":false,\"error\":\"directory_unavailable\",\"results\":[]}");
+    }
+    const std::wstring resolvedRoot = ResolveDirectoryPath(root);
+    if (resolvedRoot.empty()) return ToUtf8(L"{\"complete\":false,\"error\":\"path_verification_failed\",\"results\":[]}");
+    const std::wstring needle = ToLower(query);
+    constexpr size_t maxVisited = 20000;
+    constexpr size_t maxResults = 200;
+    size_t visited = 0, matched = 0;
+    bool truncated = false;
+    struct Match { std::wstring name, path; ULONGLONG size = 0; };
+    std::vector<Match> results;
+    std::error_code ec;
+    std::filesystem::recursive_directory_iterator it(std::filesystem::path(root),
+        std::filesystem::directory_options::skip_permission_denied, ec), end;
+    if (ec) return ToUtf8(L"{\"complete\":false,\"error\":\"directory_access_denied\",\"results\":[]}");
+    for (; it != end; it.increment(ec)) {
+        if (ec) { ec.clear(); continue; }
+        if (++visited > maxVisited) { truncated = true; break; }
+        const auto path = it->path();
+        const DWORD itemAttributes = GetFileAttributesW(path.c_str());
+        if (itemAttributes == INVALID_FILE_ATTRIBUTES) continue;
+        if (itemAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+            if (itemAttributes & FILE_ATTRIBUTE_DIRECTORY) it.disable_recursion_pending();
+            continue;
+        }
+        if (itemAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        const std::wstring name = path.filename().wstring();
+        if (ToLower(name).find(needle) == std::wstring::npos) continue;
+        ++matched;
+        if (results.size() >= maxResults) { truncated = true; continue; }
+        WIN32_FILE_ATTRIBUTE_DATA data{};
+        ULONGLONG size = 0;
+        if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) {
+            ULARGE_INTEGER value{}; value.HighPart = data.nFileSizeHigh; value.LowPart = data.nFileSizeLow; size = value.QuadPart;
+        }
+        results.push_back({name, path.wstring(), size});
+    }
+    std::sort(results.begin(), results.end(), [](const Match& a, const Match& b) {
+        return _wcsicmp(a.name.c_str(), b.name.c_str()) < 0;
+    });
+    std::wstringstream out;
+    out << L"{\"complete\":true,\"root\":\"" << JsonEscape(root)
+        << L"\",\"query\":\"" << JsonEscape(query) << L"\",\"visited\":" << visited
+        << L",\"matched\":" << matched << L",\"truncated\":" << (truncated ? L"true" : L"false")
+        << L",\"results\":[";
+    for (size_t i = 0; i < results.size(); ++i) {
+        if (i) out << L",";
+        out << L"{\"name\":\"" << JsonEscape(results[i].name)
+            << L"\",\"path\":\"" << JsonEscape(results[i].path)
+            << L"\",\"sizeBytes\":\"" << results[i].size << L"\"}";
+    }
+    out << L"]}";
+    return ToUtf8(out.str());
+}
+
+std::string CreateFolderJson(const std::wstring& parentPath, const std::wstring& folderName) {
+    std::wstring parent;
+    DWORD error = ERROR_SUCCESS;
+    if (!NormalizePath(parentPath, parent, error) || folderName.empty() || folderName.size() > 128 ||
+        folderName == L"." || folderName == L".." ||
+        folderName.back() == L'.' || folderName.back() == L' ' ||
+        std::any_of(folderName.begin(), folderName.end(), [](wchar_t ch) {
+            return ch < 32 || ch == L'\\' || ch == L'/' || ch == L':' || ch == L'*' ||
+                ch == L'?' || ch == L'"' || ch == L'<' || ch == L'>' || ch == L'|';
+        })) return ToUtf8(L"{\"status\":\"invalid_name\",\"win32Error\":123}");
+
+    const DWORD parentAttributes = GetFileAttributesW(parent.c_str());
+    if (parentAttributes == INVALID_FILE_ATTRIBUTES || !(parentAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+        (parentAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        return ToUtf8(L"{\"status\":\"parent_unavailable\",\"win32Error\":3}");
+    const std::wstring resolvedParent = ResolveDirectoryPath(parent);
+    if (resolvedParent.empty() || IsProtectedLocation(resolvedParent))
+        return ToUtf8(L"{\"status\":\"protected_location\",\"win32Error\":5}");
+    std::filesystem::path target = std::filesystem::path(resolvedParent) / folderName;
+    const std::wstring targetPath = target.wstring();
+    if (targetPath.size() >= MAX_PATH)
+        return ToUtf8(L"{\"status\":\"path_too_long\",\"win32Error\":206}");
+    const DWORD existing = GetFileAttributesW(targetPath.c_str());
+    if (existing != INVALID_FILE_ATTRIBUTES)
+        return ToUtf8(L"{\"status\":\"already_exists\",\"win32Error\":183}");
+    if (!CreateDirectoryW(targetPath.c_str(), nullptr))
+        return ToUtf8(DeleteStatus(L"create_failed", GetLastError()));
+    std::wstringstream out;
+    out << L"{\"status\":\"created_folder\",\"path\":\"" << JsonEscape(targetPath) << L"\"}";
+    return ToUtf8(out.str());
+}
+
+
 std::string DeleteFileToRecycleBinJson(const std::wstring& requestedPath) {
     std::wstring fullPath;
     DWORD error = ERROR_SUCCESS;
