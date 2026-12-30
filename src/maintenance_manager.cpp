@@ -508,10 +508,11 @@ std::string BuildNetworkProbeJson(const std::wstring& requestedHost) {
     if (icmpAvailable) {
         std::array<unsigned char, 32> payload{};
         for (unsigned attempt = 0; attempt < 4; ++attempt) {
-            std::array<unsigned char, sizeof(ICMP_ECHO_REPLY) + 32 + 8> replyBuffer{};
+            constexpr size_t replyBytes = sizeof(ICMP_ECHO_REPLY) + 32 + 8;
+            std::array<ULONG, (replyBytes + sizeof(ULONG) - 1) / sizeof(ULONG)> replyBuffer{};
             const DWORD replies = IcmpSendEcho(icmp, destination, payload.data(),
                 static_cast<WORD>(payload.size()), nullptr, replyBuffer.data(),
-                static_cast<DWORD>(replyBuffer.size()), 1200);
+                static_cast<DWORD>(replyBytes), 1200);
             if (replies > 0) {
                 const auto* reply = reinterpret_cast<const ICMP_ECHO_REPLY*>(replyBuffer.data());
                 if (reply->Status == IP_SUCCESS) { ++received; totalRtt += reply->RoundTripTime; }
