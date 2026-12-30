@@ -465,7 +465,8 @@ namespace {
                 return S_OK;
             }
             const std::filesystem::path updaterPath = std::filesystem::path(modulePath).parent_path() / L"AUREON-Updater.ps1";
-            if (!std::filesystem::is_regular_file(updaterPath)) {
+            std::error_code updaterPathError;
+            if (!std::filesystem::is_regular_file(updaterPath, updaterPathError) || updaterPathError) {
                 const std::wstring response = L"{\"type\":\"updater-launch-result\",\"requestId\":\"" + requestId + L"\",\"ok\":false,\"error\":\"updater_helper_missing\"}";
                 sender->PostWebMessageAsJson(response.c_str());
                 return S_OK;
