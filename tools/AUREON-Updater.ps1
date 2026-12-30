@@ -2,7 +2,8 @@
 param(
     [string]$PackagePath,
     [string]$ChecksumPath,
-    [string]$InstallDirectory
+    [string]$InstallDirectory,
+    [switch]$ValidateOnly
 )
 
 Set-StrictMode -Version Latest
@@ -10,6 +11,7 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.IO.Compression
 
 function Select-UpdateFiles {
+    if ($script:ValidateOnly) { return }
     Add-Type -AssemblyName System.Windows.Forms
     if ([string]::IsNullOrWhiteSpace($script:PackagePath)) {
         $dialog = New-Object System.Windows.Forms.OpenFileDialog
@@ -75,7 +77,7 @@ function Get-SafeArchiveEntries([System.IO.Compression.ZipArchive]$Archive) {
         if (-not $seen.Add($name)) {
             throw "Архив содержит повторяющийся путь: $name"
         }
-        if ($name -ne "aureon.exe" -and $name -ne "ui/" -and -not $name.StartsWith("ui/")) {
+        if ($name -ne "aureon.exe" -and $name -ne "AUREON-Updater.ps1" -and $name -ne "ui/" -and -not $name.StartsWith("ui/")) {
             throw "В архиве обнаружен неожиданный файл: $name"
         }
         if ($name.EndsWith("/")) { continue }
@@ -145,18 +147,19 @@ $launchProcess = $null
 $updateStarted = $false
 
 try {
-    Select-UpdateFiles
+    if (-not $ValidateOnly) { Select-UpdateFiles }
 
     $PackagePath = (Resolve-Path -LiteralPath $PackagePath).Path
     $ChecksumPath = (Resolve-Path -LiteralPath $ChecksumPath).Path
-    $InstallDirectory = [System.IO.Path]::GetFullPath($InstallDirectory)
-
-    if (-not (Test-Path -LiteralPath $InstallDirectory -PathType Container)) {
-        throw "Папка установки не найдена: $InstallDirectory"
-    }
-    $installedExe = Join-Path $InstallDirectory "aureon.exe"
-    if (-not (Test-Path -LiteralPath $installedExe -PathType Leaf)) {
-        throw "В выбранной папке не найден aureon.exe. Выбери именно папку установленной копии."
+    if (-not $ValidateOnly) {
+        $InstallDirectory = [System.IO.Path]::GetFullPath($InstallDirectory)
+        if (-not (Test-Path -LiteralPath $InstallDirectory -PathType Container)) {
+            throw "Папка установки не найдена: $InstallDirectory"
+        }
+        $installedExe = Join-Path $InstallDirectory "aureon.exe"
+        if (-not (Test-Path -LiteralPath $installedExe -PathType Leaf)) {
+            throw "В выбранной папке не найден aureon.exe. Выбери именно папку установленной копии."
+        }
     }
 
     $checksumText = (Get-Content -LiteralPath $ChecksumPath -Raw).Trim()
@@ -179,8 +182,8 @@ try {
     $archive = [System.IO.Compression.ZipFile]::OpenRead($PackagePath)
     try {
         $safeFiles = @(Get-SafeArchiveEntries -Archive $archive)
-        if ($safeFiles -notcontains "aureon.exe" -or $safeFiles -notcontains "ui/index.html") {
-            throw "Пакет неполный: требуются aureon.exe и ui/index.html в корне архива."
+        if ($safeFiles -notcontains "aureon.exe" -or $safeFiles -notcontains "ui/index.html" -or $safeFiles -notcontains "AUREON-Updater.ps1") {
+            throw "Пакет неполный: требуются aureon.exe, ui/index.html и AUREON-Updater.ps1."
         }
 
         $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("AUREON-stage-" + [guid]::NewGuid().ToString("N"))
@@ -208,8 +211,12 @@ try {
 
     $stageExe = Join-Path $stage "aureon.exe"
     $stageUi = Join-Path $stage "ui"
-    if (-not (Test-Path -LiteralPath $stageExe -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $stageUi "index.html") -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $stageExe -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $stageUi "index.html") -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $stage "AUREON-Updater.ps1") -PathType Leaf)) {
         throw "После распаковки пакет не прошёл проверку структуры."
+    }
+    if ($ValidateOnly) {
+        Write-Host "Проверка пакета завершена: SHA-256 и структура ZIP корректны." -ForegroundColor Green
+        return
     }
 
     $dataDirectory = Join-Path $env:LOCALAPPDATA "AUREON"
