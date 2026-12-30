@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(AUREON VERSION 0.18.0 DESCRIPTION "AUREON — Universal Windows Control Center" LANGUAGES C CXX)
+project(AUREON VERSION 0.19.0 DESCRIPTION "AUREON — Universal Windows Control Center" LANGUAGES C CXX)
+
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 if(NOT WIN32)
     message(FATAL_ERROR "AUREON currently targets Windows only.")
