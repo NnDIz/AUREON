@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/aureon-release-pipeline
+      - feature/aureon-package-verification
     tags:
       - "v*"
   pull_request:
