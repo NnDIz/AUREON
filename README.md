@@ -30,6 +30,8 @@ The local database is stored at `%LOCALAPPDATA%\\AUREON\\aureon.db`. The first r
 - File browsing and moving one selected file to the Recycle Bin.
 - Local event history and persistent application preferences.
 - Searchable Windows shortcut reference and custom in-app navigation bindings.
+- Offline unit converter for 12 measurement categories, including affine temperature conversion and separate SI/IEC data units.
+- Local event center with search and severity filters over the latest 20 SQLite journal entries.
 
 ### Known limitations
 
