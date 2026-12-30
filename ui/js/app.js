@@ -8,6 +8,7 @@
       ["Контроль активности", "◷", "activity"],
       ["Управление Windows", "◈", "system"],
       ["Производительность", "⌁", "performance"],
+      ["Монитор оборудования", "▥", "hardware"],
       ["Диагностика", "⌕", "diagnostics"]
     ]},
     { title: "УПРАВЛЕНИЕ", items: [
@@ -21,6 +22,7 @@
     { title: "ФАЙЛЫ И ОБСЛУЖИВАНИЕ", items: [
       ["Конвертер", "⇄", "converter"],
       ["Анализ дисков", "▤", "disks"],
+      ["Поиск дубликатов", "⧉", "duplicates"],
       ["Очистка ПК", "⌫", "cleaner"],
       ["Файловый менеджер", "▧", "files"],
       ["Восстановление данных", "↶", "recovery"],
@@ -165,7 +167,7 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
-  const maintenanceState = { analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null, appsRequestId: null, appsLoading: false, appsData: [], appsComplete: false, appsError: null, appsFilter: "" };
+  const maintenanceState = { networkRequestId: null, networkLoading: false, networkData: null, networkError: null, hardwareRequestId: null, hardwareLoading: false, hardwareData: null, hardwareError: null, duplicateRequestId: null, duplicatePath: "", duplicateLoading: false, duplicateData: null, duplicateError: null, analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null, appsRequestId: null, appsLoading: false, appsData: [], appsComplete: false, appsError: null, appsFilter: "" };
 
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
@@ -1825,6 +1827,92 @@
     return map[item] || "Отдельный инструмент модуля «" + workspace + "» с локальной обработкой и понятным состоянием операции.";
   }
 
+
+  function requestNetworkDiagnostics() {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.networkLoading) return;
+    const requestId = "net-" + Date.now();
+    maintenanceState.networkRequestId = requestId; maintenanceState.networkLoading = true; maintenanceState.networkError = null;
+    renderNetworkDiagnosticsBody();
+    window.chrome.webview.postMessage({ type: "get-network-diagnostics", requestId });
+  }
+
+  function renderNetworkDiagnostics() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⌘</div><div class="workspace-copy"><div class="eyebrow">AUREON / NETWORK DIAGNOSTICS</div><h2>Диагностика сети</h2><p>Локальные сведения Windows о сетевых адаптерах, IPv4-адресах, шлюзах и DNS. Ничего не меняет в настройках подключения.</p></div><span class="workspace-status">READ ONLY</span></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">NETWORK INTERFACES</div><h2>Сетевые адаптеры</h2></div><button id="network-refresh" class="file-toolbar-button">↻ Обновить</button></div><div id="network-diagnostics-body"><div class="file-empty">Получаем данные Windows…</div></div></section>' +
+      '<p class="file-footnote">Состояние «подключён» означает, что адаптер поднят на уровне Windows. Это само по себе не гарантирует доступ к интернету.</p>';
+    content.querySelector("#network-refresh")?.addEventListener("click", requestNetworkDiagnostics);
+    renderNetworkDiagnosticsBody();
+  }
+
+  function renderNetworkDiagnosticsBody() {
+    const host = document.getElementById("network-diagnostics-body"); if (!host) return;
+    if (maintenanceState.networkLoading) { host.innerHTML = '<div class="file-empty">Читаем конфигурацию сетевых интерфейсов…</div>'; return; }
+    if (maintenanceState.networkError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.networkError) + '</div>'; return; }
+    const data = maintenanceState.networkData; if (!data) return;
+    const adapters = (data.adapters || []).map(adapter => {
+      const status = adapter.status === "up" ? "Активен" : (adapter.status === "down" ? "Отключён" : "Состояние неизвестно");
+      const addresses = (adapter.ipv4 || []).map(x => '<span class="foundation-state">' + esc(x) + '</span>').join("") || '<span class="file-footnote">IPv4 не назначен</span>';
+      const gateways = (adapter.gateways || []).map(x => '<span class="foundation-state">' + esc(x) + '</span>').join("") || '<span class="file-footnote">Шлюз не указан</span>';
+      const dns = (adapter.dns || []).map(x => '<span class="foundation-state">' + esc(x) + '</span>').join("") || '<span class="file-footnote">DNS не указан</span>';
+      return '<article class="system-card"><div class="section-heading"><div><div class="eyebrow">' + esc(status.toUpperCase()) + '</div><h3>' + esc(adapter.name || adapter.description || "Сетевой адаптер") + '</h3></div><span class="workspace-status">' + esc(status) + '</span></div><p class="section-description">' + esc(adapter.description || "") + '</p><div class="foundation-item"><strong>IPv4</strong><div>' + addresses + '</div></div><div class="foundation-item"><strong>Шлюз</strong><div>' + gateways + '</div></div><div class="foundation-item"><strong>DNS</strong><div>' + dns + '</div></div></article>';
+    }).join("");
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Найдено адаптеров</div><div class="system-value">' + esc(String(data.adapterCount || 0)) + '</div></article><article class="system-card"><div class="system-name">Активных интерфейсов</div><div class="system-value">' + esc(String((data.adapters || []).filter(x => x.status === "up").length)) + '</div></article></div><div class="feature-grid">' + (adapters || '<div class="file-empty">Сетевые адаптеры не найдены.</div>') + '</div>';
+  }
+
+  function requestHardwareSnapshot() {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.hardwareLoading) return;
+    const requestId = "hw-" + Date.now();
+    maintenanceState.hardwareRequestId = requestId; maintenanceState.hardwareLoading = true; maintenanceState.hardwareError = null;
+    renderHardwareMonitorBody();
+    window.chrome.webview.postMessage({ type: "get-hardware-snapshot", requestId });
+  }
+
+  function renderHardwareMonitor() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">▥</div><div class="workspace-copy"><div class="eyebrow">AUREON / HARDWARE MONITOR</div><h2>Монитор оборудования</h2><p>Снимок загрузки процессора, использования оперативной памяти и состояния локальных дисков. Сбор выполняется средствами Windows.</p></div><span class="workspace-status">LIVE SNAPSHOT</span></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">SYSTEM RESOURCES</div><h2>Ресурсы компьютера</h2></div><button id="hardware-refresh" class="file-toolbar-button">↻ Обновить</button></div><div id="hardware-monitor-body"><div class="file-empty">Считываем показатели…</div></div></section>' +
+      '<p class="file-footnote">Температура CPU/GPU не подменяется расчётной цифрой: универсальный доступный датчик Windows не обнаружен. Для температурного мониторинга потребуется поддерживаемый аппаратный источник.</p>';
+    content.querySelector("#hardware-refresh")?.addEventListener("click", requestHardwareSnapshot);
+    renderHardwareMonitorBody();
+  }
+
+  function renderHardwareMonitorBody() {
+    const host = document.getElementById("hardware-monitor-body"); if (!host) return;
+    if (maintenanceState.hardwareLoading) { host.innerHTML = '<div class="file-empty">Собираем снимок ресурсов…</div>'; return; }
+    if (maintenanceState.hardwareError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.hardwareError) + '</div>'; return; }
+    const data = maintenanceState.hardwareData; if (!data) return;
+    const volumes = (data.volumes || []).map(volume => '<article class="system-card"><div class="system-name">Диск ' + esc(volume.drive) + '</div><div class="system-value">' + esc(volume.usedPercent + "%") + '</div><div class="section-description">' + esc(formatFileSize(volume.freeBytes)) + ' свободно из ' + esc(formatFileSize(volume.totalBytes)) + '</div></article>').join("");
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Загрузка CPU</div><div class="system-value">' + esc(String(data.cpuPercent)) + '%</div><div class="section-description">Измерение за интервал 300 мс</div></article><article class="system-card"><div class="system-name">Использование RAM</div><div class="system-value">' + esc(String(data.memoryUsedPercent)) + '%</div><div class="section-description">' + esc(formatFileSize(data.memoryAvailableBytes)) + ' доступно из ' + esc(formatFileSize(data.memoryTotalBytes)) + '</div></article></div><div class="feature-grid">' + (volumes || '<div class="file-empty">Фиксированные диски не обнаружены.</div>') + '</div>';
+  }
+
+  function requestDuplicateScan(path) {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.duplicateLoading) return;
+    const requestedPath = String(path || "").trim();
+    if (!requestedPath || requestedPath.length > 32760) { maintenanceState.duplicateError = "Укажи полный путь к папке."; renderDuplicateFinderBody(); return; }
+    const requestId = "dupes-" + Date.now();
+    maintenanceState.duplicateRequestId = requestId; maintenanceState.duplicatePath = requestedPath;
+    maintenanceState.duplicateLoading = true; maintenanceState.duplicateError = null; maintenanceState.duplicateData = null;
+    renderDuplicateFinderBody();
+    window.chrome.webview.postMessage({ type: "find-duplicate-files", requestId, path: requestedPath });
+  }
+
+  function renderDuplicateFinder() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⧉</div><div class="workspace-copy"><div class="eyebrow">AUREON / DUPLICATE FINDER</div><h2>Поиск дубликатов</h2><p>Находит полностью совпадающие файлы по SHA-256. Никакие файлы не удаляются и не перемещаются.</p></div><span class="workspace-status">READ ONLY</span></section>' +
+      '<section class="file-toolbar-panel"><div class="file-toolbar"><input id="duplicate-path" type="text" spellcheck="false" placeholder="Например: C:\\Users\\Имя\\Downloads" value="' + esc(maintenanceState.duplicatePath) + '"><button id="duplicate-scan" class="file-toolbar-button primary">Найти дубликаты</button></div><p class="section-description">Лимит 30 000 объектов; хешируются только файлы одинакового размера, не более 1 ГБ каждый. Сканирование может занять время.</p></section>' +
+      '<section id="duplicate-results" class="section-block"><div class="file-empty">Укажи папку для поиска.</div></section>';
+    content.querySelector("#duplicate-scan")?.addEventListener("click", () => requestDuplicateScan(document.getElementById("duplicate-path")?.value || ""));
+    content.querySelector("#duplicate-path")?.addEventListener("keydown", event => { if (event.key === "Enter") requestDuplicateScan(event.currentTarget.value); });
+    renderDuplicateFinderBody();
+  }
+
+  function renderDuplicateFinderBody() {
+    const host = document.getElementById("duplicate-results"); if (!host) return;
+    if (maintenanceState.duplicateLoading) { host.innerHTML = '<div class="file-empty">Сканируем папку и вычисляем SHA-256 совпадающих файлов…</div>'; return; }
+    if (maintenanceState.duplicateError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.duplicateError) + '</div>'; return; }
+    const data = maintenanceState.duplicateData; if (!data) return;
+    const groups = (data.groups || []).map((group, index) => '<article class="system-card"><div class="section-heading"><div><div class="eyebrow">ГРУППА ' + (index + 1) + '</div><h3>' + esc(String(group.copies) + " одинаковых копии") + '</h3></div><span class="workspace-status">' + esc(formatFileSize(group.sizeBytes)) + '</span></div><p class="file-footnote">SHA-256: ' + esc(group.sha256) + '</p>' + (group.files || []).map(path => '<div class="foundation-item"><span>' + esc(path) + '</span></div>').join("") + '</article>').join("");
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Проверено файлов</div><div class="system-value">' + esc(String(data.files)) + '</div></article><article class="system-card"><div class="system-name">Групп дубликатов</div><div class="system-value">' + esc(String(data.groupCount)) + '</div></article><article class="system-card"><div class="system-name">Потенциально повторный объём</div><div class="system-value">' + esc(formatFileSize(data.reclaimableBytes)) + '</div></article><article class="system-card"><div class="system-name">Хешировано файлов</div><div class="system-value">' + esc(String(data.hashedFiles)) + '</div></article></div>' + (data.truncated ? '<p class="file-footnote">Достигнут лимит обхода. Результат частичный.</p>' : '') + (groups || '<div class="file-empty">Совпадающих файлов не найдено.</div>');
+  }
+
   function selectWorkspace(name) {
     if (!allItems.some(item => item[0] === name)) return;
     activeWorkspace = name;
@@ -1846,6 +1934,9 @@
     else if (name === "Инструменты разработчика") renderDeveloperTools();
     else if (name === "Обновления AUREON") { renderUpdates(); if(!updateState.release&&!updateState.loading&&!updateState.error) checkForUpdates(); }
     else if (name === "Производительность") renderPerformance();
+    else if (name === "Монитор оборудования") { renderHardwareMonitor(); requestHardwareSnapshot(); }
+    else if (name === "Сеть") { renderNetworkDiagnostics(); requestNetworkDiagnostics(); }
+    else if (name === "Поиск дубликатов") renderDuplicateFinder();
     else if (name === "Автозагрузка") renderStartupManager();
     else if (name === "Службы Windows") renderServiceManager();
     else if (name === "Расширения и настройки") renderSettings();
@@ -2216,6 +2307,24 @@
         const updated = document.getElementById("hung-window-updated");
         if (updated) updated.textContent = new Date().toLocaleTimeString("ru-RU");
         renderHungWindowRows();
+      } else if (message.type === "network-diagnostics-result" && message.requestId === maintenanceState.networkRequestId) {
+        maintenanceState.networkRequestId = null;
+        maintenanceState.networkLoading = false;
+        maintenanceState.networkData = message.ok && message.data?.complete ? message.data : null;
+        maintenanceState.networkError = maintenanceState.networkData ? null : (message.data?.error || message.error || "Не удалось получить сведения о сети.");
+        renderNetworkDiagnosticsBody();
+      } else if (message.type === "hardware-snapshot-result" && message.requestId === maintenanceState.hardwareRequestId) {
+        maintenanceState.hardwareRequestId = null;
+        maintenanceState.hardwareLoading = false;
+        maintenanceState.hardwareData = message.ok && message.data?.complete ? message.data : null;
+        maintenanceState.hardwareError = maintenanceState.hardwareData ? null : (message.data?.error || message.error || "Не удалось получить сведения об оборудовании.");
+        renderHardwareMonitorBody();
+      } else if (message.type === "duplicate-files-result" && message.requestId === maintenanceState.duplicateRequestId) {
+        maintenanceState.duplicateRequestId = null;
+        maintenanceState.duplicateLoading = false;
+        maintenanceState.duplicateData = message.ok && message.data?.complete ? message.data : null;
+        maintenanceState.duplicateError = maintenanceState.duplicateData ? null : (message.data?.error || message.error || "Не удалось проверить папку на дубликаты.");
+        renderDuplicateFinderBody();
       } else if (message.type === "installed-apps-result" && message.requestId === maintenanceState.appsRequestId) {
         maintenanceState.appsRequestId = null;
         maintenanceState.appsLoading = false;
