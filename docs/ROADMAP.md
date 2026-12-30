@@ -20,7 +20,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [x] SQLite storage with versioned schema migration
 - [x] Structured local event journal with bounded retention
 - Permission/capability service
-- - [ ] GitHub Releases update checker, release notes and official package links (implemented; update installation and rollback pending)
+- - [ ] - [ ] GitHub Releases update checker, release notes and official package links (implemented; update installation and rollback pending)
 - [ ] Local workspace profiles with saved start pages (implemented; export/import pending)
 - [ ] Read-only developer diagnostics snapshot and JSON export (implemented; deeper module health checks pending)
 - Global search and notification infrastructure
