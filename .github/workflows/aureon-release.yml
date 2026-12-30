@@ -1,0 +1,109 @@
+name: AUREON release build
+
+on:
+  push:
+    branches:
+      - main
+      - feature/aureon-release-pipeline
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+      - feature/aureon-updater-and-utilities
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Validate release tag and application version
+        shell: pwsh
+        run: |
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -notmatch 'project\(AUREON VERSION ([0-9]+\.[0-9]+\.[0-9]+)') { throw "Could not read AUREON version from CMakeLists.txt" }
+          $appVersion = $Matches[1]
+          $appJs = Get-Content ui/js/app.js -Raw
+          if ($appJs -notmatch 'const AUREON_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"' -or $Matches[1] -ne $appVersion) {
+            throw "CMake and UI application versions do not match"
+          }
+          "AUREON_VERSION=$appVersion" | Out-File -FilePath $env:GITHUB_ENV -Append
+          if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') {
+            if ($Matches[1] -ne $appVersion) {
+              throw "Release tag v$($Matches[1]) does not match application version $appVersion"
+            }
+          }
+
+      - name: Download WebView2 SDK
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "Microsoft.Web.WebView2.nupkg"
+          $sdk = Join-Path $env:RUNNER_TEMP "Microsoft.Web.WebView2"
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" -OutFile $package
+          Expand-Archive -Path $package -DestinationPath $sdk -Force
+          "WEBVIEW2_SDK_DIR=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Download SQLite amalgamation
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "sqlite-amalgamation.zip"
+          $sqliteRoot = Join-Path $env:RUNNER_TEMP "sqlite-sdk"
+          Invoke-WebRequest -Uri "https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip" -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $sqliteRoot -Force
+          "SQLITE3_AMALGAMATION_DIR=$(Join-Path $sqliteRoot "sqlite-amalgamation-3500400")" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DWEBVIEW2_SDK_DIR="$env:WEBVIEW2_SDK_DIR" -DSQLITE3_AMALGAMATION_DIR="$env:SQLITE3_AMALGAMATION_DIR"
+
+      - name: Validate UI JavaScript
+        run: node --check ui/js/app.js
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package portable build and checksum
+        shell: pwsh
+        run: |
+          $packageDir = Join-Path $env:RUNNER_TEMP "AUREON-portable"
+          New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+          Copy-Item "build/Release/aureon.exe" $packageDir
+          Copy-Item "build/Release/ui" $packageDir -Recurse
+          $version = if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') { $env:AUREON_VERSION } else { "$($env:AUREON_VERSION)-preview" }
+          $zip = "AUREON-windows-x64-$version.zip"
+          Compress-Archive -Path "$packageDir/*" -DestinationPath $zip -Force
+          $verifyDir = Join-Path $env:RUNNER_TEMP "AUREON-package-verify"
+          Expand-Archive -LiteralPath $zip -DestinationPath $verifyDir -Force
+          if (!(Test-Path (Join-Path $verifyDir "aureon.exe")) -or !(Test-Path (Join-Path $verifyDir "ui/index.html"))) {
+            throw "Packaged ZIP is missing aureon.exe or ui/index.html"
+          }
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
+          "PACKAGE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "PACKAGE_HASH=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Upload CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AUREON-windows-x64-preview
+          path: |
+            ${{ env.PACKAGE_ZIP }}
+            ${{ env.PACKAGE_ZIP }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
+          files: |
+            ${{ env.PACKAGE_ZIP }}
+            ${{ env.PACKAGE_ZIP }}.sha256
