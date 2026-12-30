@@ -98,7 +98,7 @@ jobs:
           }
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
           "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
-          & ".\\tools\\AUREON-Updater.ps1" -PackagePath $zip -ChecksumPath "$zip.sha256" -ValidateOnly
+          & "./tools/AUREON-Updater.ps1" -PackagePath $zip -ChecksumPath "$zip.sha256" -ValidateOnly
           "PACKAGE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
           "PACKAGE_HASH=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append
 
