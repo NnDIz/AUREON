@@ -396,11 +396,10 @@ namespace {
         {
             std::array<UCHAR, 1024 * 1024> buffer{};
             DWORD read = 0;
-            while (ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) && read) {
+            for (;;) {
+                if (!ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr)) goto cleanup;
+                if (read == 0) break;
                 if (BCryptHashData(hash, buffer.data(), read, 0) < 0) goto cleanup;
-            }
-            if (GetLastError() != ERROR_HANDLE_EOF && read == 0) {
-                // A zero-byte read is the normal EOF condition for synchronous files.
             }
         }
         if (BCryptFinishHash(hash, hashBytes.data(), hashLength, 0) < 0) goto cleanup;
