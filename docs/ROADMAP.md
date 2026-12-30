@@ -57,9 +57,10 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [ ] Single-file move to Recycle Bin with confirmation and protected-system-path checks (implemented; Windows runtime tests pending)
 - [ ] Automatic Restart Manager diagnosis after failed deletion, blocker display and explicit retry (implemented; Windows runtime tests pending)
 - [ ] Folder creation, rename, copy/move, recursive search, multi-select and folder deletion (not implemented)
-- Disk inventory and treemap
-- Safe cleanup plan / preview / execution
-- Cleanup history
+- [ ] Recursive folder analysis with largest-file and extension breakdown (implemented; Windows runtime tests pending; capped at 50,000 entries)
+- [ ] Safe cleanup preview and execution for aged user TEMP, DirectX shader cache and Internet Cache files via Recycle Bin (implemented; Windows runtime tests pending)
+- Cleanup history (not implemented)
+- Disk treemap and top-level folder size aggregation (not implemented)
 - Windows diagnostics and reports
 - Application inventory
 - Network diagnostics
