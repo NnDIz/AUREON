@@ -117,13 +117,18 @@ function Stop-InstalledAureon([string]$ExecutablePath) {
 function Restore-Backup([string]$BackupPath, [string]$TargetDirectory, [string]$DataDirectory) {
     $targetExe = Join-Path $TargetDirectory "aureon.exe"
     $targetUi = Join-Path $TargetDirectory "ui"
+    $targetUpdater = Join-Path $TargetDirectory "AUREON-Updater.ps1"
     if (Test-Path -LiteralPath $targetExe) { Remove-Item -LiteralPath $targetExe -Force }
     if (Test-Path -LiteralPath $targetUi) { Remove-Item -LiteralPath $targetUi -Recurse -Force }
+    if (Test-Path -LiteralPath $targetUpdater) { Remove-Item -LiteralPath $targetUpdater -Force }
     if (Test-Path -LiteralPath (Join-Path $BackupPath "aureon.exe")) {
         Copy-Item -LiteralPath (Join-Path $BackupPath "aureon.exe") -Destination $targetExe -Force
     }
     if (Test-Path -LiteralPath (Join-Path $BackupPath "ui")) {
         Copy-Item -LiteralPath (Join-Path $BackupPath "ui") -Destination $targetUi -Recurse -Force
+    }
+    if (Test-Path -LiteralPath (Join-Path $BackupPath "AUREON-Updater.ps1")) {
+        Copy-Item -LiteralPath (Join-Path $BackupPath "AUREON-Updater.ps1") -Destination $targetUpdater -Force
     }
 
     $databaseBackup = Join-Path $BackupPath "data"
@@ -232,6 +237,10 @@ try {
     if (Test-Path -LiteralPath $installedUi -PathType Container) {
         Copy-Item -LiteralPath $installedUi -Destination (Join-Path $backup "ui") -Recurse -Force
     }
+    $installedUpdater = Join-Path $InstallDirectory "AUREON-Updater.ps1"
+    if (Test-Path -LiteralPath $installedUpdater -PathType Leaf) {
+        Copy-Item -LiteralPath $installedUpdater -Destination (Join-Path $backup "AUREON-Updater.ps1") -Force
+    }
     $dataBackup = Join-Path $backup "data"
     foreach ($file in @("aureon.db", "aureon.db-wal", "aureon.db-shm")) {
         $source = Join-Path $dataDirectory $file
@@ -245,6 +254,7 @@ try {
     Copy-Item -LiteralPath $stageExe -Destination $installedExe -Force
     if (Test-Path -LiteralPath $installedUi) { Remove-Item -LiteralPath $installedUi -Recurse -Force }
     Copy-Item -LiteralPath $stageUi -Destination $installedUi -Recurse -Force
+    Copy-Item -LiteralPath (Join-Path $stage "AUREON-Updater.ps1") -Destination $installedUpdater -Force
 
     $launchProcess = Start-Process -FilePath $installedExe -WorkingDirectory $InstallDirectory -PassThru
     if (-not $launchProcess.WaitForExit(6000)) {
