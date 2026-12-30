@@ -169,7 +169,7 @@
   let toastTimer;
   const maintenanceState = { networkRequestId: null, networkLoading: false, networkData: null, networkError: null, networkProbeRequestId: null, networkProbeLoading: false, networkProbeHost: "example.com", networkProbeData: null, networkProbeError: null, hardwareRequestId: null, hardwareLoading: false, hardwareData: null, hardwareError: null, duplicateRequestId: null, duplicatePath: "", duplicateLoading: false, duplicateData: null, duplicateError: null, analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null, appsRequestId: null, appsLoading: false, appsData: [], appsComplete: false, appsError: null, appsFilter: "" };
 
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
+  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileSearchRequestId: null, fileSearchLoading: false, fileSearchQuery: "", fileSearchData: null, fileSearchError: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -1181,6 +1181,46 @@
     }
   }
 
+  function requestFileSearch(query) {
+    if (!bridgeState.connected || !window.chrome?.webview || bridgeState.fileSearchLoading) return;
+    if (!bridgeState.filePath) { toast("Сначала открой папку, в которой нужно искать."); return; }
+    const value = String(query || "").trim();
+    if (!value || value.length > 128) { toast("Введи часть имени файла (до 128 символов)."); return; }
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "file-search-" + Date.now();
+    bridgeState.fileSearchQuery = value;
+    bridgeState.fileSearchRequestId = requestId;
+    bridgeState.fileSearchLoading = true;
+    bridgeState.fileSearchData = null;
+    bridgeState.fileSearchError = null;
+    renderFileSearchResults();
+    window.chrome.webview.postMessage({ type: "search-files", requestId, path: bridgeState.filePath, query: value });
+  }
+
+  function renderFileSearchResults() {
+    const host = document.getElementById("file-search-results");
+    if (!host) return;
+    if (bridgeState.fileSearchLoading) { host.innerHTML = '<div class="file-empty">Ищем файлы во вложенных папках…</div>'; return; }
+    if (bridgeState.fileSearchError) { host.innerHTML = '<div class="file-empty file-error">' + esc(bridgeState.fileSearchError) + '</div>'; return; }
+    const data = bridgeState.fileSearchData;
+    if (!data) return;
+    const rows = (data.results || []).map(item => '<button type="button" class="file-search-result" data-file-search-path="' + esc(item.path) + '"><span><strong>' + esc(item.name) + '</strong><small>' + esc(item.path) + '</small></span><span>' + esc(formatFileSize(item.sizeBytes)) + '</span></button>').join("");
+    host.innerHTML = '<p class="file-footnote">Проверено объектов: ' + esc(String(data.visited)) + ' · Совпадений: ' + esc(String(data.matched)) + '</p>' + (rows || '<div class="file-empty">Совпадений не найдено.</div>') + (data.truncated ? '<p class="file-footnote">Достигнут лимит обхода или вывода. Результат частичный.</p>' : '');
+  }
+
+  function requestCreateFolder() {
+    if (!bridgeState.connected || !window.chrome?.webview || !bridgeState.filePath || bridgeState.fileActionRequestId) return;
+    const name = window.prompt("Имя новой папки:");
+    if (name === null) return;
+    const folderName = name.trim();
+    if (!folderName) { toast("Имя папки не может быть пустым."); return; }
+    if (!window.confirm("Создать папку «" + folderName + "» в текущем каталоге?")) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "folder-create-" + Date.now();
+    bridgeState.fileActionRequestId = requestId;
+    bridgeState.fileBlockerMessage = null;
+    renderFileManagerBody();
+    window.chrome.webview.postMessage({ type: "create-folder", requestId, path: bridgeState.filePath, name: folderName, confirmed: true });
+  }
+
   function requestFileDelete() {
     const item = bridgeState.fileSelected;
     if (!item || !item.canDelete || !window.chrome?.webview || !bridgeState.connected || bridgeState.fileActionRequestId) return;
@@ -1410,8 +1450,9 @@
 
   function renderFileManager() {
     content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">▧</div><div class="workspace-copy"><div class="eyebrow">AUREON / FILE MANAGER</div><h2>Файловый менеджер</h2><p>Просматривай диски и папки Windows. Удаление выполняется через Корзину, а при отказе Windows AUREON автоматически ищет приложения, использующие файл.</p></div><span class="workspace-status">WINDOWS / NATIVE</span></section>' +
-      '<section class="file-toolbar-panel"><div class="file-toolbar"><button type="button" id="file-parent" class="file-toolbar-button">← Назад</button><input id="file-current-path" type="text" spellcheck="false" placeholder="Выбери диск или введи полный путь к папке"><button type="button" id="file-go" class="file-toolbar-button primary">Перейти</button><button type="button" id="file-refresh" class="file-toolbar-button">↻</button></div><div class="file-toolbar-bottom"><input id="file-filter" type="search" placeholder="Фильтр в текущей папке" value="' + esc(bridgeState.fileFilter) + '"><span id="file-entry-count">—</span></div></section>' +
-      '<section class="section-block file-browser-panel"><div class="section-heading"><div><div class="eyebrow">LOCAL STORAGE</div><h2>Содержимое</h2><p class="section-description">Выбери папку и нажми «Открыть папку». На первом этапе доступны просмотр и удаление отдельных файлов, без массовых операций.</p></div></div><div id="file-list" class="file-list"><div class="file-empty">Подключаем файловую систему Windows…</div></div><div id="file-selected" class="file-selected"><div class="file-empty">Выбери файл или папку.</div></div></section>' +
+      '<section class="file-toolbar-panel"><div class="file-toolbar"><button type="button" id="file-parent" class="file-toolbar-button">← Назад</button><input id="file-current-path" type="text" spellcheck="false" placeholder="Выбери диск или введи полный путь к папке"><button type="button" id="file-go" class="file-toolbar-button primary">Перейти</button><button type="button" id="file-refresh" class="file-toolbar-button">↻</button></div><div class="file-toolbar-bottom"><input id="file-filter" type="search" placeholder="Фильтр в текущей папке" value="' + esc(bridgeState.fileFilter) + '"><span id="file-entry-count">—</span><button type="button" id="file-new-folder" class="file-toolbar-button">＋ Новая папка</button></div><div class="file-toolbar-bottom"><input id="file-search-query" type="search" placeholder="Имя файла во вложенных папках" value="' + esc(bridgeState.fileSearchQuery) + '"><button type="button" id="file-search-run" class="file-toolbar-button primary">Искать рекурсивно</button></div></section>' +
+      '<section class="section-block file-browser-panel"><div class="section-heading"><div><div class="eyebrow">LOCAL STORAGE</div><h2>Содержимое</h2><p class="section-description">Выбери папку, создай новую или найди файлы во вложенных каталогах. Удаление отдельных файлов выполняется через Корзину Windows.</p></div></div><div id="file-list" class="file-list"><div class="file-empty">Подключаем файловую систему Windows…</div></div><div id="file-selected" class="file-selected"><div class="file-empty">Выбери файл или папку.</div></div></section>' +
+      '<section class="section-block file-browser-panel"><div class="section-heading"><div><div class="eyebrow">RECURSIVE SEARCH</div><h2>Результаты поиска</h2></div><span class="section-hint">До 20 000 объектов · 200 результатов</span></div><div id="file-search-results"><div class="file-empty">Поиск пока не запускался.</div></div></section>' +
       '<section class="section-block file-browser-panel file-diagnostics-panel"><div class="section-heading"><div><div class="eyebrow">AUTOMATIC LOCK DIAGNOSTICS</div><h2>Кто мешает удалить файл</h2><p class="section-description">Если Windows откажет в перемещении файла в Корзину, AUREON автоматически запросит Windows Restart Manager и покажет зарегистрированные процессы и службы.</p></div></div><div id="file-blocker-list" class="file-list"><div class="file-empty">Диагностика появится здесь после неудачной попытки удаления.</div></div><p class="file-disclaimer">Отсутствие процессов в списке не доказывает, что файл свободен. Restart Manager видит только зарегистрированных пользователей ресурса. Системные каталоги, Program Files и ProgramData защищены от удаления из этого раздела.</p></section>';
     content.querySelector("#file-parent")?.addEventListener("click", () => requestFileBrowser(bridgeState.fileParent));
     content.querySelector("#file-go")?.addEventListener("click", () => requestFileBrowser(document.getElementById("file-current-path")?.value || ""));
@@ -1419,6 +1460,9 @@
       if (event.key === "Enter") requestFileBrowser(event.currentTarget.value);
     });
     content.querySelector("#file-refresh")?.addEventListener("click", () => requestFileBrowser(bridgeState.filePath));
+    content.querySelector("#file-search-run")?.addEventListener("click", () => requestFileSearch(document.getElementById("file-search-query")?.value || ""));
+    content.querySelector("#file-search-query")?.addEventListener("keydown", event => { if (event.key === "Enter") requestFileSearch(event.currentTarget.value); });
+    content.querySelector("#file-new-folder")?.addEventListener("click", requestCreateFolder);
     content.querySelector("#file-filter")?.addEventListener("input", event => {
       bridgeState.fileFilter = event.currentTarget.value;
       renderFileManagerBody();
@@ -1426,6 +1470,11 @@
         content.onclick = event => {
       if (bridgeState.fileActionRequestId) return;
       if (event.target.closest("#file-delete-selected")) { requestFileDelete(); return; }
+      const searchResult = event.target.closest("[data-file-search-path]");
+      if (searchResult) {
+        const parts = searchResult.dataset.fileSearchPath.split(/[\\\\/]/); parts.pop();
+        requestFileBrowser(parts.join("\\\\") || bridgeState.filePath); return;
+      }
       if (event.target.closest("#file-open-selected")) {
         const item = bridgeState.fileSelected;
         if (item?.isDirectory && item.canOpen) {
@@ -2393,6 +2442,24 @@
         } else {
           maintenanceState.cleanupError = message.data?.error || message.error || "Очистка завершилась с ошибкой.";
           renderCleanupManagerBody();
+        }
+      } else if (message.type === "file-search-result" && message.requestId === bridgeState.fileSearchRequestId) {
+        bridgeState.fileSearchRequestId = null;
+        bridgeState.fileSearchLoading = false;
+        bridgeState.fileSearchData = message.ok && message.data?.complete ? message.data : null;
+        bridgeState.fileSearchError = bridgeState.fileSearchData ? null : (message.data?.error || message.error || "Поиск не выполнен.");
+        renderFileSearchResults();
+      } else if (message.type === "file-folder-create-result" && message.requestId === bridgeState.fileActionRequestId) {
+        bridgeState.fileActionRequestId = null;
+        if (message.data?.status === "created_folder") {
+          toast("Папка создана.");
+          bridgeState.fileSelected = null;
+          requestFileBrowser(bridgeState.filePath);
+        } else {
+          const reasons = { already_exists: "Файл или папка с таким именем уже существует.", invalid_name: "Имя папки содержит недопустимые символы.", protected_location: "Создание папок в защищённых системных каталогах запрещено.", parent_unavailable: "Родительская папка недоступна.", path_too_long: "Слишком длинный путь.", create_failed: "Windows не смогла создать папку." };
+          bridgeState.fileBlockerMessage = reasons[message.data?.status] || "Не удалось создать папку.";
+          toast(bridgeState.fileBlockerMessage);
+          renderFileManagerBody();
         }
       } else if (message.type === "file-browser-result" && message.requestId === bridgeState.fileBrowserRequestId) {
         bridgeState.fileLoading = false;
