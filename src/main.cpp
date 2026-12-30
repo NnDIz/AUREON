@@ -477,7 +477,8 @@ namespace {
             launch.lpVerb = L"open";
             launch.lpFile = L"powershell.exe";
             launch.lpParameters = parameters.data();
-            launch.lpDirectory = updaterPath.parent_path().c_str();
+            const std::wstring workingDirectory = updaterPath.parent_path().wstring();
+            launch.lpDirectory = workingDirectory.c_str();
             launch.nShow = SW_SHOWNORMAL;
             const bool started = ShellExecuteExW(&launch) == TRUE;
             if (launch.hProcess) CloseHandle(launch.hProcess);
