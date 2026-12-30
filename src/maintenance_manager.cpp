@@ -6,6 +6,8 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <KnownFolders.h>
 #include <algorithm>
 #include <cstdint>
 #include <cwchar>
@@ -70,13 +72,11 @@ namespace {
 
     std::vector<fs::path> CleanupRoots() {
         std::vector<fs::path> roots;
-        wchar_t temp[MAX_PATH]{};
-        const DWORD length = GetTempPathW(MAX_PATH, temp);
-        if (length && length < MAX_PATH) roots.emplace_back(temp);
-        wchar_t local[MAX_PATH]{};
-        const DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
-        if (localLength && localLength < MAX_PATH) {
-            const fs::path base(local);
+        PWSTR rawLocal = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &rawLocal)) && rawLocal) {
+            const fs::path base(rawLocal);
+            CoTaskMemFree(rawLocal);
+            roots.push_back(base / L"Temp");
             roots.push_back(base / L"D3DSCache");
             roots.push_back(base / L"Microsoft" / L"Windows" / L"INetCache");
         }
