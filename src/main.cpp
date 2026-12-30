@@ -447,7 +447,7 @@ namespace {
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
             type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
             type != L"get-battery-status" && type != L"launch-updater" &&
-            type != L"get-disk-analysis" && type != L"get-cleanup-preview" && type != L"run-safe-cleanup" && type != L"get-installed-apps") return S_OK;
+            type != L"get-disk-analysis" && type != L"get-cleanup-preview" && type != L"run-safe-cleanup" && type != L"get-installed-apps" && type != L"get-network-diagnostics" && type != L"get-hardware-snapshot" && type != L"find-duplicate-files") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -640,14 +640,22 @@ namespace {
             return S_OK;
         }
 
-        if (type == L"get-disk-analysis" || type == L"get-cleanup-preview" || type == L"run-safe-cleanup" || type == L"get-installed-apps") {
+        if (type == L"get-disk-analysis" || type == L"get-cleanup-preview" || type == L"run-safe-cleanup" ||
+            type == L"get-installed-apps" || type == L"get-network-diagnostics" ||
+            type == L"get-hardware-snapshot" || type == L"find-duplicate-files") {
             const bool isAnalysis = type == L"get-disk-analysis";
             const bool isCleanup = type == L"run-safe-cleanup";
             const bool isApps = type == L"get-installed-apps";
+            const bool isNetwork = type == L"get-network-diagnostics";
+            const bool isHardware = type == L"get-hardware-snapshot";
+            const bool isDuplicates = type == L"find-duplicate-files";
             const auto requestedPath = ReadJsonString(message, L"path");
-            if ((isAnalysis && (requestedPath.empty() || requestedPath.size() > 32760 || requestedPath.find(L'\0') != std::wstring::npos)) ||
+            if (((isAnalysis || isDuplicates) && (requestedPath.empty() || requestedPath.size() > 32760 || requestedPath.find(L'\0') != std::wstring::npos)) ||
                 (isCleanup && !ReadJsonBoolean(message, L"confirmed"))) {
-                const std::wstring responseType = isAnalysis ? L"disk-analysis-result" : (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" : L"cleanup-preview-result"));
+                const std::wstring responseType = isAnalysis ? L"disk-analysis-result" :
+                    (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" :
+                    (isNetwork ? L"network-diagnostics-result" : (isHardware ? L"hardware-snapshot-result" :
+                    (isDuplicates ? L"duplicate-files-result" : L"cleanup-preview-result")))));
                 const std::wstring response = L"{\"type\":\"" + responseType + L"\",\"requestId\":\"" + requestId +
                     L"\",\"ok\":false,\"error\":\"invalid_request\"}";
                 sender->PostWebMessageAsJson(response.c_str());
@@ -657,13 +665,18 @@ namespace {
             if (!targetWindow || g_shuttingDown.load()) return S_OK;
             try {
                 if (g_maintenanceWorker.joinable()) g_maintenanceWorker.join();
-                g_maintenanceWorker = std::thread([targetWindow, requestId, requestedPath, isAnalysis, isCleanup, isApps]() {
+                g_maintenanceWorker = std::thread([targetWindow, requestId, requestedPath, isAnalysis, isCleanup, isApps, isNetwork, isHardware, isDuplicates]() {
                     auto result = std::make_unique<MaintenanceResult>();
                     result->requestId = requestId;
-                    result->responseType = isAnalysis ? L"disk-analysis-result" : (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" : L"cleanup-preview-result"));
+                    result->responseType = isAnalysis ? L"disk-analysis-result" :
+                        (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" :
+                        (isNetwork ? L"network-diagnostics-result" : (isHardware ? L"hardware-snapshot-result" :
+                        (isDuplicates ? L"duplicate-files-result" : L"cleanup-preview-result")))));
                     try {
                         const std::string data = isAnalysis ? aureon::BuildDiskAnalysisJson(requestedPath) :
-                            (isCleanup ? aureon::ExecuteSafeCleanupJson() : (isApps ? aureon::BuildInstalledAppsJson() : aureon::BuildCleanupPreviewJson()));
+                            (isCleanup ? aureon::ExecuteSafeCleanupJson() : (isApps ? aureon::BuildInstalledAppsJson() :
+                            (isNetwork ? aureon::BuildNetworkDiagnosticsJson() : (isHardware ? aureon::BuildHardwareSnapshotJson() :
+                            (isDuplicates ? aureon::BuildDuplicateFinderJson(requestedPath) : aureon::BuildCleanupPreviewJson())))));
                         result->data = Utf8ToWide(data);
                         if (result->data.empty()) result->data = L"{\"complete\":false,\"error\":\"collection_failed\"}";
                     } catch (...) {
@@ -675,7 +688,10 @@ namespace {
                         delete rawResult;
                 });
             } catch (...) {
-                const std::wstring responseType = isAnalysis ? L"disk-analysis-result" : (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" : L"cleanup-preview-result"));
+                const std::wstring responseType = isAnalysis ? L"disk-analysis-result" :
+                    (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" :
+                    (isNetwork ? L"network-diagnostics-result" : (isHardware ? L"hardware-snapshot-result" :
+                    (isDuplicates ? L"duplicate-files-result" : L"cleanup-preview-result")))));
                 const std::wstring response = L"{\"type\":\"" + responseType + L"\",\"requestId\":\"" + requestId +
                     L"\",\"ok\":false,\"error\":\"could_not_start_operation\"}";
                 sender->PostWebMessageAsJson(response.c_str());
