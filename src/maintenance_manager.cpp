@@ -106,14 +106,15 @@ namespace {
 
     struct CleanupCandidate { fs::path path; ULONGLONG size = 0; };
 
-    std::vector<CleanupCandidate> FindCleanupCandidates() {
+    std::vector<CleanupCandidate> FindCleanupCandidates(size_t& visited, bool& truncated) {
+        visited = 0;
+        truncated = false;
         FILETIME now{};
         GetSystemTimeAsFileTime(&now);
         ULARGE_INTEGER current{};
         current.HighPart = now.dwHighDateTime;
         current.LowPart = now.dwLowDateTime;
         std::vector<CleanupCandidate> candidates;
-        size_t visited = 0;
         for (const auto& root : CleanupRoots()) {
             std::error_code ec;
             fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
@@ -138,11 +139,14 @@ namespace {
             }
             if (visited >= kMaxScanEntries) break;
         }
+        truncated = visited >= kMaxScanEntries;
         return candidates;
     }
 
     std::wstring CleanupJson(bool execute) {
-        const auto candidates = FindCleanupCandidates();
+        size_t scannedEntries = 0;
+        bool truncated = false;
+        const auto candidates = FindCleanupCandidates(scannedEntries, truncated);
         ULONGLONG totalBytes = 0;
         for (const auto& item : candidates) totalBytes += item.size;
         size_t removed = 0;
@@ -178,7 +182,9 @@ namespace {
             << L",\"eligibleBytes\":" << totalBytes
             << L",\"removedFiles\":" << removed
             << L",\"removedBytes\":" << removedBytes
-            << L",\"minimumAgeDays\":3,\"scanLimit\":" << kMaxScanEntries << L"}";
+            << L",\"minimumAgeDays\":3,\"scannedEntries\":" << scannedEntries
+            << L",\"truncated\":" << (truncated ? L"true" : L"false")
+            << L",\"scanLimit\":" << kMaxScanEntries << L"}";
         return out.str();
     }
 }
