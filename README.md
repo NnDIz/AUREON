@@ -18,7 +18,7 @@ A modular, local-first Windows desktop application for system management, person
 3. Ensure the Microsoft Edge WebView2 Runtime is installed.
 4. Run `aureon.exe`. Keep the adjacent `ui` folder in place; the application loads its interface from that folder.
 
-The local database is stored at `%LOCALAPPDATA%\\AUREON\\aureon.db`. The first release has no installer, automatic updater, cloud sync, or automatic data-migration utility.
+The local database is stored at `%LOCALAPPDATA%\\AUREON\\aureon.db`. The first release has no installer, automatic update installation, cloud sync, or automatic data-migration utility. The in-app update center checks GitHub Releases and links to official packages.
 
 ### Included capabilities
 
@@ -32,6 +32,9 @@ The local database is stored at `%LOCALAPPDATA%\\AUREON\\aureon.db`. The first r
 - Searchable Windows shortcut reference and custom in-app navigation bindings.
 - Offline unit converter for 12 measurement categories, including affine temperature conversion and separate SI/IEC data units.
 - Local event center with search and severity filters over the latest 20 SQLite journal entries.
+- GitHub Releases update checker with version comparison, release notes and official ZIP links (automatic installation and rollback are not yet implemented).
+- Local AUREON workspace profiles with saved start pages.
+- Developer diagnostics snapshot with JSON copy and export.
 
 ### Known limitations
 
@@ -41,7 +44,7 @@ The local database is stored at `%LOCALAPPDATA%\\AUREON\\aureon.db`. The first r
 - The File Manager is not a full Explorer replacement: recursive folder deletion and bulk copy/move are not implemented.
 - Restart Manager results are not exhaustive and cannot prove that a file has no open handles.
 - Hotkeys currently provide a reference catalogue and in-app bindings; global hotkey registration is not part of this release.
-- No installer, signed executable, automatic updater, or Windows-on-ARM build is included.
+- No installer, signed executable, automatic update installation/rollback, or Windows-on-ARM build is included.
 - Administrative permissions are not bypassed; some operations require appropriate Windows permissions.
 
 Read [the 0.12.0 Alpha release notes](docs/RELEASE_NOTES_0.12.0.md) before using system-changing features.
