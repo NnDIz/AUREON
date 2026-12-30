@@ -530,8 +530,11 @@ std::string BuildDuplicateFinderJson(const std::wstring& requestedPath) {
 
     constexpr size_t maxEntries = 30000;
     constexpr ULONGLONG maxHashFileBytes = 1024ull * 1024ull * 1024ull;
+    constexpr ULONGLONG maxHashTotalBytes = 4ull * 1024ull * 1024ull * 1024ull;
     std::map<ULONGLONG, std::vector<fs::path>> bySize;
     size_t visited = 0, files = 0, candidates = 0, hashed = 0, inaccessible = 0;
+    ULONGLONG hashedBytes = 0;
+    bool hashBudgetReached = false;
     fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
     for (; it != end && visited < maxEntries; it.increment(ec)) {
         if (ec) { ec.clear(); continue; }
@@ -553,11 +556,13 @@ std::string BuildDuplicateFinderJson(const std::wstring& requestedPath) {
 
     std::map<std::wstring, std::vector<fs::path>> byHash;
     for (const auto& entry : bySize) {
+        if (hashBudgetReached) break;
         if (entry.second.size() < 2) continue;
         for (const auto& path : entry.second) {
+            if (entry.first > maxHashTotalBytes - hashedBytes) { hashBudgetReached = true; break; }
             ++candidates;
             std::wstring hash;
-            if (Sha256File(path, hash)) { byHash[hash].push_back(path); ++hashed; }
+            if (Sha256File(path, hash)) { byHash[hash].push_back(path); ++hashed; hashedBytes += entry.first; }
             else ++inaccessible;
         }
     }
@@ -567,7 +572,8 @@ std::string BuildDuplicateFinderJson(const std::wstring& requestedPath) {
         << L",\"candidateFiles\":" << candidates << L",\"hashedFiles\":" << hashed
         << L",\"inaccessibleFiles\":" << inaccessible
         << L",\"truncated\":" << (visited >= maxEntries ? L"true" : L"false")
-        << L",\"maxFileBytes\":" << maxHashFileBytes << L",\"groups\":[";
+        << L",\"maxFileBytes\":" << maxHashFileBytes << L",\"maxTotalHashBytes\":" << maxHashTotalBytes
+        << L",\"hashedBytes\":" << hashedBytes << L",\"hashBudgetReached\":" << (hashBudgetReached ? L"true" : L"false") << L",\"groups\":[";
     bool firstGroup = true;
     size_t groupCount = 0;
     ULONGLONG reclaimableBytes = 0;
