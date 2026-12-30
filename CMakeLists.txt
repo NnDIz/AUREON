@@ -87,6 +87,8 @@ target_link_libraries(aureon PRIVATE
     shell32
     comdlg32
     powrprof
+    iphlpapi
+    ws2_32
     uuid
 )
 
