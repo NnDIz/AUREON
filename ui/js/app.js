@@ -1392,9 +1392,13 @@
     if (!data.complete) { host.innerHTML = '<div class="file-empty file-error">Не удалось просканировать папку: ' + esc(data.error || "ошибка доступа") + '</div>'; return; }
     const largest = (data.largest || []).map((item, index) => '<tr><td>' + (index + 1) + '</td><td><strong>' + esc(item.name) + '</strong><small class="file-blocker-path">' + esc(item.path) + '</small></td><td>' + esc(formatFileSize(item.sizeBytes)) + '</td></tr>').join("");
     const extensions = (data.extensions || []).map(item => '<div class="foundation-item"><div><strong>' + esc(item.name) + '</strong><small>' + esc(formatFileSize(item.sizeBytes)) + '</small></div><span class="foundation-state">' + (data.totalBytes ? Math.round(item.sizeBytes / data.totalBytes * 100) : 0) + '%</span></div>').join("");
+    const storageSegments = (data.extensions || []).map(item => {
+      const percent = data.totalBytes ? Math.max(0, Number(item.sizeBytes) / Number(data.totalBytes) * 100) : 0;
+      return '<div class="storage-map-segment" style="width:' + percent.toFixed(3) + '%" title="' + esc(item.name + ' · ' + formatFileSize(item.sizeBytes)) + '"></div>';
+    }).join("");
     host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Занято в выбранной папке</div><div class="system-value">' + esc(formatFileSize(data.totalBytes)) + '</div></article><article class="system-card"><div class="system-name">Файлов</div><div class="system-value">' + esc(String(data.files)) + '</div></article><article class="system-card"><div class="system-name">Подпапок</div><div class="system-value">' + esc(String(data.directories)) + '</div></article><article class="system-card"><div class="system-name">Проверено объектов</div><div class="system-value">' + esc(String(data.visited)) + '</div></article></div>' +
       '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">LARGEST FILES</div><h2>Самые крупные файлы</h2></div><span class="section-hint">До 30 файлов</span></div><div class="file-table-wrap"><table class="file-table"><thead><tr><th>#</th><th>Файл</th><th>Размер</th></tr></thead><tbody>' + (largest || '<tr><td colspan="3">Файлы не найдены.</td></tr>') + '</tbody></table></div></section>' +
-      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">FILE TYPES</div><h2>Распределение по типам</h2></div></div><div class="foundation-grid">' + (extensions || '<p>Нет данных.</p>') + '</div></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">STORAGE MAP</div><h2>Карта занятого места</h2></div><span class="section-hint">По расширениям</span></div><div class="storage-map-bar" role="img" aria-label="Распределение занятого места по типам файлов">' + (storageSegments || '<div class="storage-map-empty"></div>') + '</div><div class="foundation-grid">' + (extensions || '<p>Нет данных.</p>') + '</div></section>' +
       (data.truncated ? '<p class="file-footnote">Достигнут лимит сканирования. Результат частичный — выбери более узкую папку для полного анализа.</p>' : '') +
       '<p class="file-footnote">Сканирование пропускает junction, символические ссылки и недоступные объекты. Размеры не включают содержимое пропущенных каталогов.</p>';
   }
@@ -1726,13 +1730,14 @@
     const events=Array.isArray(bridgeState.recentEvents)?bridgeState.recentEvents:[];
     content.innerHTML='<section class="workspace-intro"><div class="workspace-icon">◌</div><div class="workspace-copy"><div class="eyebrow">AUREON / LOCAL EVENT JOURNAL</div><h2>Уведомления и события</h2><p>История действий AUREON: системные операции, изменения настроек, предупреждения и ошибки из локального журнала SQLite.</p></div><span class="workspace-status">LOCAL LOG</span></section>' +
       '<section class="events-summary"><article><span>ЗАПИСЕЙ В ЖУРНАЛЕ</span><strong>'+events.length+'</strong></article><article><span>ПРЕДУПРЕЖДЕНИЙ</span><strong>'+events.filter(x=>x.severity==="warning").length+'</strong></article><article><span>ОШИБОК</span><strong>'+events.filter(x=>x.severity==="error").length+'</strong></article></section>' +
-      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">ПОСЛЕДНИЕ ОПЕРАЦИИ</div><h2>Локальная история</h2></div><span class="section-hint">Последние 20 записей</span></div><div class="events-filter-bar"><input id="events-search" type="search" placeholder="Поиск по событию или разделу…"><select id="events-severity"><option value="all">Все уровни</option><option value="info">Информация</option><option value="warning">Предупреждения</option><option value="error">Ошибки</option></select><button type="button" id="events-refresh">Обновить</button></div><div id="events-center-list" class="events-center-list"></div></section>' +
-      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Границы журнала</strong><p>Экран показывает последние 20 событий, которые модули AUREON действительно записали в локальную базу. Это не полный аудит всех действий Windows.</p></div></section>';
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">ПОСЛЕДНИЕ ОПЕРАЦИИ</div><h2>Локальная история</h2></div><span class="section-hint">Последние 50 записей</span></div><div class="events-filter-bar"><input id="events-search" type="search" placeholder="Поиск по событию или разделу…"><select id="events-severity"><option value="all">Все уровни</option><option value="info">Информация</option><option value="warning">Предупреждения</option><option value="error">Ошибки</option></select><select id="events-category"><option value="all">Все разделы</option><option value="maintenance">Обслуживание</option><option value="files">Файлы</option><option value="duplicates">Дубликаты</option><option value="network">Сеть</option></select><button type="button" id="events-refresh">Обновить</button></div><div id="events-center-list" class="events-center-list"></div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Границы журнала</strong><p>Экран показывает последние 50 событий, которые модули AUREON действительно записали в локальную базу. Это не полный аудит всех действий Windows.</p></div></section>';
     const host=document.getElementById("events-center-list");
     const paint=()=>{
       const query=(document.getElementById("events-search").value||"").trim().toLocaleLowerCase("ru");
       const severity=document.getElementById("events-severity").value;
-      const filtered=events.filter(x=>(severity==="all"||x.severity===severity)&&[x.message,x.category,x.eventKey].some(v=>String(v||"").toLocaleLowerCase("ru").includes(query)));
+      const category=document.getElementById("events-category").value;
+      const filtered=events.filter(x=>(severity==="all"||x.severity===severity)&&(category==="all"||x.category===category)&&[x.message,x.category,x.eventKey].some(v=>String(v||"").toLocaleLowerCase("ru").includes(query)));
       host.innerHTML=filtered.length?filtered.map(x=>{
         const date=x.occurredAt?new Date(x.occurredAt):null;
         const time=date&&!Number.isNaN(date.getTime())?date.toLocaleString("ru-RU",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"}):"Время неизвестно";
@@ -1743,6 +1748,7 @@
     };
     document.getElementById("events-search").addEventListener("input",paint);
     document.getElementById("events-severity").addEventListener("change",paint);
+    document.getElementById("events-category").addEventListener("change",paint);
     document.getElementById("events-refresh").addEventListener("click",()=>{requestRecentEvents();toast("Запрашиваем свежие записи журнала…");});
     paint();
   }
