@@ -18,7 +18,7 @@ A modular, local-first Windows desktop application for system management, person
 3. Ensure the Microsoft Edge WebView2 Runtime is installed.
 4. Run `aureon.exe`. Keep the adjacent `ui` folder in place; the application loads its interface from that folder.
 
-The local database is stored at `%LOCALAPPDATA%\\AUREON\\aureon.db`. The portable package includes `AUREON-Updater.ps1` for a user-confirmed update. Download the ZIP and its `.sha256` file from the same official GitHub Release, extract the ZIP to a temporary folder, open PowerShell in that folder, and run `powershell -NoProfile -ExecutionPolicy Bypass -File .\\AUREON-Updater.ps1`. The helper asks you to select the ZIP, checksum and existing installation folder; verifies SHA-256 again; checks archive paths and required files; asks to close AUREON; backs up the executable, UI and local SQLite database files; applies the update; and starts the new version. If the new process exits during the startup check, it attempts to restore the previous files and database. Keep the backup until you have confirmed the app works. This is a manual, helper-assisted update, not a one-click in-app installer. The helper is not digitally signed, and a matching checksum does not prove publisher identity.
+The local database is stored at `%LOCALAPPDATA%\\AUREON\\aureon.db`. The portable package includes `AUREON-Updater.ps1` beside `aureon.exe`. In the **Обновления AUREON** workspace, choose **Запустить помощник установки**; AUREON opens the separate PowerShell helper, which asks you to select the ZIP, matching `.sha256` file and existing installation folder. The helper verifies SHA-256 again, checks archive paths and required files, asks before closing AUREON, backs up the executable, UI and local SQLite database files, applies the update, and starts the new version. If the new process exits during the startup check, it attempts to restore the previous files and database. Keep the backup until you have confirmed the app works. This is an in-app launch of a separate helper, not yet a silent or fully native one-click installer. The helper is not digitally signed, and a matching checksum does not prove publisher identity. You can also launch the script manually from PowerShell if needed.
 
 ### Included capabilities
 
@@ -44,7 +44,7 @@ The local database is stored at `%LOCALAPPDATA%\\AUREON\\aureon.db`. The portabl
 - The File Manager is not a full Explorer replacement: recursive folder deletion and bulk copy/move are not implemented.
 - Restart Manager results are not exhaustive and cannot prove that a file has no open handles.
 - Hotkeys currently provide a reference catalogue and in-app bindings; global hotkey registration is not part of this release.
-- No conventional installer, signed executable, one-click in-app update, or Windows-on-ARM build is included. The helper-assisted updater still needs end-to-end testing on a representative Windows desktop.
+- No conventional installer, signed executable, silent native updater, or Windows-on-ARM build is included. The in-app update action launches a separate PowerShell helper; the complete download, apply and rollback workflow still needs end-to-end testing on a representative Windows desktop.
 - Administrative permissions are not bypassed; some operations require appropriate Windows permissions.
 
 Read [the 0.12.0 Alpha release notes](docs/RELEASE_NOTES_0.12.0.md) before using system-changing features.
