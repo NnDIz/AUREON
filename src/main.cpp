@@ -448,7 +448,7 @@ namespace {
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
             type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
             type != L"get-battery-status" && type != L"launch-updater" &&
-            type != L"get-disk-analysis" && type != L"get-cleanup-preview" && type != L"run-safe-cleanup") return S_OK;
+            type != L"get-disk-analysis" && type != L"get-cleanup-preview" && type != L"run-safe-cleanup" && type != L"get-installed-apps") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -642,13 +642,14 @@ namespace {
             return S_OK;
         }
 
-        if (type == L"get-disk-analysis" || type == L"get-cleanup-preview" || type == L"run-safe-cleanup") {
+        if (type == L"get-disk-analysis" || type == L"get-cleanup-preview" || type == L"run-safe-cleanup" || type == L"get-installed-apps") {
             const bool isAnalysis = type == L"get-disk-analysis";
             const bool isCleanup = type == L"run-safe-cleanup";
+            const bool isApps = type == L"get-installed-apps";
             const auto requestedPath = ReadJsonString(message, L"path");
             if ((isAnalysis && (requestedPath.empty() || requestedPath.size() > 32760 || requestedPath.find(L'\0') != std::wstring::npos)) ||
                 (isCleanup && !ReadJsonBoolean(message, L"confirmed"))) {
-                const std::wstring responseType = isAnalysis ? L"disk-analysis-result" : (isCleanup ? L"cleanup-result" : L"cleanup-preview-result");
+                const std::wstring responseType = isAnalysis ? L"disk-analysis-result" : (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" : L"cleanup-preview-result"));
                 const std::wstring response = L"{\"type\":\"" + responseType + L"\",\"requestId\":\"" + requestId +
                     L"\",\"ok\":false,\"error\":\"invalid_request\"}";
                 sender->PostWebMessageAsJson(response.c_str());
@@ -664,7 +665,7 @@ namespace {
                     result->responseType = isAnalysis ? L"disk-analysis-result" : (isCleanup ? L"cleanup-result" : L"cleanup-preview-result");
                     try {
                         const std::string data = isAnalysis ? aureon::BuildDiskAnalysisJson(requestedPath) :
-                            (isCleanup ? aureon::ExecuteSafeCleanupJson() : aureon::BuildCleanupPreviewJson());
+                            (isCleanup ? aureon::ExecuteSafeCleanupJson() : (isApps ? aureon::BuildInstalledAppsJson() : aureon::BuildCleanupPreviewJson()));
                         result->data = Utf8ToWide(data);
                         if (result->data.empty()) result->data = L"{\"complete\":false,\"error\":\"collection_failed\"}";
                     } catch (...) {
@@ -676,7 +677,7 @@ namespace {
                         delete rawResult;
                 });
             } catch (...) {
-                const std::wstring responseType = isAnalysis ? L"disk-analysis-result" : (isCleanup ? L"cleanup-result" : L"cleanup-preview-result");
+                const std::wstring responseType = isAnalysis ? L"disk-analysis-result" : (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" : L"cleanup-preview-result"));
                 const std::wstring response = L"{\"type\":\"" + responseType + L"\",\"requestId\":\"" + requestId +
                     L"\",\"ok\":false,\"error\":\"could_not_start_operation\"}";
                 sender->PostWebMessageAsJson(response.c_str());
