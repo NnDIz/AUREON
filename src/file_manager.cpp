@@ -510,4 +510,81 @@ std::string DeleteFileToRecycleBinJson(const std::wstring& requestedPath) {
     return ToUtf8(json.str());
 }
 
+
+std::string FileOperationJson(const std::wstring& sourcePath, const std::wstring& destination, const std::wstring& operation) {
+    auto result = [](const std::wstring& status, const std::wstring& path = L"") {
+        std::wstringstream out;
+        out << L"{\"status\":\"" << JsonEscape(status) << L"\",\"path\":\"" << JsonEscape(path) << L"\"}";
+        return ToUtf8(out.str());
+    };
+    if (sourcePath.empty() || destination.empty() || sourcePath.size() >= MAX_PATH ||
+        destination.size() >= MAX_PATH ||
+        (operation != L"copy-file" && operation != L"move-file" && operation != L"rename-file"))
+        return result(L"invalid_request");
+
+    std::wstring source;
+    DWORD error = ERROR_SUCCESS;
+    if (!NormalizePath(sourcePath, source, error)) return result(L"invalid_source_path");
+    const DWORD sourceAttributes = GetFileAttributesW(source.c_str());
+    if (sourceAttributes == INVALID_FILE_ATTRIBUTES) return result(L"source_not_found");
+    if (sourceAttributes & FILE_ATTRIBUTE_DIRECTORY) return result(L"directories_not_supported");
+    if (sourceAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_SYSTEM)) return result(L"source_protected");
+    const std::filesystem::path sourceFs(source);
+    const auto sourceParent = ResolveDirectoryPath(sourceFs.parent_path().wstring());
+    if (sourceParent.empty()) return result(L"source_parent_unavailable");
+    std::wstring effectiveSource = sourceParent;
+    if (effectiveSource.back() != L'\\') effectiveSource += L'\\';
+    effectiveSource += sourceFs.filename().wstring();
+    if (IsProtectedLocation(effectiveSource)) return result(L"source_protected");
+
+    std::wstring target;
+    if (operation == L"rename-file") {
+        const std::wstring& newName = destination;
+        if (newName.empty() || newName.size() > 128 || newName == L"." || newName == L".." ||
+            newName.back() == L'.' || newName.back() == L' ' ||
+            std::any_of(newName.begin(), newName.end(), [](wchar_t ch) {
+                return ch < 32 || ch == L'\\' || ch == L'/' || ch == L':' || ch == L'*' ||
+                    ch == L'?' || ch == L'"' || ch == L'<' || ch == L'>' || ch == L'|';
+            })) return result(L"invalid_name");
+        target = (std::filesystem::path(sourceParent) / newName).wstring();
+    } else {
+        std::wstring destinationDir;
+        if (!NormalizePath(destination, destinationDir, error)) return result(L"invalid_destination_path");
+        const DWORD destinationAttributes = GetFileAttributesW(destinationDir.c_str());
+        if (destinationAttributes == INVALID_FILE_ATTRIBUTES ||
+            !(destinationAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (destinationAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            return result(L"destination_unavailable");
+        const auto resolvedDestination = ResolveDirectoryPath(destinationDir);
+        if (resolvedDestination.empty()) return result(L"destination_unavailable");
+        target = (std::filesystem::path(resolvedDestination) / sourceFs.filename()).wstring();
+    }
+
+    if (target.size() >= MAX_PATH) return result(L"path_too_long");
+    const auto targetParent = ResolveDirectoryPath(std::filesystem::path(target).parent_path().wstring());
+    if (targetParent.empty() || IsProtectedLocation(targetParent)) return result(L"destination_protected");
+    const DWORD targetAttributes = GetFileAttributesW(target.c_str());
+    if (targetAttributes != INVALID_FILE_ATTRIBUTES) return result(L"destination_exists");
+    if (GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
+        return result(L"destination_check_failed");
+
+    BOOL succeeded = FALSE;
+    if (operation == L"copy-file") {
+        succeeded = CopyFileW(source.c_str(), target.c_str(), TRUE);
+    } else {
+        succeeded = MoveFileExW(source.c_str(), target.c_str(),
+            operation == L"move-file" ? MOVEFILE_COPY_ALLOWED : 0);
+    }
+    if (!succeeded) {
+        const DWORD operationError = GetLastError();
+        if (operationError == ERROR_FILE_EXISTS || operationError == ERROR_ALREADY_EXISTS)
+            return result(L"destination_exists");
+        if (operationError == ERROR_SHARING_VIOLATION || operationError == ERROR_LOCK_VIOLATION)
+            return result(L"file_in_use");
+        return result(L"operation_failed");
+    }
+    return result(operation == L"copy-file" ? L"copied" :
+        (operation == L"move-file" ? L"moved" : L"renamed"), target);
+}
+
 }
