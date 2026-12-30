@@ -1564,7 +1564,7 @@
   }
 
 
-  const AUREON_VERSION = "0.18.0";
+  const AUREON_VERSION = "0.19.0";
   const UPDATE_ENDPOINT = "https://api.github.com/repos/NnDIz/AUREON/releases/latest";
   let updateState = { loading:false, checkedAt:null, release:null, error:null };
   function compareVersions(a,b) {
@@ -2169,7 +2169,7 @@
         else toast("Не удалось получить сведения Windows: " + (message.error || "неизвестная ошибка"));
       }
     });
-    window.chrome.webview.postMessage({type: "ui-ready", version: "0.18.0"});
+    window.chrome.webview.postMessage({type: "ui-ready", version: "0.19.0"});
   }
   buildNavigation();
   selectWorkspace("Главная");
