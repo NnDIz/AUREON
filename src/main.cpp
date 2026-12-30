@@ -1173,12 +1173,13 @@ namespace {
                 const auto mode = ReadJsonString(result->data, L"mode");
                 const bool success = mode == L"executed" || ReadJsonBoolean(result->data, L"complete");
                 const char* maintenanceCategory =
-                    result->responseType == L"network-diagnostics-result" ? "network" :
+                    (result->responseType == L"network-diagnostics-result" || result->responseType == L"network-probe-result") ? "network" :
                     (result->responseType == L"hardware-snapshot-result" ? "hardware" :
                     (result->responseType == L"duplicate-files-result" ? "duplicates" : "maintenance"));
                 const char* maintenanceEvent =
                     result->responseType == L"disk-analysis-result" ? "disk.analysis.completed" :
                     (result->responseType == L"cleanup-result" ? "cleanup.completed" :
+                    (result->responseType == L"network-probe-result" ? "network.probe.completed" :
                     (result->responseType == L"network-diagnostics-result" ? "network.diagnostics.completed" :
                     (result->responseType == L"hardware-snapshot-result" ? "hardware.snapshot.completed" :
                     (result->responseType == L"duplicate-files-result" ? "duplicates.scan.completed" : "cleanup.preview.completed"))));
