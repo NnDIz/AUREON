@@ -52,8 +52,8 @@ namespace {
     struct ServiceScanResult { std::wstring requestId; std::wstring data; };
     struct ServiceActionResult { std::wstring requestId; std::wstring data; };
     struct AppControlScanResult { std::wstring requestId; std::wstring responseType; std::wstring data; };
-    struct FileBrowserResult { std::wstring requestId; std::wstring data; };
-    struct FileActionResult { std::wstring requestId; std::wstring data; };
+    struct FileBrowserResult { std::wstring requestId; std::wstring responseType; std::wstring data; };
+    struct FileActionResult { std::wstring requestId; std::wstring responseType; std::wstring data; };
     struct MaintenanceResult { std::wstring requestId; std::wstring responseType; std::wstring data; };
     std::thread g_processWorker;
     std::thread g_actionWorker;
@@ -443,7 +443,7 @@ namespace {
             type != L"restart-service" && type != L"set-service-startup" &&
             type != L"restore-service-startup" && type != L"get-hung-windows" &&
             type != L"find-resource-users" && type != L"close-process" &&
-            type != L"get-file-browser" && type != L"delete-file" &&
+            type != L"get-file-browser" && type != L"search-files" && type != L"create-folder" && type != L"delete-file" &&
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
             type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
             type != L"get-battery-status" && type != L"launch-updater" &&
@@ -748,6 +748,7 @@ namespace {
                 g_fileScanWorker = std::thread([targetWindow, requestId, requestedPath]() {
                     auto result = std::make_unique<FileBrowserResult>();
                     result->requestId = requestId;
+                    result->responseType = L"file-browser-result";
                     try {
                         result->data = Utf8ToWide(aureon::BuildFileBrowserJson(requestedPath));
                         if (result->data.empty()) result->data = L"{\"complete\":false,\"error\":\"collection_failed\",\"entries\":[],\"drives\":[]}";
@@ -762,6 +763,72 @@ namespace {
             } catch (...) {
                 const std::wstring response = L"{\"type\":\"file-browser-result\",\"requestId\":\"" + requestId +
                     L"\",\"ok\":false,\"error\":\"could_not_start_scan\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+
+            return S_OK;
+        }
+
+        if (type == L"search-files") {
+            const auto requestedPath = ReadJsonString(message, L"path");
+            const auto query = ReadJsonString(message, L"query");
+            if (requestedPath.empty() || requestedPath.size() > 32760 || query.empty() || query.size() > 128) {
+                const std::wstring response = L"{\"type\":\"file-search-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"invalid_search_request\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                if (g_fileScanWorker.joinable()) g_fileScanWorker.join();
+                g_fileScanWorker = std::thread([targetWindow, requestId, requestedPath, query]() {
+                    auto result = std::make_unique<FileBrowserResult>();
+                    result->requestId = requestId;
+                    result->responseType = L"file-search-result";
+                    try { result->data = Utf8ToWide(aureon::SearchFilesJson(requestedPath, query)); }
+                    catch (...) { result->data = L"{\"complete\":false,\"error\":\"search_failed\",\"results\":[]}"; }
+                    if (result->data.empty()) result->data = L"{\"complete\":false,\"error\":\"search_failed\",\"results\":[]}";
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_FILE_SCAN_RESULT, 0, reinterpret_cast<LPARAM>(rawResult))) delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring response = L"{\"type\":\"file-search-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"could_not_start_search\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+            return S_OK;
+        }
+
+        if (type == L"create-folder") {
+            const auto parentPath = ReadJsonString(message, L"path");
+            const auto folderName = ReadJsonString(message, L"name");
+            if (parentPath.empty() || parentPath.size() > 32760 || folderName.empty() ||
+                folderName.size() > 128 || !ReadJsonBoolean(message, L"confirmed")) {
+                const std::wstring response = L"{\"type\":\"file-folder-create-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"invalid_action_request\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                if (g_fileActionWorker.joinable()) g_fileActionWorker.join();
+                g_fileActionWorker = std::thread([targetWindow, requestId, parentPath, folderName]() {
+                    auto result = std::make_unique<FileActionResult>();
+                    result->requestId = requestId;
+                    result->responseType = L"file-folder-create-result";
+                    try { result->data = Utf8ToWide(aureon::CreateFolderJson(parentPath, folderName)); }
+                    catch (...) { result->data = L"{\"status\":\"create_failed\",\"win32Error\":0}"; }
+                    if (result->data.empty()) result->data = L"{\"status\":\"create_failed\",\"win32Error\":0}";
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_FILE_ACTION_RESULT, 0, reinterpret_cast<LPARAM>(rawResult))) delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring response = L"{\"type\":\"file-folder-create-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }
             return S_OK;
@@ -783,6 +850,7 @@ namespace {
                 g_fileActionWorker = std::thread([targetWindow, requestId, requestedPath]() {
                     auto result = std::make_unique<FileActionResult>();
                     result->requestId = requestId;
+                    result->responseType = L"file-delete-result";
                     const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
                     try {
                         result->data = Utf8ToWide(aureon::DeleteFileToRecycleBinJson(requestedPath));
@@ -1161,7 +1229,7 @@ namespace {
         case WM_APP_FILE_SCAN_RESULT: {
             std::unique_ptr<FileBrowserResult> result(reinterpret_cast<FileBrowserResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
-                const std::wstring response = L"{\"type\":\"file-browser-result\",\"requestId\":\"" +
+                const std::wstring response = L"{\"type\":\"" + result->responseType + L"\",\"requestId\":\"" +
                     result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
                 g_webView->PostWebMessageAsJson(response.c_str());
             }
@@ -1195,10 +1263,13 @@ namespace {
             std::unique_ptr<FileActionResult> result(reinterpret_cast<FileActionResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
                 const auto status = ReadJsonString(result->data, L"status");
-                const bool success = status == L"deleted_to_recycle_bin";
-                aureon::LogEvent(success ? "info" : "warning", "files", "file.delete.result",
-                    success ? "File moved to Recycle Bin" : "File operation did not complete");
-                const std::wstring response = L"{\"type\":\"file-delete-result\",\"requestId\":\"" +
+                const bool deleted = status == L"deleted_to_recycle_bin";
+                const bool created = status == L"created_folder";
+                const bool success = deleted || created;
+                aureon::LogEvent(success ? "info" : "warning", "files",
+                    created ? "file.folder.created" : "file.delete.result",
+                    created ? "Folder created" : (deleted ? "File moved to Recycle Bin" : "File operation did not complete"));
+                const std::wstring response = L"{\"type\":\"" + result->responseType + L"\",\"requestId\":\"" +
                     result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
                 g_webView->PostWebMessageAsJson(response.c_str());
             }
