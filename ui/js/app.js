@@ -113,7 +113,7 @@
     "Службы Windows": ["Системные службы", "Просмотр состояния служб и безопасное управление ими с объяснением последствий.", ["Список служб","Состояние и тип запуска","Зависимости","Контроль изменений"]],
     "Горячие клавиши": ["Каталог и собственные сочетания", "Ищите сочетания Windows и приложений, создавайте собственные команды AUREON и проверяйте конфликты.", ["Каталог Windows","Сочетания AUREON","Свои комбинации","Конфликты и ошибки"]],
     "Автоматизация": ["Сценарии управления ПК", "Создавайте последовательности действий, условия и триггеры с предварительной проверкой.", ["Конструктор сценариев","Триггеры и условия","Расписание","Журнал выполнения"]],
-    "Конвертер": ["Конвертация и обработка файлов", "Преобразуйте изображения, видео, аудио, документы, архивы и структурированные данные.", ["Форматы и конвертация","Качество и сжатие","Удаление фона","Очередь и история"]],
+    "Конвертер": ["Локальный конвертер величин", "Переводите единицы измерения длины, массы, температуры, скорости, времени, давления, энергии и данных без подключения к интернету.", ["12 категорий измерений","Точный пересчёт температуры","Десятичные и двоичные единицы","Копирование результата"]],
     "Анализ дисков": ["Карта занятого пространства", "Находите крупные папки и файлы, изучайте распределение места и готовьте безопасную очистку.", ["Карта диска","Крупные файлы","Дерево каталогов","Дубликаты"]],
     "Очистка ПК": ["Безопасное освобождение места", "Анализируйте временные файлы и кэш, предварительно просматривайте результат и контролируйте очистку.", ["Быстрая очистка","Глубокий анализ","Предпросмотр удаления","История очистки"]],
     "Файловый менеджер": ["Файлы и папки в одном окне", "Управляйте файлами, используйте быстрый поиск и выполняйте операции с понятными подтверждениями.", ["Обзор дисков","Файловые операции","Поиск","Избранные папки"]],
@@ -145,7 +145,8 @@
     "Питание": "Подключено · Windows",
     "Питание": "Подключено · Windows",
     "AUREON Vault": "Спецификация",
-    "Конвертер": "Спецификация",
+    "Конвертер": "Готов · локально",
+    "Уведомления и события": "Подключено · SQLite",
     "Службы Windows": "Подключено · Windows",
     "Файловый менеджер": "Подключено · Windows",
     "Расширения и настройки": "Подключено · локально"
@@ -1531,6 +1532,32 @@
       '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасные границы</strong><p>Доступны блокировка, сон, гибернация, выключение и перезагрузка, а также переключение между установленными схемами питания. Выключение и перезагрузка передаются Windows без принудительного закрытия приложений. Таймеры сна, яркость, настройки батареи, напряжение процессора и разгон пока не меняются. Изменения применяются средствами Windows и могут зависеть от производителя устройства и системных политик.</p></div></section>';
   }
 
+
+  function renderEventsCenter() {
+    const events=Array.isArray(bridgeState.recentEvents)?bridgeState.recentEvents:[];
+    content.innerHTML='<section class="workspace-intro"><div class="workspace-icon">◌</div><div class="workspace-copy"><div class="eyebrow">AUREON / LOCAL EVENT JOURNAL</div><h2>Уведомления и события</h2><p>История действий AUREON: системные операции, изменения настроек, предупреждения и ошибки из локального журнала SQLite.</p></div><span class="workspace-status">LOCAL LOG</span></section>' +
+      '<section class="events-summary"><article><span>ЗАПИСЕЙ В ЖУРНАЛЕ</span><strong>'+events.length+'</strong></article><article><span>ПРЕДУПРЕЖДЕНИЙ</span><strong>'+events.filter(x=>x.severity==="warning").length+'</strong></article><article><span>ОШИБОК</span><strong>'+events.filter(x=>x.severity==="error").length+'</strong></article></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">ПОСЛЕДНИЕ ОПЕРАЦИИ</div><h2>Локальная история</h2></div><span class="section-hint">Последние 20 записей</span></div><div class="events-filter-bar"><input id="events-search" type="search" placeholder="Поиск по событию или разделу…"><select id="events-severity"><option value="all">Все уровни</option><option value="info">Информация</option><option value="warning">Предупреждения</option><option value="error">Ошибки</option></select><button type="button" id="events-refresh">Обновить</button></div><div id="events-center-list" class="events-center-list"></div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Границы журнала</strong><p>Экран показывает последние 20 событий, которые модули AUREON действительно записали в локальную базу. Это не полный аудит всех действий Windows.</p></div></section>';
+    const host=document.getElementById("events-center-list");
+    const paint=()=>{
+      const query=(document.getElementById("events-search").value||"").trim().toLocaleLowerCase("ru");
+      const severity=document.getElementById("events-severity").value;
+      const filtered=events.filter(x=>(severity==="all"||x.severity===severity)&&[x.message,x.category,x.eventKey].some(v=>String(v||"").toLocaleLowerCase("ru").includes(query)));
+      host.innerHTML=filtered.length?filtered.map(x=>{
+        const date=x.occurredAt?new Date(x.occurredAt):null;
+        const time=date&&!Number.isNaN(date.getTime())?date.toLocaleString("ru-RU",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"}):"Время неизвестно";
+        const level=x.severity==="error"?"error":x.severity==="warning"?"warning":"info";
+        const label=level==="error"?"ОШИБКА":level==="warning"?"ВНИМАНИЕ":"ИНФО";
+        return '<article class="events-center-row"><span class="event-dot '+level+'"></span><div class="events-center-copy"><strong>'+esc(x.message||x.eventKey||"Событие")+'</strong><small>'+esc(x.category||"Система")+' · '+esc(time)+'</small><code>'+esc(x.eventKey||"event")+'</code></div><span class="events-severity '+level+'">'+label+'</span></article>';
+      }).join(""):'<div class="event-empty">Подходящих событий нет. Измени фильтры или обнови журнал.</div>';
+    };
+    document.getElementById("events-search").addEventListener("input",paint);
+    document.getElementById("events-severity").addEventListener("change",paint);
+    document.getElementById("events-refresh").addEventListener("click",()=>{requestRecentEvents();toast("Запрашиваем свежие записи журнала…");});
+    paint();
+  }
+
   function renderWorkspace(name) {
     const meta = descriptions[name] || ["Рабочее пространство AUREON", "Раздел будет развиваться как независимый модуль единого центра управления.", ["Обзор","Инструменты","Настройки","История"]];
     const status = statusByWorkspace[name] || "Планируется";
@@ -1569,6 +1596,8 @@
     else if (name === "Файловый менеджер") renderFileManager();
     else if (name === "Главная") renderDashboard();
     else if (name === "Погода") renderWeather();
+    else if (name === "Конвертер" && window.AureonConverter) window.AureonConverter.render(content, esc, toast);
+    else if (name === "Уведомления и события") renderEventsCenter();
     else if (name === "Производительность") renderPerformance();
     else if (name === "Автозагрузка") renderStartupManager();
     else if (name === "Службы Windows") renderServiceManager();
@@ -1816,6 +1845,7 @@
         if (message.ok && Array.isArray(message.data)) {
           bridgeState.recentEvents = message.data;
           renderRecentEvents();
+          if (activeWorkspace === "Уведомления и события") renderEventsCenter();
         }
       } else if (message.type === "service-list-result" && message.requestId === bridgeState.serviceRequestId) {
         bridgeState.serviceLoading = false;

@@ -103,7 +103,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [ ] Document adapters: PDF, TXT, DOCX, HTML, Markdown
 - [ ] Archive adapters: ZIP, 7Z, TAR, GZIP
 - [ ] Structured data adapters: JSON, XML, CSV, YAML
-- [ ] Precision-aware unit and data-size conversion tools
+- [x] Precision-aware unit and data-size conversion tools (implemented in the local Converter workspace; Windows runtime/UI validation pending)
 - [ ] Batch conversion, presets, output collision handling and safe defaults
 - [ ] Codec-aware quality presets: Maximum quality, Balanced and Smallest size
 - [ ] Manual quality/bitrate/resolution/frame-rate/sample-rate controls where supported
