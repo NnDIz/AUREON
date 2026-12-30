@@ -7,6 +7,7 @@ on:
       - feature/aureon-release-pipeline
       - feature/aureon-package-verification
       - feature/aureon-safe-updater
+      - feature/storage-analyzer-cleaner
     tags:
       - "v*"
   pull_request:
@@ -14,6 +15,7 @@ on:
       - main
       - feature/aureon-updater-and-utilities
       - feature/aureon-package-verification
+      - feature/aureon-safe-updater
   workflow_dispatch:
 
 permissions:

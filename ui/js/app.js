@@ -8,6 +8,7 @@
       ["Контроль активности", "◷", "activity"],
       ["Управление Windows", "◈", "system"],
       ["Производительность", "⌁", "performance"],
+      ["Монитор оборудования", "▥", "hardware"],
       ["Диагностика", "⌕", "diagnostics"]
     ]},
     { title: "УПРАВЛЕНИЕ", items: [
@@ -21,6 +22,7 @@
     { title: "ФАЙЛЫ И ОБСЛУЖИВАНИЕ", items: [
       ["Конвертер", "⇄", "converter"],
       ["Анализ дисков", "▤", "disks"],
+      ["Поиск дубликатов", "⧉", "duplicates"],
       ["Очистка ПК", "⌫", "cleaner"],
       ["Файловый менеджер", "▧", "files"],
       ["Восстановление данных", "↶", "recovery"],
@@ -165,6 +167,8 @@
   const toastRegion = document.getElementById("toast-region");
   let activeWorkspace = "Главная";
   let toastTimer;
+  const maintenanceState = { networkRequestId: null, networkLoading: false, networkData: null, networkError: null, hardwareRequestId: null, hardwareLoading: false, hardwareData: null, hardwareError: null, duplicateRequestId: null, duplicatePath: "", duplicateLoading: false, duplicateData: null, duplicateError: null, analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null, appsRequestId: null, appsLoading: false, appsData: [], appsComplete: false, appsError: null, appsFilter: "" };
+
   const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
   function formatBytes(value) {
@@ -1273,6 +1277,137 @@
     if (count) count.textContent = bridgeState.filePath ? bridgeState.fileEntries.length + " элементов" : bridgeState.fileDrives.length + " дисков";
   }
 
+  function requestInstalledApps() {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.appsLoading) {
+      if (!bridgeState.connected) { maintenanceState.appsError = "Системный мост AUREON пока не подключён."; renderInstalledAppsBody(); }
+      return;
+    }
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "apps-" + Date.now();
+    maintenanceState.appsRequestId = requestId;
+    maintenanceState.appsLoading = true;
+    maintenanceState.appsError = null;
+    renderInstalledAppsBody();
+    window.chrome.webview.postMessage({ type: "get-installed-apps", requestId });
+  }
+
+  function renderInstalledApps() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">▦</div><div class="workspace-copy"><div class="eyebrow">AUREON / APPLICATION INVENTORY</div><h2>Установленные приложения</h2><p>Локальный каталог программ, зарегистрированных в Windows. Показывает версию, издателя, дату установки и оценочный размер, если Windows хранит эти сведения.</p></div><span class="workspace-status">READ ONLY</span></section>' +
+      '<section class="file-toolbar-panel"><div class="file-toolbar"><input id="installed-apps-filter" type="search" placeholder="Поиск по названию или издателю" value="' + esc(maintenanceState.appsFilter) + '"><button type="button" id="installed-apps-refresh" class="file-toolbar-button">↻ Обновить список</button></div><div class="file-toolbar-bottom"><span id="installed-apps-count">Ожидаем данные Windows…</span></div></section>' +
+      '<section class="section-block"><div id="installed-apps-list" class="file-list"><div class="file-empty">Читаем список установленных программ…</div></div></section>' +
+      '<p class="file-footnote">Это инвентаризация записей реестра Windows, а не полный forensic-скан. Portable-программы и приложения без записи деинсталлятора могут отсутствовать. Удаление программ из этого экрана пока не поддерживается.</p>';
+    content.querySelector("#installed-apps-filter")?.addEventListener("input", event => { maintenanceState.appsFilter = event.currentTarget.value; renderInstalledAppsBody(); });
+    content.querySelector("#installed-apps-refresh")?.addEventListener("click", requestInstalledApps);
+    renderInstalledAppsBody();
+  }
+
+  function renderInstalledAppsBody() {
+    const host = document.getElementById("installed-apps-list");
+    const count = document.getElementById("installed-apps-count");
+    if (!host) return;
+    if (maintenanceState.appsLoading) { host.innerHTML = '<div class="file-empty">Получаем список из реестра Windows…</div>'; if (count) count.textContent = "Сканирование…"; return; }
+    if (maintenanceState.appsError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.appsError) + '</div>'; if (count) count.textContent = "Ошибка"; return; }
+    const apps = maintenanceState.appsData || [];
+    const query = maintenanceState.appsFilter.trim().toLocaleLowerCase("ru");
+    const filtered = apps.filter(app => (app.name + " " + app.publisher + " " + app.version).toLocaleLowerCase("ru").includes(query));
+    if (count) count.textContent = filtered.length + " из " + apps.length + " приложений";
+    if (!filtered.length) { host.innerHTML = '<div class="file-empty">' + (apps.length ? "По запросу ничего не найдено." : "Windows не вернула зарегистрированные приложения.") + '</div>'; return; }
+    host.innerHTML = '<div class="file-table-wrap"><table class="file-table"><thead><tr><th>Приложение</th><th>Версия</th><th>Издатель</th><th>Размер</th></tr></thead><tbody>' + filtered.map(app =>
+      '<tr><td><strong>' + esc(app.name) + '</strong>' + (app.installDate ? '<small class="file-blocker-path">Установка: ' + esc(app.installDate) + '</small>' : '') + '</td><td>' + esc(app.version || "—") + '</td><td>' + esc(app.publisher || "Не указан") + '</td><td>' + (app.estimatedSizeBytes ? esc(formatFileSize(app.estimatedSizeBytes)) : "—") + '</td></tr>'
+    ).join("") + '</tbody></table></div>' + (!maintenanceState.appsComplete ? '<p class="file-footnote">Список может быть неполным: Windows сообщила об ошибках чтения или достигнут лимит записей.</p>' : '');
+  }
+
+  function requestDiskAnalysis(path) {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.analysisLoading) {
+      if (!bridgeState.connected) toast("Системный мост AUREON пока не подключён.");
+      return;
+    }
+    const requestedPath = String(path || "").trim();
+    if (!requestedPath || requestedPath.length > 32760) { maintenanceState.analysisError = "Укажи полный путь к папке."; renderDiskAnalysisBody(); return; }
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "disk-" + Date.now();
+    maintenanceState.analysisRequestId = requestId;
+    maintenanceState.analysisPath = requestedPath;
+    maintenanceState.analysisLoading = true;
+    maintenanceState.analysisError = null;
+    maintenanceState.analysis = null;
+    renderDiskAnalysisBody();
+    window.chrome.webview.postMessage({ type: "get-disk-analysis", requestId, path: requestedPath });
+  }
+
+  function renderDiskAnalyzer() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">▤</div><div class="workspace-copy"><div class="eyebrow">AUREON / STORAGE ANALYZER</div><h2>Анализатор дисков</h2><p>Проводи локальное сканирование выбранной папки, находи самые объёмные файлы и смотри, какие типы данных занимают место. Анализ ничего не изменяет.</p></div><span class="workspace-status">READ ONLY</span></section>' +
+      '<section class="file-toolbar-panel"><div class="file-toolbar"><input id="disk-analysis-path" type="text" spellcheck="false" placeholder="Например: C:\\Users\\Имя\\Downloads" value="' + esc(maintenanceState.analysisPath) + '"><button type="button" id="disk-scan" class="file-toolbar-button primary">Сканировать папку</button></div><p class="section-description">Сканирование ограничено 50 000 элементами за один проход. Символические ссылки и junction-папки пропускаются.</p></section>' +
+      '<section id="disk-analysis-results" class="section-block"><div class="file-empty">Укажи папку и запусти анализ.</div></section>';
+    content.querySelector("#disk-scan")?.addEventListener("click", () => requestDiskAnalysis(document.getElementById("disk-analysis-path")?.value || ""));
+    content.querySelector("#disk-analysis-path")?.addEventListener("keydown", event => { if (event.key === "Enter") requestDiskAnalysis(event.currentTarget.value); });
+    renderDiskAnalysisBody();
+  }
+
+  function renderDiskAnalysisBody() {
+    const host = document.getElementById("disk-analysis-results");
+    if (!host) return;
+    if (maintenanceState.analysisLoading) { host.innerHTML = '<div class="file-empty">Сканируем папку и подсчитываем размеры…</div>'; return; }
+    if (maintenanceState.analysisError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.analysisError) + '</div>'; return; }
+    const data = maintenanceState.analysis;
+    if (!data) return;
+    if (!data.complete) { host.innerHTML = '<div class="file-empty file-error">Не удалось просканировать папку: ' + esc(data.error || "ошибка доступа") + '</div>'; return; }
+    const largest = (data.largest || []).map((item, index) => '<tr><td>' + (index + 1) + '</td><td><strong>' + esc(item.name) + '</strong><small class="file-blocker-path">' + esc(item.path) + '</small></td><td>' + esc(formatFileSize(item.sizeBytes)) + '</td></tr>').join("");
+    const extensions = (data.extensions || []).map(item => '<div class="foundation-item"><div><strong>' + esc(item.name) + '</strong><small>' + esc(formatFileSize(item.sizeBytes)) + '</small></div><span class="foundation-state">' + (data.totalBytes ? Math.round(item.sizeBytes / data.totalBytes * 100) : 0) + '%</span></div>').join("");
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Занято в выбранной папке</div><div class="system-value">' + esc(formatFileSize(data.totalBytes)) + '</div></article><article class="system-card"><div class="system-name">Файлов</div><div class="system-value">' + esc(String(data.files)) + '</div></article><article class="system-card"><div class="system-name">Подпапок</div><div class="system-value">' + esc(String(data.directories)) + '</div></article><article class="system-card"><div class="system-name">Проверено объектов</div><div class="system-value">' + esc(String(data.visited)) + '</div></article></div>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">LARGEST FILES</div><h2>Самые крупные файлы</h2></div><span class="section-hint">До 30 файлов</span></div><div class="file-table-wrap"><table class="file-table"><thead><tr><th>#</th><th>Файл</th><th>Размер</th></tr></thead><tbody>' + (largest || '<tr><td colspan="3">Файлы не найдены.</td></tr>') + '</tbody></table></div></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">FILE TYPES</div><h2>Распределение по типам</h2></div></div><div class="foundation-grid">' + (extensions || '<p>Нет данных.</p>') + '</div></section>' +
+      (data.truncated ? '<p class="file-footnote">Достигнут лимит сканирования. Результат частичный — выбери более узкую папку для полного анализа.</p>' : '') +
+      '<p class="file-footnote">Сканирование пропускает junction, символические ссылки и недоступные объекты. Размеры не включают содержимое пропущенных каталогов.</p>';
+  }
+
+  function requestCleanupPreview() {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.cleanupLoading) {
+      if (!bridgeState.connected) maintenanceState.cleanupError = "Системный мост AUREON пока не подключён.";
+      renderCleanupManagerBody();
+      return;
+    }
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "cleanup-preview-" + Date.now();
+    maintenanceState.cleanupPreviewRequestId = requestId;
+    maintenanceState.cleanupLoading = true;
+    maintenanceState.cleanupError = null;
+    renderCleanupManagerBody();
+    window.chrome.webview.postMessage({ type: "get-cleanup-preview", requestId });
+  }
+
+  function runSafeCleanup() {
+    const preview = maintenanceState.cleanupPreview;
+    if (!preview || !preview.complete || !preview.eligibleFiles || maintenanceState.cleanupRequestId) return;
+    const prompt = "Переместить в Корзину Windows " + preview.eligibleFiles + " старых временных файлов (примерно " + formatFileSize(preview.eligibleBytes) + ")?\n\nБудут затронуты только временные папки и кэш текущего пользователя. Продолжить?";
+    if (!window.confirm(prompt)) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "cleanup-" + Date.now();
+    maintenanceState.cleanupRequestId = requestId;
+    maintenanceState.cleanupError = null;
+    renderCleanupManagerBody();
+    window.chrome.webview.postMessage({ type: "run-safe-cleanup", requestId, confirmed: true });
+  }
+
+  function renderCleanupManager() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⌫</div><div class="workspace-copy"><div class="eyebrow">AUREON / SAFE CLEANUP</div><h2>Очистка ПК</h2><p>Находит старые временные файлы и выбранные системные кэши текущего пользователя. Перед удалением показывает объём, а файлы отправляет в Корзину Windows.</p></div><span class="workspace-status">SAFE MODE</span></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">CLEANUP PREVIEW</div><h2>Что можно освободить</h2></div><button type="button" id="cleanup-refresh" class="file-toolbar-button">↻ Пересчитать</button></div><div id="cleanup-preview-body"><div class="file-empty">Собираем список временных файлов…</div></div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Что именно очищается</strong><p>Только файлы старше 3 дней в TEMP текущего пользователя, кэше DirectX (D3DSCache) и Internet Cache. Загрузки, документы, корзина, пароли браузеров и системные каталоги не затрагиваются. Занятые или недоступные файлы будут пропущены.</p></div></section>';
+    content.querySelector("#cleanup-refresh")?.addEventListener("click", requestCleanupPreview);
+    renderCleanupManagerBody();
+  }
+
+  function renderCleanupManagerBody() {
+    const host = document.getElementById("cleanup-preview-body");
+    if (!host) return;
+    if (maintenanceState.cleanupRequestId) { host.innerHTML = '<div class="file-empty">Перемещаем подходящие файлы в Корзину Windows…</div>'; return; }
+    if (maintenanceState.cleanupLoading) { host.innerHTML = '<div class="file-empty">Анализируем временные папки…</div>'; return; }
+    if (maintenanceState.cleanupError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.cleanupError) + '</div>'; return; }
+    const data = maintenanceState.cleanupPreview;
+    if (!data) { host.innerHTML = '<div class="file-empty">Нажми «Пересчитать», чтобы выполнить анализ.</div>'; return; }
+    if (!data.complete) { host.innerHTML = '<div class="file-empty file-error">Не удалось выполнить анализ: ' + esc(data.error || "ошибка") + '</div>'; return; }
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Потенциально освободится</div><div class="system-value">' + esc(formatFileSize(data.eligibleBytes)) + '</div><div class="system-foot">Предварительная оценка</div></article><article class="system-card"><div class="system-name">Подходящих файлов</div><div class="system-value">' + esc(String(data.eligibleFiles)) + '</div><div class="system-foot">Старше ' + esc(String(data.minimumAgeDays)) + ' дней</div></article></div>' +
+      (data.eligibleFiles ? '<button type="button" id="cleanup-run" class="file-toolbar-button primary">Очистить выбранные временные области</button>' : '<div class="file-empty">Подходящих старых временных файлов не найдено. Очищать пока нечего.</div>') +
+      (data.truncated ? '<p class="file-footnote">Сканирование достигло лимита ' + esc(String(data.scanLimit)) + ' объектов. Оценка частичная.</p>' : '') + '<p class="file-footnote">Все операции отправляют файлы в Корзину Windows, где их можно восстановить. Фактически освобождённый объём может отличаться от предварительной оценки.</p>';
+    host.querySelector("#cleanup-run")?.addEventListener("click", runSafeCleanup);
+  }
+
   function renderFileManager() {
     content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">▧</div><div class="workspace-copy"><div class="eyebrow">AUREON / FILE MANAGER</div><h2>Файловый менеджер</h2><p>Просматривай диски и папки Windows. Удаление выполняется через Корзину, а при отказе Windows AUREON автоматически ищет приложения, использующие файл.</p></div><span class="workspace-status">WINDOWS / NATIVE</span></section>' +
       '<section class="file-toolbar-panel"><div class="file-toolbar"><button type="button" id="file-parent" class="file-toolbar-button">← Назад</button><input id="file-current-path" type="text" spellcheck="false" placeholder="Выбери диск или введи полный путь к папке"><button type="button" id="file-go" class="file-toolbar-button primary">Перейти</button><button type="button" id="file-refresh" class="file-toolbar-button">↻</button></div><div class="file-toolbar-bottom"><input id="file-filter" type="search" placeholder="Фильтр в текущей папке" value="' + esc(bridgeState.fileFilter) + '"><span id="file-entry-count">—</span></div></section>' +
@@ -1692,6 +1827,92 @@
     return map[item] || "Отдельный инструмент модуля «" + workspace + "» с локальной обработкой и понятным состоянием операции.";
   }
 
+
+  function requestNetworkDiagnostics() {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.networkLoading) return;
+    const requestId = "net-" + Date.now();
+    maintenanceState.networkRequestId = requestId; maintenanceState.networkLoading = true; maintenanceState.networkError = null;
+    renderNetworkDiagnosticsBody();
+    window.chrome.webview.postMessage({ type: "get-network-diagnostics", requestId });
+  }
+
+  function renderNetworkDiagnostics() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⌘</div><div class="workspace-copy"><div class="eyebrow">AUREON / NETWORK DIAGNOSTICS</div><h2>Диагностика сети</h2><p>Локальные сведения Windows о сетевых адаптерах, IPv4-адресах, шлюзах и DNS. Ничего не меняет в настройках подключения.</p></div><span class="workspace-status">READ ONLY</span></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">NETWORK INTERFACES</div><h2>Сетевые адаптеры</h2></div><button id="network-refresh" class="file-toolbar-button">↻ Обновить</button></div><div id="network-diagnostics-body"><div class="file-empty">Получаем данные Windows…</div></div></section>' +
+      '<p class="file-footnote">Состояние «подключён» означает, что адаптер поднят на уровне Windows. Это само по себе не гарантирует доступ к интернету.</p>';
+    content.querySelector("#network-refresh")?.addEventListener("click", requestNetworkDiagnostics);
+    renderNetworkDiagnosticsBody();
+  }
+
+  function renderNetworkDiagnosticsBody() {
+    const host = document.getElementById("network-diagnostics-body"); if (!host) return;
+    if (maintenanceState.networkLoading) { host.innerHTML = '<div class="file-empty">Читаем конфигурацию сетевых интерфейсов…</div>'; return; }
+    if (maintenanceState.networkError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.networkError) + '</div>'; return; }
+    const data = maintenanceState.networkData; if (!data) return;
+    const adapters = (data.adapters || []).map(adapter => {
+      const status = adapter.status === "up" ? "Активен" : (adapter.status === "down" ? "Отключён" : "Состояние неизвестно");
+      const addresses = (adapter.ipv4 || []).map(x => '<span class="foundation-state">' + esc(x) + '</span>').join("") || '<span class="file-footnote">IPv4 не назначен</span>';
+      const gateways = (adapter.gateways || []).map(x => '<span class="foundation-state">' + esc(x) + '</span>').join("") || '<span class="file-footnote">Шлюз не указан</span>';
+      const dns = (adapter.dns || []).map(x => '<span class="foundation-state">' + esc(x) + '</span>').join("") || '<span class="file-footnote">DNS не указан</span>';
+      return '<article class="system-card"><div class="section-heading"><div><div class="eyebrow">' + esc(status.toUpperCase()) + '</div><h3>' + esc(adapter.name || adapter.description || "Сетевой адаптер") + '</h3></div><span class="workspace-status">' + esc(status) + '</span></div><p class="section-description">' + esc(adapter.description || "") + '</p><div class="foundation-item"><strong>IPv4</strong><div>' + addresses + '</div></div><div class="foundation-item"><strong>Шлюз</strong><div>' + gateways + '</div></div><div class="foundation-item"><strong>DNS</strong><div>' + dns + '</div></div></article>';
+    }).join("");
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Найдено адаптеров</div><div class="system-value">' + esc(String(data.adapterCount || 0)) + '</div></article><article class="system-card"><div class="system-name">Активных интерфейсов</div><div class="system-value">' + esc(String((data.adapters || []).filter(x => x.status === "up").length)) + '</div></article></div><div class="feature-grid">' + (adapters || '<div class="file-empty">Сетевые адаптеры не найдены.</div>') + '</div>';
+  }
+
+  function requestHardwareSnapshot() {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.hardwareLoading) return;
+    const requestId = "hw-" + Date.now();
+    maintenanceState.hardwareRequestId = requestId; maintenanceState.hardwareLoading = true; maintenanceState.hardwareError = null;
+    renderHardwareMonitorBody();
+    window.chrome.webview.postMessage({ type: "get-hardware-snapshot", requestId });
+  }
+
+  function renderHardwareMonitor() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">▥</div><div class="workspace-copy"><div class="eyebrow">AUREON / HARDWARE MONITOR</div><h2>Монитор оборудования</h2><p>Снимок загрузки процессора, использования оперативной памяти и состояния локальных дисков. Сбор выполняется средствами Windows.</p></div><span class="workspace-status">LIVE SNAPSHOT</span></section>' +
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">SYSTEM RESOURCES</div><h2>Ресурсы компьютера</h2></div><button id="hardware-refresh" class="file-toolbar-button">↻ Обновить</button></div><div id="hardware-monitor-body"><div class="file-empty">Считываем показатели…</div></div></section>' +
+      '<p class="file-footnote">Температура CPU/GPU не подменяется расчётной цифрой: универсальный доступный датчик Windows не обнаружен. Для температурного мониторинга потребуется поддерживаемый аппаратный источник.</p>';
+    content.querySelector("#hardware-refresh")?.addEventListener("click", requestHardwareSnapshot);
+    renderHardwareMonitorBody();
+  }
+
+  function renderHardwareMonitorBody() {
+    const host = document.getElementById("hardware-monitor-body"); if (!host) return;
+    if (maintenanceState.hardwareLoading) { host.innerHTML = '<div class="file-empty">Собираем снимок ресурсов…</div>'; return; }
+    if (maintenanceState.hardwareError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.hardwareError) + '</div>'; return; }
+    const data = maintenanceState.hardwareData; if (!data) return;
+    const volumes = (data.volumes || []).map(volume => '<article class="system-card"><div class="system-name">Диск ' + esc(volume.drive) + '</div><div class="system-value">' + esc(volume.usedPercent + "%") + '</div><div class="section-description">' + esc(formatFileSize(volume.freeBytes)) + ' свободно из ' + esc(formatFileSize(volume.totalBytes)) + '</div></article>').join("");
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Загрузка CPU</div><div class="system-value">' + esc(String(data.cpuPercent)) + '%</div><div class="section-description">Измерение за интервал 300 мс</div></article><article class="system-card"><div class="system-name">Использование RAM</div><div class="system-value">' + esc(String(data.memoryUsedPercent)) + '%</div><div class="section-description">' + esc(formatFileSize(data.memoryAvailableBytes)) + ' доступно из ' + esc(formatFileSize(data.memoryTotalBytes)) + '</div></article></div><div class="feature-grid">' + (volumes || '<div class="file-empty">Фиксированные диски не обнаружены.</div>') + '</div>';
+  }
+
+  function requestDuplicateScan(path) {
+    if (!window.chrome?.webview || !bridgeState.connected || maintenanceState.duplicateLoading) return;
+    const requestedPath = String(path || "").trim();
+    if (!requestedPath || requestedPath.length > 32760) { maintenanceState.duplicateError = "Укажи полный путь к папке."; renderDuplicateFinderBody(); return; }
+    const requestId = "dupes-" + Date.now();
+    maintenanceState.duplicateRequestId = requestId; maintenanceState.duplicatePath = requestedPath;
+    maintenanceState.duplicateLoading = true; maintenanceState.duplicateError = null; maintenanceState.duplicateData = null;
+    renderDuplicateFinderBody();
+    window.chrome.webview.postMessage({ type: "find-duplicate-files", requestId, path: requestedPath });
+  }
+
+  function renderDuplicateFinder() {
+    content.innerHTML = '<section class="workspace-intro"><div class="workspace-icon">⧉</div><div class="workspace-copy"><div class="eyebrow">AUREON / DUPLICATE FINDER</div><h2>Поиск дубликатов</h2><p>Находит полностью совпадающие файлы по SHA-256. Никакие файлы не удаляются и не перемещаются.</p></div><span class="workspace-status">READ ONLY</span></section>' +
+      '<section class="file-toolbar-panel"><div class="file-toolbar"><input id="duplicate-path" type="text" spellcheck="false" placeholder="Например: C:\\Users\\Имя\\Downloads" value="' + esc(maintenanceState.duplicatePath) + '"><button id="duplicate-scan" class="file-toolbar-button primary">Найти дубликаты</button></div><p class="section-description">Лимит 30 000 объектов, 1 ГБ на файл и 4 ГБ суммарного чтения хешируемых файлов. Сканирование может занять время.</p></section>' +
+      '<section id="duplicate-results" class="section-block"><div class="file-empty">Укажи папку для поиска.</div></section>';
+    content.querySelector("#duplicate-scan")?.addEventListener("click", () => requestDuplicateScan(document.getElementById("duplicate-path")?.value || ""));
+    content.querySelector("#duplicate-path")?.addEventListener("keydown", event => { if (event.key === "Enter") requestDuplicateScan(event.currentTarget.value); });
+    renderDuplicateFinderBody();
+  }
+
+  function renderDuplicateFinderBody() {
+    const host = document.getElementById("duplicate-results"); if (!host) return;
+    if (maintenanceState.duplicateLoading) { host.innerHTML = '<div class="file-empty">Сканируем папку и вычисляем SHA-256 совпадающих файлов…</div>'; return; }
+    if (maintenanceState.duplicateError) { host.innerHTML = '<div class="file-empty file-error">' + esc(maintenanceState.duplicateError) + '</div>'; return; }
+    const data = maintenanceState.duplicateData; if (!data) return;
+    const groups = (data.groups || []).map((group, index) => '<article class="system-card"><div class="section-heading"><div><div class="eyebrow">ГРУППА ' + (index + 1) + '</div><h3>' + esc(String(group.copies) + " одинаковых копии") + '</h3></div><span class="workspace-status">' + esc(formatFileSize(group.sizeBytes)) + '</span></div><p class="file-footnote">SHA-256: ' + esc(group.sha256) + '</p>' + (group.files || []).map(path => '<div class="foundation-item"><span>' + esc(path) + '</span></div>').join("") + '</article>').join("");
+    host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Проверено файлов</div><div class="system-value">' + esc(String(data.files)) + '</div></article><article class="system-card"><div class="system-name">Групп дубликатов</div><div class="system-value">' + esc(String(data.groupCount)) + '</div></article><article class="system-card"><div class="system-name">Потенциально повторный объём</div><div class="system-value">' + esc(formatFileSize(data.reclaimableBytes)) + '</div></article><article class="system-card"><div class="system-name">Хешировано файлов</div><div class="system-value">' + esc(String(data.hashedFiles)) + '</div></article></div>' + (data.truncated ? '<p class="file-footnote">Достигнут лимит обхода. Результат частичный.</p>' : '') + (data.hashBudgetReached ? '<p class="file-footnote">Достигнут лимит чтения 4 ГБ для вычисления хешей. Результат частичный.</p>' : '') + (groups || '<div class="file-empty">Совпадающих файлов не найдено.</div>');
+  }
+
   function selectWorkspace(name) {
     if (!allItems.some(item => item[0] === name)) return;
     activeWorkspace = name;
@@ -1702,6 +1923,9 @@
     stopAppControlPolling();
     if (name === "Контроль приложений") renderAppControl();
     else if (name === "Файловый менеджер") renderFileManager();
+    else if (name === "Анализ дисков") renderDiskAnalyzer();
+    else if (name === "Приложения") { renderInstalledApps(); requestInstalledApps(); }
+    else if (name === "Очистка ПК") { renderCleanupManager(); requestCleanupPreview(); }
     else if (name === "Главная") renderDashboard();
     else if (name === "Погода") renderWeather();
     else if (name === "Конвертер" && window.AureonConverter) window.AureonConverter.render(content, esc, toast);
@@ -1710,6 +1934,9 @@
     else if (name === "Инструменты разработчика") renderDeveloperTools();
     else if (name === "Обновления AUREON") { renderUpdates(); if(!updateState.release&&!updateState.loading&&!updateState.error) checkForUpdates(); }
     else if (name === "Производительность") renderPerformance();
+    else if (name === "Монитор оборудования") { renderHardwareMonitor(); requestHardwareSnapshot(); }
+    else if (name === "Сеть") { renderNetworkDiagnostics(); requestNetworkDiagnostics(); }
+    else if (name === "Поиск дубликатов") renderDuplicateFinder();
     else if (name === "Автозагрузка") renderStartupManager();
     else if (name === "Службы Windows") renderServiceManager();
     else if (name === "Расширения и настройки") renderSettings();
@@ -2080,6 +2307,58 @@
         const updated = document.getElementById("hung-window-updated");
         if (updated) updated.textContent = new Date().toLocaleTimeString("ru-RU");
         renderHungWindowRows();
+      } else if (message.type === "network-diagnostics-result" && message.requestId === maintenanceState.networkRequestId) {
+        maintenanceState.networkRequestId = null;
+        maintenanceState.networkLoading = false;
+        maintenanceState.networkData = message.ok && message.data?.complete ? message.data : null;
+        maintenanceState.networkError = maintenanceState.networkData ? null : (message.data?.error || message.error || "Не удалось получить сведения о сети.");
+        renderNetworkDiagnosticsBody();
+      } else if (message.type === "hardware-snapshot-result" && message.requestId === maintenanceState.hardwareRequestId) {
+        maintenanceState.hardwareRequestId = null;
+        maintenanceState.hardwareLoading = false;
+        maintenanceState.hardwareData = message.ok && message.data?.complete ? message.data : null;
+        maintenanceState.hardwareError = maintenanceState.hardwareData ? null : (message.data?.error || message.error || "Не удалось получить сведения об оборудовании.");
+        renderHardwareMonitorBody();
+      } else if (message.type === "duplicate-files-result" && message.requestId === maintenanceState.duplicateRequestId) {
+        maintenanceState.duplicateRequestId = null;
+        maintenanceState.duplicateLoading = false;
+        maintenanceState.duplicateData = message.ok && message.data?.complete ? message.data : null;
+        maintenanceState.duplicateError = maintenanceState.duplicateData ? null : (message.data?.error || message.error || "Не удалось проверить папку на дубликаты.");
+        renderDuplicateFinderBody();
+      } else if (message.type === "installed-apps-result" && message.requestId === maintenanceState.appsRequestId) {
+        maintenanceState.appsRequestId = null;
+        maintenanceState.appsLoading = false;
+        if (message.ok && Array.isArray(message.data?.apps)) {
+          maintenanceState.appsData = message.data.apps;
+          maintenanceState.appsComplete = Boolean(message.data.complete);
+          maintenanceState.appsError = null;
+        } else maintenanceState.appsError = message.data?.error || message.error || "Не удалось получить список программ.";
+        renderInstalledAppsBody();
+      } else if (message.type === "disk-analysis-result" && message.requestId === maintenanceState.analysisRequestId) {
+        maintenanceState.analysisRequestId = null;
+        maintenanceState.analysisLoading = false;
+        maintenanceState.analysis = message.ok ? message.data : null;
+        maintenanceState.analysisError = message.ok ? null : (message.error || "Не удалось выполнить анализ папки.");
+        renderDiskAnalysisBody();
+      } else if (message.type === "cleanup-preview-result" && message.requestId === maintenanceState.cleanupPreviewRequestId) {
+        maintenanceState.cleanupPreviewRequestId = null;
+        maintenanceState.cleanupLoading = false;
+        if (message.ok && message.data?.complete) {
+          maintenanceState.cleanupPreview = message.data;
+          maintenanceState.cleanupError = null;
+        } else maintenanceState.cleanupError = message.data?.error || message.error || "Не удалось просканировать временные файлы.";
+        renderCleanupManagerBody();
+      } else if (message.type === "cleanup-result" && message.requestId === maintenanceState.cleanupRequestId) {
+        maintenanceState.cleanupRequestId = null;
+        if (message.ok && message.data?.complete) {
+          maintenanceState.cleanupPreview = null;
+          maintenanceState.cleanupError = null;
+          toast("В Корзину перемещено " + (message.data.removedFiles || 0) + " из " + (message.data.eligibleFiles || 0) + " файлов.");
+          requestCleanupPreview();
+        } else {
+          maintenanceState.cleanupError = message.data?.error || message.error || "Очистка завершилась с ошибкой.";
+          renderCleanupManagerBody();
+        }
       } else if (message.type === "file-browser-result" && message.requestId === bridgeState.fileBrowserRequestId) {
         bridgeState.fileLoading = false;
         if (message.ok && message.data && message.data.complete && Array.isArray(message.data.entries) && Array.isArray(message.data.drives)) {

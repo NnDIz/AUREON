@@ -22,6 +22,7 @@
 #include "service_manager.h"
 #include "app_control.h"
 #include "file_manager.h"
+#include "maintenance_manager.h"
 #include "personalization_manager.h"
 #include "power_manager.h"
 
@@ -43,6 +44,7 @@ namespace {
     constexpr UINT WM_APP_APP_CONTROL_SCAN_RESULT = WM_APP + 0x37;
     constexpr UINT WM_APP_FILE_SCAN_RESULT = WM_APP + 0x38;
     constexpr UINT WM_APP_FILE_ACTION_RESULT = WM_APP + 0x39;
+    constexpr UINT WM_APP_MAINTENANCE_RESULT = WM_APP + 0x3A;
     struct ProcessScanResult { std::wstring requestId; std::wstring data; };
     struct ProcessActionResult { std::wstring requestId; std::wstring data; };
     struct StartupScanResult { std::wstring requestId; std::wstring data; };
@@ -52,6 +54,7 @@ namespace {
     struct AppControlScanResult { std::wstring requestId; std::wstring responseType; std::wstring data; };
     struct FileBrowserResult { std::wstring requestId; std::wstring data; };
     struct FileActionResult { std::wstring requestId; std::wstring data; };
+    struct MaintenanceResult { std::wstring requestId; std::wstring responseType; std::wstring data; };
     std::thread g_processWorker;
     std::thread g_actionWorker;
     std::thread g_startupWorker;
@@ -62,6 +65,7 @@ namespace {
     std::thread g_resourceScanWorker;
     std::thread g_fileScanWorker;
     std::thread g_fileActionWorker;
+    std::thread g_maintenanceWorker;
     std::atomic<bool> g_shuttingDown{ false };
     struct GlobalHotkey { int id = 0; UINT modifiers = 0; UINT virtualKey = 0; std::wstring combo; std::wstring action; };
     std::vector<GlobalHotkey> g_globalHotkeys;
@@ -243,8 +247,7 @@ namespace {
                     const long number = std::wcstol(part.c_str() + 1, &tail, 10);
                     if (!tail || *tail != L'\0' || number < 1 || number > 12) return false;
                     virtualKey = VK_F1 + static_cast<UINT>(number - 1);
-                } else return false;
-                hasKey = true;
+                } else return false;                hasKey = true;
             }
             if (end == std::wstring::npos) break;
             start = end + 1;
@@ -443,7 +446,8 @@ namespace {
             type != L"get-file-browser" && type != L"delete-file" &&
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
             type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
-            type != L"get-battery-status" && type != L"launch-updater") return S_OK;
+            type != L"get-battery-status" && type != L"launch-updater" &&
+            type != L"get-disk-analysis" && type != L"get-cleanup-preview" && type != L"run-safe-cleanup" && type != L"get-installed-apps" && type != L"get-network-diagnostics" && type != L"get-hardware-snapshot" && type != L"find-duplicate-files") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
@@ -492,8 +496,7 @@ namespace {
         if (type == L"start-service" || type == L"stop-service" ||
             type == L"restart-service" || type == L"set-service-startup" ||
             type == L"restore-service-startup") {
-            const auto serviceId = ReadJsonString(message, L"itemId");
-            const auto action = type == L"start-service" ? L"start" :
+            const auto serviceId = ReadJsonString(message, L"itemId");            const auto action = type == L"start-service" ? L"start" :
                 (type == L"stop-service" ? L"stop" : L"restart");
             const auto startupType = ReadJsonString(message, L"startupType");
             if (!ValidServiceToken(serviceId) || !ReadJsonBoolean(message, L"confirmed") ||
@@ -637,6 +640,65 @@ namespace {
             return S_OK;
         }
 
+        if (type == L"get-disk-analysis" || type == L"get-cleanup-preview" || type == L"run-safe-cleanup" ||
+            type == L"get-installed-apps" || type == L"get-network-diagnostics" ||
+            type == L"get-hardware-snapshot" || type == L"find-duplicate-files") {
+            const bool isAnalysis = type == L"get-disk-analysis";
+            const bool isCleanup = type == L"run-safe-cleanup";
+            const bool isApps = type == L"get-installed-apps";
+            const bool isNetwork = type == L"get-network-diagnostics";
+            const bool isHardware = type == L"get-hardware-snapshot";
+            const bool isDuplicates = type == L"find-duplicate-files";
+            const auto requestedPath = ReadJsonString(message, L"path");
+            if (((isAnalysis || isDuplicates) && (requestedPath.empty() || requestedPath.size() > 32760 || requestedPath.find(L'\0') != std::wstring::npos)) ||
+                (isCleanup && !ReadJsonBoolean(message, L"confirmed"))) {
+                const std::wstring responseType = isAnalysis ? L"disk-analysis-result" :
+                    (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" :
+                    (isNetwork ? L"network-diagnostics-result" : (isHardware ? L"hardware-snapshot-result" :
+                    (isDuplicates ? L"duplicate-files-result" : L"cleanup-preview-result")))));
+                const std::wstring response = L"{\"type\":\"" + responseType + L"\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"invalid_request\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            try {
+                if (g_maintenanceWorker.joinable()) g_maintenanceWorker.join();
+                g_maintenanceWorker = std::thread([targetWindow, requestId, requestedPath, isAnalysis, isCleanup, isApps, isNetwork, isHardware, isDuplicates]() {
+                    auto result = std::make_unique<MaintenanceResult>();
+                    result->requestId = requestId;
+                    result->responseType = isAnalysis ? L"disk-analysis-result" :
+                        (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" :
+                        (isNetwork ? L"network-diagnostics-result" : (isHardware ? L"hardware-snapshot-result" :
+                        (isDuplicates ? L"duplicate-files-result" : L"cleanup-preview-result")))));
+                    try {
+                        const std::string data = isAnalysis ? aureon::BuildDiskAnalysisJson(requestedPath) :
+                            (isCleanup ? aureon::ExecuteSafeCleanupJson() : (isApps ? aureon::BuildInstalledAppsJson() :
+                            (isNetwork ? aureon::BuildNetworkDiagnosticsJson() : (isHardware ? aureon::BuildHardwareSnapshotJson() :
+                            (isDuplicates ? aureon::BuildDuplicateFinderJson(requestedPath) : aureon::BuildCleanupPreviewJson())))));
+                        result->data = Utf8ToWide(data);
+                        if (result->data.empty()) result->data = L"{\"complete\":false,\"error\":\"collection_failed\"}";
+                    } catch (...) {
+                        result->data = L"{\"complete\":false,\"error\":\"operation_failed\"}";
+                    }
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_MAINTENANCE_RESULT, 0, reinterpret_cast<LPARAM>(rawResult)))
+                        delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring responseType = isAnalysis ? L"disk-analysis-result" :
+                    (isCleanup ? L"cleanup-result" : (isApps ? L"installed-apps-result" :
+                    (isNetwork ? L"network-diagnostics-result" : (isHardware ? L"hardware-snapshot-result" :
+                    (isDuplicates ? L"duplicate-files-result" : L"cleanup-preview-result")))));
+                const std::wstring response = L"{\"type\":\"" + responseType + L"\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"could_not_start_operation\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+            return S_OK;
+        }
+
         if (type == L"get-file-browser") {
             const auto requestedPath = ReadJsonString(message, L"path");
             if (requestedPath.size() > 32760 || requestedPath.find(L'\0') != std::wstring::npos) {
@@ -699,8 +761,7 @@ namespace {
                     auto* rawResult = result.release();
                     if (!PostMessageW(targetWindow, WM_APP_FILE_ACTION_RESULT, 0, reinterpret_cast<LPARAM>(rawResult)))
                         delete rawResult;
-                });
-            } catch (...) {
+                });            } catch (...) {
                 const std::wstring response = L"{\"type\":\"file-delete-result\",\"requestId\":\"" + requestId +
                     L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
                 sender->PostWebMessageAsJson(response.c_str());
@@ -949,8 +1010,7 @@ namespace {
                 sender->PostWebMessageAsJson(response.c_str());
             }
         } else if (type == L"get-system-info") {
-            aureon::LogEvent("info", "system", "system.info.requested", "System inventory requested");
-            const std::wstring data = Utf8ToWide(aureon::BuildSystemInfoJson());
+            aureon::LogEvent("info", "system", "system.info.requested", "System inventory requested");            const std::wstring data = Utf8ToWide(aureon::BuildSystemInfoJson());
             if (data.empty()) {
                 SendError(requestId, L"Could not collect system information");
                 aureon::LogEvent("error", "system", "system.info.failed", "System inventory collection failed");
@@ -1073,6 +1133,29 @@ namespace {
             }
             return 0;
         }
+        case WM_APP_MAINTENANCE_RESULT: {
+            std::unique_ptr<MaintenanceResult> result(reinterpret_cast<MaintenanceResult*>(lParam));
+            if (result && g_webView && !g_shuttingDown.load()) {
+                const auto mode = ReadJsonString(result->data, L"mode");
+                const bool success = mode == L"executed" || ReadJsonBoolean(result->data, L"complete");
+                const char* maintenanceCategory =
+                    result->responseType == L"network-diagnostics-result" ? "network" :
+                    (result->responseType == L"hardware-snapshot-result" ? "hardware" :
+                    (result->responseType == L"duplicate-files-result" ? "duplicates" : "maintenance"));
+                const char* maintenanceEvent =
+                    result->responseType == L"disk-analysis-result" ? "disk.analysis.completed" :
+                    (result->responseType == L"cleanup-result" ? "cleanup.completed" :
+                    (result->responseType == L"network-diagnostics-result" ? "network.diagnostics.completed" :
+                    (result->responseType == L"hardware-snapshot-result" ? "hardware.snapshot.completed" :
+                    (result->responseType == L"duplicate-files-result" ? "duplicates.scan.completed" : "cleanup.preview.completed"))));
+                aureon::LogEvent(success ? "info" : "warning", maintenanceCategory, maintenanceEvent,
+                    "Maintenance operation completed");
+                const std::wstring response = L"{\"type\":\"" + result->responseType + L"\",\"requestId\":\"" +
+                    result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
+                g_webView->PostWebMessageAsJson(response.c_str());
+            }
+            return 0;
+        }
         case WM_APP_FILE_ACTION_RESULT: {
             std::unique_ptr<FileActionResult> result(reinterpret_cast<FileActionResult*>(lParam));
             if (result && g_webView && !g_shuttingDown.load()) {
@@ -1160,9 +1243,10 @@ namespace {
             if (g_resourceScanWorker.joinable()) g_resourceScanWorker.join();
             if (g_fileScanWorker.joinable()) g_fileScanWorker.join();
             if (g_fileActionWorker.joinable()) g_fileActionWorker.join();
+            if (g_maintenanceWorker.joinable()) g_maintenanceWorker.join();
             {
                 MSG pending{};
-                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_FILE_ACTION_RESULT, PM_REMOVE)) {
+                while (PeekMessageW(&pending, hwnd, WM_APP_PROCESS_RESULT, WM_APP_MAINTENANCE_RESULT, PM_REMOVE)) {
                     if (pending.message == WM_APP_PROCESS_RESULT)
                         delete reinterpret_cast<ProcessScanResult*>(pending.lParam);
                     else if (pending.message == WM_APP_ACTION_RESULT)
@@ -1181,8 +1265,9 @@ namespace {
                         delete reinterpret_cast<FileBrowserResult*>(pending.lParam);
                     else if (pending.message == WM_APP_FILE_ACTION_RESULT)
                         delete reinterpret_cast<FileActionResult*>(pending.lParam);
-                }
-            }
+                    else if (pending.message == WM_APP_MAINTENANCE_RESULT)
+                        delete reinterpret_cast<MaintenanceResult*>(pending.lParam);
+                }            }
             aureon::LogEvent("info", "application", "application.closed", "AUREON window closed");
             g_webView.Reset();
             g_controller.Reset();

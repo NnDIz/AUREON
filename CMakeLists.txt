@@ -70,6 +70,7 @@ add_executable(aureon WIN32
     src/file_manager.cpp
     src/personalization_manager.cpp
     src/power_manager.cpp
+    src/maintenance_manager.cpp
 )
 target_include_directories(aureon PRIVATE "${WEBVIEW2_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(aureon PRIVATE
@@ -86,6 +87,8 @@ target_link_libraries(aureon PRIVATE
     shell32
     comdlg32
     powrprof
+    iphlpapi
+    ws2_32
     uuid
 )
 
