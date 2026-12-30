@@ -1477,7 +1477,7 @@
       const searchResult = event.target.closest("[data-file-search-path]");
       if (searchResult) {
         const parts = searchResult.dataset.fileSearchPath.split(/[\\\\/]/); parts.pop();
-        requestFileBrowser(parts.join("\\\\") || bridgeState.filePath); return;
+        requestFileBrowser(parts.join("\\") || bridgeState.filePath); return;
       }
       if (event.target.closest("#file-open-selected")) {
         const item = bridgeState.fileSelected;
