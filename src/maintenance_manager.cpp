@@ -123,7 +123,7 @@ namespace {
                 ++visited;
                 const auto status = it->symlink_status(ec);
                 if (ec) { ec.clear(); continue; }
-                if (fs::is_symlink(status) || (it->status(ec).type() == fs::file_type::not_found)) {
+                if (fs::is_symlink(status) || status.type() == fs::file_type::not_found) {
                     it.disable_recursion_pending();
                     continue;
                 }
