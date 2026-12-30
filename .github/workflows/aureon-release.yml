@@ -83,8 +83,8 @@ jobs:
         with:
           name: AUREON-windows-x64-preview
           path: |
-            \${{ env.PACKAGE_ZIP }}
-            \${{ env.PACKAGE_ZIP }}.sha256
+            ${{ env.PACKAGE_ZIP }}
+            ${{ env.PACKAGE_ZIP }}.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -93,8 +93,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          prerelease: \${{ contains(github.ref_name, '-') }}
-          make_latest: \${{ !contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
           files: |
-            \${{ env.PACKAGE_ZIP }}
-            \${{ env.PACKAGE_ZIP }}.sha256
+            ${{ env.PACKAGE_ZIP }}
+            ${{ env.PACKAGE_ZIP }}.sha256
