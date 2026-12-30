@@ -13,6 +13,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <filesystem>
+#include <iterator>
 #include <map>
 #include <sstream>
 #include <string>
