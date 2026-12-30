@@ -192,6 +192,25 @@ namespace {
             (pos + 4 == json.size() || json[pos + 4] == L',' || json[pos + 4] == L'}');
     }
 
+    unsigned long long ReadJsonUnsigned(const std::wstring& json, const std::wstring& key)
+    {
+        const std::wstring token = L"\"" + key + L"\"";
+        const auto keyPos = json.find(token);
+        if (keyPos == std::wstring::npos) return 0;
+        auto pos = json.find(L':', keyPos + token.size());
+        if (pos == std::wstring::npos) return 0;
+        ++pos;
+        while (pos < json.size() && iswspace(json[pos])) ++pos;
+        if (pos >= json.size() || json[pos] < L'0' || json[pos] > L'9') return 0;
+        unsigned long long value = 0;
+        while (pos < json.size() && json[pos] >= L'0' && json[pos] <= L'9') {
+            const unsigned digit = static_cast<unsigned>(json[pos++] - L'0');
+            if (value > (ULLONG_MAX - digit) / 10) return ULLONG_MAX;
+            value = value * 10 + digit;
+        }
+        return value;
+    }
+
     std::wstring EscapeJsonString(const std::wstring& value)
     {
         std::wstring result;
@@ -1122,7 +1141,7 @@ namespace {
                 requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
             sender->PostWebMessageAsJson(response.c_str());
         } else if (type == L"get-recent-events") {
-            const std::wstring data = Utf8ToWide(aureon::ReadRecentEventsJson(20));
+            const std::wstring data = Utf8ToWide(aureon::ReadRecentEventsJson(50));
             const std::wstring response = L"{\"type\":\"recent-events-result\",\"requestId\":\"" +
                 requestId + L"\",\"ok\":true,\"data\":" + data + L"}";
             sender->PostWebMessageAsJson(response.c_str());
@@ -1251,8 +1270,25 @@ namespace {
                     (result->responseType == L"network-diagnostics-result" ? "network.diagnostics.completed" :
                     (result->responseType == L"hardware-snapshot-result" ? "hardware.snapshot.completed" :
                     (result->responseType == L"duplicate-files-result" ? "duplicates.scan.completed" : "cleanup.preview.completed")))));
+                std::string maintenanceMessage = "Maintenance operation completed";
+                if (result->responseType == L"cleanup-result") {
+                    if (mode == L"executed") {
+                        maintenanceMessage = "Очистка: в Корзину перемещено " +
+                            std::to_string(ReadJsonUnsigned(result->data, L"removedFiles")) + " файлов, " +
+                            std::to_string(ReadJsonUnsigned(result->data, L"removedBytes")) + " байт";
+                    } else {
+                        maintenanceMessage = "Предпросмотр очистки: доступно " +
+                            std::to_string(ReadJsonUnsigned(result->data, L"eligibleFiles")) + " файлов, " +
+                            std::to_string(ReadJsonUnsigned(result->data, L"eligibleBytes")) + " байт";
+                    }
+                } else if (result->responseType == L"disk-analysis-result") {
+                    maintenanceMessage = "Анализ папки: " +
+                        std::to_string(ReadJsonUnsigned(result->data, L"files")) + " файлов, " +
+                        std::to_string(ReadJsonUnsigned(result->data, L"directories")) + " папок, " +
+                        std::to_string(ReadJsonUnsigned(result->data, L"totalBytes")) + " байт";
+                }
                 aureon::LogEvent(success ? "info" : "warning", maintenanceCategory, maintenanceEvent,
-                    "Maintenance operation completed");
+                    maintenanceMessage);
                 const std::wstring response = L"{\"type\":\"" + result->responseType + L"\",\"requestId\":\"" +
                     result->requestId + L"\",\"ok\":true,\"data\":" + result->data + L"}";
                 g_webView->PostWebMessageAsJson(response.c_str());
