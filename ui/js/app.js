@@ -39,7 +39,8 @@
       ["Уведомления и события", "◌", "events"],
       ["Инструменты разработчика", "</>", "developer"],
       ["Расширения и настройки", "⚙", "settings"],
-      ["Доп. функции", "✦", "extras"]
+      ["Доп. функции", "✦", "extras"],
+      ["Обновления AUREON", "↻", "updates"]
     ]}
   ];
 
@@ -126,6 +127,7 @@
     "AUREON Vault": ["Локальное защищённое хранилище", "Храните учётные данные локально. Доступ к секретам должен проходить через Windows Hello и явное подтверждение.", ["Зашифрованное хранилище","Windows Hello","Браузерное расширение","Журнал доступа"]],
     "AI-ассистент AUREON": ["Управление компьютером на естественном языке", "Ассистент сможет объяснять состояние системы и предлагать действия, которые пользователь предварительно подтверждает.", ["Текстовые команды","Голосовой ввод","План действий","Подтверждение операций"]],
     "Органайзер и профили": ["Наборы настроек под разные задачи", "Сохраняйте профили системы и переключайтесь между рабочими конфигурациями.", ["Профили ПК","Наборы настроек","Быстрое переключение","Импорт и экспорт"]],
+    "Обновления AUREON": ["Центр обновлений приложения", "Проверяйте актуальную версию AUREON через официальный GitHub Releases, изучайте заметки и скачивайте опубликованные сборки.", ["Проверка версии","Заметки релиза","Загрузка официальной сборки","Проверка доступности обновлений"]],
     "Уведомления и события": ["Единая история событий", "Собирайте важные уведомления модулей, ошибки и результаты операций в одном журнале.", ["Центр уведомлений","События системы","Ошибки модулей","Фильтры и поиск"]],
     "Инструменты разработчика": ["Диагностика и техническая информация", "Инструменты для просмотра логов, проверки модулей и анализа работы самого AUREON.", ["Журнал приложения","Состояние модулей","Диагностический экспорт","Информация о сборке"]],
     "Расширения и настройки": ["Настройка AUREON", "Персонализируйте интерфейс, выберите стартовый раздел и управляйте уведомлениями. Настройки хранятся локально.", ["Цветовая схема и плотность","Анимации интерфейса","Стартовый раздел","Всплывающие уведомления"]],
@@ -147,6 +149,9 @@
     "AUREON Vault": "Спецификация",
     "Конвертер": "Готов · локально",
     "Уведомления и события": "Подключено · SQLite",
+    "Органайзер и профили": "Локально · профили",
+    "Инструменты разработчика": "Подключено · диагностика",
+    "Обновления AUREON": "GitHub Releases",
     "Службы Windows": "Подключено · Windows",
     "Файловый менеджер": "Подключено · Windows",
     "Расширения и настройки": "Подключено · локально"
@@ -1558,6 +1563,80 @@
     paint();
   }
 
+
+  const AUREON_VERSION = "0.18.0";
+  const UPDATE_ENDPOINT = "https://api.github.com/repos/NnDIz/AUREON/releases/latest";
+  let updateState = { loading:false, checkedAt:null, release:null, error:null };
+  function compareVersions(a,b) {
+    const parse=value=>String(value||"").replace(/^v/i,"").split(/[+-]/,1)[0].split(".").map(x=>Number.parseInt(x,10)||0);
+    const left=parse(a), right=parse(b);
+    for(let i=0;i<Math.max(left.length,right.length);i++){const delta=(left[i]||0)-(right[i]||0);if(delta!==0)return delta>0?1:-1;}
+    return 0;
+  }
+  async function checkForUpdates() {
+    if(updateState.loading)return;
+    updateState.loading=true;updateState.error=null;
+    if(activeWorkspace==="Обновления AUREON")renderUpdates();
+    try{
+      const response=await fetch(UPDATE_ENDPOINT,{headers:{Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},cache:"no-store"});
+      if(response.status===404)throw new Error("На GitHub пока нет опубликованного стабильного релиза. Проверка доступна, как только появится Release.");
+      if(!response.ok)throw new Error("GitHub вернул HTTP "+response.status+". Проверь подключение и повтори попытку.");
+      const release=await response.json();
+      if(!release||!release.tag_name||!Array.isArray(release.assets))throw new Error("GitHub вернул неполные сведения о релизе.");
+      updateState.release=release;updateState.checkedAt=new Date();updateState.error=null;
+    }catch(error){updateState.error=error&&error.message?error.message:"Не удалось проверить обновления.";}
+    finally{updateState.loading=false;if(activeWorkspace==="Обновления AUREON")renderUpdates();}
+  }
+  function renderUpdates() {
+    const release=updateState.release, comparison=release?compareVersions(release.tag_name,AUREON_VERSION):0;
+    const zip=release?.assets?.find(a=>/windows.*x64.*\.zip$|aureon.*\.zip$/i.test(a.name))||release?.assets?.find(a=>/\.zip$/i.test(a.name));
+    const checksum=release?.assets?.find(a=>/\.sha256$|checksums?\.txt$/i.test(a.name));
+    const checked=updateState.checkedAt?updateState.checkedAt.toLocaleString("ru-RU"):"Ещё не проверяли";
+    const status=updateState.loading?"Проверяем GitHub Releases…":updateState.error?"Не удалось проверить":!release?"Проверка ещё не запускалась":comparison>0?"Доступна новая версия":comparison===0?"Установлена последняя версия":"Установлена версия новее опубликованной";
+    content.innerHTML='<section class="workspace-intro"><div class="workspace-icon">↻</div><div class="workspace-copy"><div class="eyebrow">AUREON / RELEASE CHANNEL</div><h2>Центр обновлений</h2><p>Проверка официальных релизов AUREON на GitHub. Никакие файлы не устанавливаются автоматически и без подтверждения.</p></div><span class="workspace-status">OFFICIAL SOURCE</span></section>'+
+      '<section class="update-version-grid"><article class="update-version-card"><span>УСТАНОВЛЕННАЯ ВЕРСИЯ</span><strong>v'+AUREON_VERSION+'</strong><small>Текущая сборка</small></article><article class="update-version-card"><span>СОСТОЯНИЕ ОБНОВЛЕНИЯ</span><strong>'+esc(status)+'</strong><small>Последняя проверка: '+esc(checked)+'</small></article></section>'+
+      (updateState.error?'<div class="update-error">'+esc(updateState.error)+'</div>':'')+
+      (release?'<section class="update-release-card"><div class="update-release-heading"><div><div class="eyebrow">ПОСЛЕДНИЙ РЕЛИЗ</div><h2>'+esc(release.name||release.tag_name)+'</h2></div><span class="update-tag">'+esc(release.tag_name)+'</span></div><p class="update-release-meta">Опубликован: '+esc(release.published_at?new Date(release.published_at).toLocaleString("ru-RU"):"дата не указана")+' · '+(release.prerelease?"Предварительный релиз":"Стабильный релиз")+'</p><pre class="update-release-notes">'+esc((release.body||"Автор не добавил описание релиза.").slice(0,12000))+'</pre><div class="update-downloads">'+(zip?'<a class="update-download-link" href="'+esc(zip.browser_download_url)+'" target="_blank" rel="noopener noreferrer">Скачать '+esc(zip.name)+' · '+esc((zip.size/1048576).toFixed(1))+' МБ</a>':'<span class="update-no-asset">В релизе нет ZIP-сборки AUREON.</span>')+(checksum?'<a class="update-checksum-link" href="'+esc(checksum.browser_download_url)+'" target="_blank" rel="noopener noreferrer">Файл контрольной суммы</a>':'')+'<a class="update-release-link" href="'+esc(release.html_url)+'" target="_blank" rel="noopener noreferrer">Открыть страницу релиза</a></div></section>':'<section class="update-empty">Нажми «Проверить обновления», чтобы получить сведения из официального репозитория AUREON.</section>')+
+      '<div class="update-actions"><button type="button" id="update-check-button" '+(updateState.loading?"disabled":"")+'>'+(updateState.loading?"Проверяем…":"Проверить обновления")+'</button>'+(release?'<a href="'+esc(release.html_url)+'" target="_blank" rel="noopener noreferrer">Открыть GitHub Releases</a>':'')+'</div>'+
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Безопасность установки</strong><p>Сейчас модуль выполняет проверку релиза и открывает официальные файлы для скачивания. Автоматическая установка, проверка SHA-256 перед применением, резервная копия и откат ещё не подключены. Не заменяй файлы работающей программы вручную.</p></div></section>';
+    const button=document.getElementById("update-check-button");if(button)button.addEventListener("click",checkForUpdates);
+  }
+  function loadProfiles(){
+    try{const value=JSON.parse(localStorage.getItem("aureon.profiles.v1")||"[]");return Array.isArray(value)?value.filter(x=>x&&typeof x.name==="string"&&typeof x.startPage==="string"&&allItems.some(item=>item[0]===x.startPage)):[];}catch(_){return [];}
+  }
+  function saveProfiles(profiles){try{localStorage.setItem("aureon.profiles.v1",JSON.stringify(profiles));return true;}catch(_){toast("Не удалось сохранить профили в локальном хранилище.");return false;}}
+  function renderProfiles(){
+    const profiles=loadProfiles();
+    const cards=profiles.length?profiles.map((p,i)=>'<article class="profile-card"><div class="profile-card-top"><span class="profile-index">PROFILE '+String(i+1).padStart(2,"0")+'</span><span class="profile-current">'+(p.startPage===activeWorkspace?"Текущий раздел":"Сохранён")+'</span></div><h3>'+esc(p.name)+'</h3><p>'+esc(p.description||"Персональный профиль AUREON")+'</p><div class="profile-start">Стартовый раздел: <strong>'+esc(p.startPage)+'</strong></div><div class="profile-actions"><button type="button" data-profile-open="'+esc(p.id)+'">Активировать</button><button type="button" class="profile-delete" data-profile-delete="'+esc(p.id)+'">Удалить</button></div></article>').join(""):'<div class="profile-empty">Пока нет профилей. Создай первый набор быстрого доступа.</div>';
+    content.innerHTML='<section class="workspace-intro"><div class="workspace-icon">▣</div><div class="workspace-copy"><div class="eyebrow">AUREON / PERSONAL WORKSPACES</div><h2>Органайзер и профили</h2><p>Сохраняй наборы рабочих сценариев AUREON с разными стартовыми разделами. Профили хранятся локально в WebView2.</p></div><span class="workspace-status">LOCAL STORAGE</span></section>'+
+      '<section class="profile-create-panel"><div><div class="eyebrow">НОВЫЙ ПРОФИЛЬ</div><h2>Сохранить текущий сценарий</h2><p>Профиль запомнит выбранный стартовый раздел AUREON.</p></div><label>Название<input id="profile-name" maxlength="40" placeholder="Например, Учёба или Работа"></label><label>Описание<input id="profile-description" maxlength="100" placeholder="Необязательно"></label><button type="button" id="profile-create">Сохранить профиль</button></section>'+
+      '<section class="section-block"><div class="section-heading"><div><div class="eyebrow">МОИ НАБОРЫ</div><h2>Сохранённые профили</h2></div><span class="section-hint">'+profiles.length+' профилей</span></div><div class="profile-grid">'+cards+'</div></section>'+
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Что сохраняется</strong><p>На этом этапе профиль хранит название, описание и стартовый раздел приложения. Он не меняет параметры Windows, автозагрузку или системные службы. Экспорт и импорт профилей добавим отдельно.</p></div></section>';
+    document.getElementById("profile-create").addEventListener("click",()=>{
+      const name=document.getElementById("profile-name").value.trim(),description=document.getElementById("profile-description").value.trim();
+      if(!name){toast("Укажи название профиля.");return;}
+      if(name.length>40||description.length>100){toast("Слишком длинное название или описание.");return;}
+      const next=loadProfiles();
+      if(next.some(p=>p.name.toLocaleLowerCase("ru")===name.toLocaleLowerCase("ru"))){toast("Профиль с таким названием уже существует.");return;}
+      next.push({id:"profile-"+Date.now(),name,description,startPage:activeWorkspace,createdAt:new Date().toISOString()});
+      if(saveProfiles(next)){toast("Профиль сохранён.");renderProfiles();}
+    });
+    content.querySelectorAll("[data-profile-open]").forEach(button=>button.addEventListener("click",()=>{const p=loadProfiles().find(x=>x.id===button.dataset.profileOpen);if(p)selectWorkspace(p.startPage);}));
+    content.querySelectorAll("[data-profile-delete]").forEach(button=>button.addEventListener("click",()=>{if(!window.confirm("Удалить этот профиль?"))return;const next=loadProfiles().filter(p=>p.id!==button.dataset.profileDelete);if(saveProfiles(next)){toast("Профиль удалён.");renderProfiles();}}));
+  }
+  function renderDeveloperTools(){
+    const diagnostic={application:{name:"AUREON",version:AUREON_VERSION,platform:"Windows 10/11 x64",ui:"WebView2"},bridge:{connected:bridgeState.connected,databaseReady:bridgeState.databaseReady},system:bridgeState.info||null,eventJournal:{loaded:Array.isArray(bridgeState.recentEvents),entries:Array.isArray(bridgeState.recentEvents)?bridgeState.recentEvents.length:0,recent:bridgeState.recentEvents||[]},generatedAt:new Date().toISOString()};
+    const json=JSON.stringify(diagnostic,null,2);
+    content.innerHTML='<section class="workspace-intro"><div class="workspace-icon">&lt;/&gt;</div><div class="workspace-copy"><div class="eyebrow">AUREON / DIAGNOSTICS</div><h2>Инструменты разработчика</h2><p>Техническая информация о приложении, состоянии нативного моста и доступном журнале событий. Экспорт не содержит паролей или содержимого пользовательских файлов.</p></div><span class="workspace-status">READ ONLY</span></section>'+
+      '<section class="developer-status-grid"><article><span>ВЕРСИЯ</span><strong>'+AUREON_VERSION+'</strong></article><article><span>НАТИВНЫЙ МОСТ</span><strong>'+(bridgeState.connected?"Подключён":"Не подключён")+'</strong></article><article><span>БАЗА SQLITE</span><strong>'+(bridgeState.databaseReady?"Готова":"Недоступна")+'</strong></article><article><span>СОБЫТИЯ</span><strong>'+diagnostic.eventJournal.entries+'</strong></article></section>'+
+      '<section class="developer-toolbar"><button type="button" id="developer-refresh">Обновить сведения</button><button type="button" id="developer-copy">Копировать JSON</button><button type="button" id="developer-export">Экспортировать отчёт</button></section>'+
+      '<section class="developer-json-panel"><div class="section-heading"><div><div class="eyebrow">DIAGNOSTIC SNAPSHOT</div><h2>Снимок состояния</h2></div><span class="section-hint">Только чтение</span></div><pre>'+esc(json)+'</pre></section>'+
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Ограничения отчёта</strong><p>Отчёт включает только сведения, которые уже доступны интерфейсу. Он не собирает полный список процессов, файлы пользователя, пароли, историю браузера или содержимое других приложений.</p></div></section>';
+    document.getElementById("developer-refresh").addEventListener("click",()=>{requestSystemInfo();requestRecentEvents();toast("Запрашиваем свежую диагностику…");});
+    document.getElementById("developer-copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(json);toast("Диагностика скопирована.");}catch(_){toast("Буфер обмена недоступен. Используй экспорт отчёта.");}});
+    document.getElementById("developer-export").addEventListener("click",()=>{const blob=new Blob([json],{type:"application/json;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="aureon-diagnostics-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast("Подготовлен диагностический JSON-отчёт.");});
+  }
+
   function renderWorkspace(name) {
     const meta = descriptions[name] || ["Рабочее пространство AUREON", "Раздел будет развиваться как независимый модуль единого центра управления.", ["Обзор","Инструменты","Настройки","История"]];
     const status = statusByWorkspace[name] || "Планируется";
@@ -1598,6 +1677,9 @@
     else if (name === "Погода") renderWeather();
     else if (name === "Конвертер" && window.AureonConverter) window.AureonConverter.render(content, esc, toast);
     else if (name === "Уведомления и события") renderEventsCenter();
+    else if (name === "Органайзер и профили") renderProfiles();
+    else if (name === "Инструменты разработчика") renderDeveloperTools();
+    else if (name === "Обновления AUREON") { renderUpdates(); if(!updateState.release&&!updateState.loading&&!updateState.error) checkForUpdates(); }
     else if (name === "Производительность") renderPerformance();
     else if (name === "Автозагрузка") renderStartupManager();
     else if (name === "Службы Windows") renderServiceManager();
