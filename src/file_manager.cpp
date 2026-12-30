@@ -565,8 +565,19 @@ std::string FileOperationJson(const std::wstring& sourcePath, const std::wstring
     if (targetParent.empty() || IsProtectedLocation(targetParent)) return result(L"destination_protected");
     const DWORD targetAttributes = GetFileAttributesW(target.c_str());
     if (targetAttributes != INVALID_FILE_ATTRIBUTES) return result(L"destination_exists");
-    if (GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
+    const DWORD targetCheckError = GetLastError();
+    if (targetCheckError != ERROR_FILE_NOT_FOUND && targetCheckError != ERROR_PATH_NOT_FOUND)
         return result(L"destination_check_failed");
+
+    // Revalidate both directory identities immediately before the mutation.
+    const auto verifiedSourceParent = ResolveDirectoryPath(sourceFs.parent_path().wstring());
+    const auto verifiedTargetParent = ResolveDirectoryPath(std::filesystem::path(target).parent_path().wstring());
+    const DWORD verifiedSourceAttributes = GetFileAttributesW(source.c_str());
+    if (verifiedSourceParent.empty() || _wcsicmp(verifiedSourceParent.c_str(), sourceParent.c_str()) != 0 ||
+        verifiedTargetParent.empty() || _wcsicmp(verifiedTargetParent.c_str(), targetParent.c_str()) != 0 ||
+        verifiedSourceAttributes == INVALID_FILE_ATTRIBUTES ||
+        (verifiedSourceAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_SYSTEM)))
+        return result(L"source_or_destination_changed");
 
     BOOL succeeded = FALSE;
     if (operation == L"copy-file") {
