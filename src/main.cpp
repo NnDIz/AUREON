@@ -23,6 +23,7 @@
 #include "app_control.h"
 #include "file_manager.h"
 #include "maintenance_manager.h"
+#include "activity_control.h"
 #include "personalization_manager.h"
 #include "power_manager.h"
 
@@ -465,12 +466,47 @@ namespace {
             type != L"get-file-browser" && type != L"search-files" && type != L"create-folder" && type != L"copy-file" && type != L"move-file" && type != L"rename-file" && type != L"delete-file" &&
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
             type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
-            type != L"get-battery-status" && type != L"launch-updater" &&
+            type != L"get-battery-status" && type != L"get-activity-overview" && type != L"enable-activity-tracking" && type != L"disable-activity-tracking" && type != L"clear-activity-history" && type != L"launch-updater" &&
             type != L"get-disk-analysis" && type != L"get-cleanup-preview" && type != L"run-safe-cleanup" && type != L"get-installed-apps" && type != L"get-network-diagnostics" && type != L"test-network-host" && type != L"get-hardware-snapshot" && type != L"find-duplicate-files") return S_OK;
 
         const auto requestId = ReadJsonString(message, L"requestId");
         if (!ValidRequestId(requestId)) {
             SendError(requestId, L"Invalid request identifier");
+            return S_OK;
+        }
+
+        if (type == L"get-activity-overview") {
+            const auto data = Utf8ToWide(aureon::GetActivityOverviewJson());
+            const std::wstring response = L"{\"type\":\"activity-overview-result\",\"requestId\":\"" +
+                requestId + L"\",\"ok\":true,\"data\":" +
+                (data.empty() ? L"{\"complete\":false,\"error\":\"collection_failed\"}" : data) + L"}";
+            sender->PostWebMessageAsJson(response.c_str());
+            return S_OK;
+        }
+        if (type == L"enable-activity-tracking" || type == L"disable-activity-tracking") {
+            const bool enabled = type == L"enable-activity-tracking";
+            const bool success = aureon::SetActivityTrackingEnabled(enabled);
+            if (success) aureon::LogEvent("info", "activity", enabled ? "activity.collection.enabled" : "activity.collection.disabled",
+                enabled ? "Local application activity collection enabled by user" : "Local application activity collection disabled by user");
+            const std::wstring response = L"{\"type\":\"activity-control-result\",\"requestId\":\"" +
+                requestId + L"\",\"ok\":true,\"data\":{\"success\":" + (success ? L"true" : L"false") +
+                L",\"action\":\"toggle\",\"enabled\":" + (enabled ? L"true" : L"false") + L"}}";
+            sender->PostWebMessageAsJson(response.c_str());
+            return S_OK;
+        }
+        if (type == L"clear-activity-history") {
+            if (!ReadJsonBoolean(message, L"confirmed")) {
+                const std::wstring response = L"{\"type\":\"activity-control-result\",\"requestId\":\"" +
+                    requestId + L"\",\"ok\":false,\"error\":\"confirmation_required\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const bool success = aureon::ClearActivityHistory();
+            if (success) aureon::LogEvent("info", "activity", "activity.history.cleared", "User cleared local activity history");
+            const std::wstring response = L"{\"type\":\"activity-control-result\",\"requestId\":\"" +
+                requestId + L"\",\"ok\":true,\"data\":{\"success\":" + (success ? L"true" : L"false") +
+                L",\"action\":\"clear\"}}";
+            sender->PostWebMessageAsJson(response.c_str());
             return S_OK;
         }
 
@@ -1253,6 +1289,12 @@ namespace {
     LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     {
         switch (message) {
+        case WM_CREATE:
+            SetTimer(hwnd, 1, 10000, nullptr);
+            return 0;
+        case WM_TIMER:
+            if (wParam == 1) { aureon::ActivityControlTick(); return 0; }
+            return DefWindowProc(hwnd, message, wParam, lParam);
         case WM_SIZE:
             ResizeWebView(hwnd);
             return 0;
@@ -1419,6 +1461,8 @@ namespace {
             return 0;
         }
         case WM_DESTROY:
+            KillTimer(hwnd, 1);
+            aureon::ShutdownActivityControl();
             g_shuttingDown.store(true);
             for (const auto& entry : g_globalHotkeys) UnregisterHotKey(hwnd, entry.id);
             g_globalHotkeys.clear();
@@ -1526,12 +1570,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         return 1;
     }
 
+    const bool activityStoreReady = aureon::InitializeActivityControl();
     g_databaseReady = aureon::InitializeDatabase();
     if (!g_databaseReady) {
         MessageBoxW(nullptr, L"Не удалось открыть локальную базу данных AUREON. Журнал событий будет недоступен.",
             L"AUREON — предупреждение", MB_ICONWARNING | MB_OK);
     } else {
         aureon::LogEvent("info", "application", "application.started", "AUREON native host started");
+        if (!activityStoreReady) aureon::LogEvent("warning", "activity", "activity.store.unavailable", "Activity tracking storage could not be opened");
     }
 
     HWND hwnd = CreateWindowExW(
@@ -1539,6 +1585,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1440, 900,
         nullptr, nullptr, instance, nullptr);
     if (!hwnd) {
+        aureon::ShutdownActivityControl();
         aureon::CloseDatabase();
         CoUninitialize();
         return 1;

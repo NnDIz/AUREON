@@ -66,3 +66,26 @@ Activity Control is a native AUREON workspace for understanding how the PC is be
 7. Reports and heatmaps use stored real events only; empty data is shown as empty, not fabricated.
 8. Collection remains lightweight and does not block the UI.
 9. Website-level tracking is not advertised until a separately permissioned browser integration exists and is tested.
+
+
+## Initial implementation status — connected native module
+
+The first working slice is connected to the Windows host and local SQLite storage:
+
+- Collection is **off by default** and can be enabled or paused from the Activity Control workspace.
+- The collector samples the foreground process every 10 seconds while AUREON is running. It records the executable name/path, PID, process creation identity, state and measured duration. Process identity includes the creation timestamp to avoid confusing a reused PID with the earlier process.
+- Active time is attributed to the foreground application. After five minutes without user input, samples are recorded as idle time. Samples are buffered during this five-minute grace period and are committed as active if input resumes, or reclassified as idle when the threshold is reached; this can delay the newest visible totals by up to five minutes.
+- Durations use GetTickCount64 (monotonic elapsed time); intervals after a gap longer than 15 seconds are discarded rather than guessed. This prevents a long application suspension or sleep interval from being added as foreground usage.
+- The UI displays today's active/idle totals, up to 20 applications and the latest 100 timeline segments. The sidebar displays whether collection is enabled.
+- Activity data is stored in a separate local SQLite database at %LOCALAPPDATA%\AUREON\activity.db. It is not uploaded or copied into the general event journal.
+- Retention is bounded to 30 days and 20,000 segments. A user can clear the activity history from the module after confirmation.
+- The collector does not capture window titles, websites, keystrokes, mouse events, clipboard, screenshots, document contents or file contents. AUREON itself may appear as a foreground application in the report.
+
+### Current limitations and test requirements
+
+- Collection runs only while the AUREON desktop application is running. It is not a Windows service or hidden background agent.
+- Sampling is approximate at 10-second intervals. Short application switches between samples may not appear as separate entries.
+- Windows lock state is not yet identified as a separate state. The idle threshold may classify a locked session as idle after five minutes, but the module does not claim exact lock/unlock timing.
+- Sleep/resume transitions are not yet represented as a dedicated state. Long gaps over 15 seconds are omitted.
+- Categories, user rules, hourly/weekly/monthly analytics, heatmaps, goals and CSV export are not implemented yet.
+- Windows runtime tests remain required for idle transitions, process exit/PID reuse, lock/unlock, sleep/resume, app switching, retention, clear-history behavior and database recovery. CI compilation alone does not validate these behaviors.
