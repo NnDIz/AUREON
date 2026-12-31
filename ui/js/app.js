@@ -139,7 +139,7 @@
   const statusByWorkspace = {
     "Главная": "Интерфейс",
     "Погода": "Бета · API",
-    "Контроль активности": "Планируется",
+    "Контроль активности": "Локально · по желанию",
     "Управление Windows": "Планируется",
     "Производительность": "Частично реализован",
     "Диагностика": "Планируется",
@@ -169,7 +169,7 @@
   let toastTimer;
   const maintenanceState = { networkRequestId: null, networkLoading: false, networkData: null, networkError: null, networkProbeRequestId: null, networkProbeLoading: false, networkProbeHost: "example.com", networkProbeData: null, networkProbeError: null, hardwareRequestId: null, hardwareLoading: false, hardwareData: null, hardwareError: null, duplicateRequestId: null, duplicatePath: "", duplicateLoading: false, duplicateData: null, duplicateError: null, analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null, appsRequestId: null, appsLoading: false, appsData: [], appsComplete: false, appsError: null, appsFilter: "" };
 
-  const bridgeState = { connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileSearchRequestId: null, fileSearchLoading: false, fileSearchQuery: "", fileSearchData: null, fileSearchError: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
+  const bridgeState = { activityOverview: null, activityRequestId: null, activityActionRequestId: null, activityLoading: false, activityError: null, connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileSearchRequestId: null, fileSearchLoading: false, fileSearchQuery: "", fileSearchData: null, fileSearchError: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -2035,6 +2035,76 @@
     host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Проверено файлов</div><div class="system-value">' + esc(String(data.files)) + '</div></article><article class="system-card"><div class="system-name">Групп дубликатов</div><div class="system-value">' + esc(String(data.groupCount)) + '</div></article><article class="system-card"><div class="system-name">Потенциально повторный объём</div><div class="system-value">' + esc(formatFileSize(data.reclaimableBytes)) + '</div></article><article class="system-card"><div class="system-name">Хешировано файлов</div><div class="system-value">' + esc(String(data.hashedFiles)) + '</div></article></div>' + (data.truncated ? '<p class="file-footnote">Достигнут лимит обхода. Результат частичный.</p>' : '') + (data.hashBudgetReached ? '<p class="file-footnote">Достигнут лимит чтения 4 ГБ для вычисления хешей. Результат частичный.</p>' : '') + (groups || '<div class="file-empty">Совпадающих файлов не найдено.</div>');
   }
 
+  function formatActivityDuration(milliseconds) {
+    const totalMinutes = Math.max(0, Math.floor(Number(milliseconds || 0) / 60000));
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours > 0) return hours + " ч " + minutes + " мин";
+    return minutes + " мин";
+  }
+
+  function requestActivityOverview() {
+    if (!bridgeState.connected || !window.chrome?.webview || bridgeState.activityRequestId) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "activity-" + Date.now();
+    bridgeState.activityRequestId = requestId;
+    bridgeState.activityLoading = true;
+    bridgeState.activityError = null;
+    if (activeWorkspace === "Контроль активности") renderActivityControl();
+    window.chrome.webview.postMessage({ type: "get-activity-overview", requestId });
+  }
+
+  function requestActivityToggle(enabled) {
+    if (!bridgeState.connected || !window.chrome?.webview || bridgeState.activityActionRequestId) return;
+    if (enabled && !window.confirm("Включить локальный учёт времени в приложениях? Сбор будет работать только пока запущен AUREON. Заголовки окон, нажатия клавиш, скриншоты и содержимое файлов не записываются.")) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "activity-action-" + Date.now();
+    bridgeState.activityActionRequestId = requestId;
+    window.chrome.webview.postMessage({
+      type: enabled ? "enable-activity-tracking" : "disable-activity-tracking",
+      requestId
+    });
+  }
+
+  function clearActivityHistory() {
+    if (!bridgeState.connected || !window.chrome?.webview || bridgeState.activityActionRequestId) return;
+    if (!window.confirm("Удалить всю локальную историю активности? Это действие нельзя отменить.")) return;
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "activity-clear-" + Date.now();
+    bridgeState.activityActionRequestId = requestId;
+    window.chrome.webview.postMessage({ type: "clear-activity-history", requestId, confirmed: true });
+  }
+
+  function renderActivityControl() {
+    const data = bridgeState.activityOverview;
+    const enabled = Boolean(data?.enabled);
+    const apps = Array.isArray(data?.apps) ? data.apps : [];
+    const timeline = Array.isArray(data?.timeline) ? data.timeline : [];
+    const appRows = apps.length ? apps.map(app =>
+      '<div class="activity-app-row"><div class="activity-app-identity"><strong>' + esc(app.name || "Неизвестное приложение") +
+      '</strong><small>' + esc(app.path || "") + '</small></div><span>' + esc(formatActivityDuration(app.durationMs)) + '</span></div>'
+    ).join("") : '<div class="file-empty">За сегодня пока нет записей об активных приложениях.</div>';
+    const timelineRows = timeline.length ? timeline.map(item => {
+      const start = item.startedAt ? new Date(item.startedAt).toLocaleTimeString("ru-RU", {hour:"2-digit",minute:"2-digit"}) : "—";
+      const end = item.endedAt ? new Date(item.endedAt).toLocaleTimeString("ru-RU", {hour:"2-digit",minute:"2-digit"}) : "—";
+      const idle = item.state === "idle";
+      return '<div class="activity-timeline-row"><span class="activity-timeline-dot ' + (idle ? "idle" : "active") + '"></span><div><strong>' +
+        esc(idle ? "Период без активности" : (item.app || "Приложение")) + '</strong><small>' + esc(start + " — " + end) +
+        '</small></div><span>' + esc(formatActivityDuration(item.durationMs)) + '</span></div>';
+    }).join("") : '<div class="file-empty">История появится после включения сбора и нескольких интервалов наблюдения.</div>';
+    content.innerHTML =
+      '<section class="workspace-intro"><div class="workspace-icon">◷</div><div class="workspace-copy"><div class="eyebrow">AUREON / LOCAL ACTIVITY</div><h2>Контроль активности</h2><p>Учитывай время в приложениях и смотри, как распределяется использование компьютера. Сбор данных добровольный и работает только во время работы AUREON.</p></div><span class="workspace-status ' + (enabled ? "activity-status-on" : "") + '">' + (enabled ? "СБОР ВКЛЮЧЁН" : "СБОР ВЫКЛЮЧЕН") + '</span></section>' +
+      '<section class="activity-control-panel"><div><div class="eyebrow">УПРАВЛЕНИЕ СБОРОМ</div><h2>' + (enabled ? "Учёт времени активен" : "История пока не собирается") + '</h2><p>' +
+      (enabled ? "AUREON учитывает активное приложение и периоды без ввода пользователя." : "Включи сбор, когда захочешь начать локальную статистику.") +
+      '</p></div><div class="activity-control-actions"><button type="button" class="primary-button" id="activity-toggle">' + (enabled ? "Приостановить сбор" : "Включить сбор") + '</button><button type="button" class="secondary-button" id="activity-refresh">Обновить</button></div></section>' +
+      (bridgeState.activityError ? '<div class="inline-error">' + esc(bridgeState.activityError) + '</div>' : '') +
+      (bridgeState.activityLoading && !data ? '<div class="loading-state">Загружаем локальную статистику…</div>' :
+      '<section class="activity-metrics-grid"><article class="system-card"><div class="system-name">Активное время сегодня</div><div class="system-value">' + esc(formatActivityDuration(data?.activeMs)) + '</div></article>' +
+      '<article class="system-card"><div class="system-name">Время без активности</div><div class="system-value">' + esc(formatActivityDuration(data?.idleMs)) + '</div></article>' +
+      '<article class="system-card"><div class="system-name">Приложений сегодня</div><div class="system-value">' + esc(String(data?.appCount ?? 0)) + '</div></article></section>' +
+      '<section class="section-block activity-content-grid"><article class="activity-list-panel"><div class="section-heading"><div><div class="eyebrow">СЕГОДНЯ</div><h2>Часто используемые приложения</h2></div><span class="section-hint">До 20 приложений</span></div>' + appRows + '</article>' +
+      '<article class="activity-list-panel"><div class="section-heading"><div><div class="eyebrow">ПОСЛЕДНИЕ ЗАПИСИ</div><h2>Хронология</h2></div><span class="section-hint">До 100 интервалов</span></div>' + timelineRows + '</article></section>') +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Приватность и ограничения</strong><p>Сохраняются только имя приложения, путь к исполняемому файлу, PID и длительность. Не записываются заголовки окон, сайты, нажатия клавиш, мышь, скриншоты, буфер обмена или содержимое файлов. Данные хранятся локально до 30 дней и ограничены 20 000 записями. Учёт работает только пока запущен AUREON; интервалы сна и длительные паузы между измерениями не засчитываются. Периоды блокировки Windows отдельно пока не распознаются.</p></div></section>' +
+      '<section class="activity-danger-zone"><div><strong>Локальная история</strong><p>Удалить все сохранённые интервалы активности на этом компьютере.</p></div><button type="button" class="danger-button" id="activity-clear">Очистить историю</button></section>';
+  }
+
   function selectWorkspace(name) {
     if (!allItems.some(item => item[0] === name)) return;
     activeWorkspace = name;
@@ -2050,6 +2120,7 @@
     else if (name === "Очистка ПК") { renderCleanupManager(); requestCleanupPreview(); }
     else if (name === "Главная") renderDashboard();
     else if (name === "Погода") renderWeather();
+    else if (name === "Контроль активности") { renderActivityControl(); requestActivityOverview(); }
     else if (name === "Конвертер" && window.AureonConverter) window.AureonConverter.render(content, esc, toast);
     else if (name === "Уведомления и события") renderEventsCenter();
     else if (name === "Органайзер и профили") renderProfiles();
@@ -2080,6 +2151,9 @@
     if (event.target.id === "hotkey-filter") filterHotkeyCatalog();
   });
   document.addEventListener("click", event => {
+    if (event.target.closest("#activity-toggle")) { requestActivityToggle(!bridgeState.activityOverview?.enabled); return; }
+    if (event.target.closest("#activity-refresh")) { requestActivityOverview(); return; }
+    if (event.target.closest("#activity-clear")) { clearActivityHistory(); return; }
     if (event.target.closest("#wallpaper-refresh")) { requestWallpaper(); return; }
     if (event.target.closest("#wallpaper-pick")) { requestWallpaperPicker(); return; }
     if (event.target.closest("#wallpaper-apply")) { applySelectedWallpaper(); return; }
@@ -2251,11 +2325,32 @@
           bridgeState.wallpaperError = message.error || "apply_failed";
         }
         if (activeWorkspace === "Персонализация") renderPersonalization();
+      } else if (message.type === "activity-overview-result" && message.requestId === bridgeState.activityRequestId) {
+        bridgeState.activityRequestId = null;
+        bridgeState.activityLoading = false;
+        if (message.ok && message.data?.complete) {
+          bridgeState.activityOverview = message.data;
+          bridgeState.activityError = null;
+        } else {
+          bridgeState.activityError = message.data?.error || message.error || "Не удалось получить статистику активности.";
+        }
+        if (activeWorkspace === "Контроль активности") renderActivityControl();
+      } else if (message.type === "activity-control-result" && message.requestId === bridgeState.activityActionRequestId) {
+        bridgeState.activityActionRequestId = null;
+        if (message.ok && message.data?.success) {
+          if (message.data.action === "clear") toast("История активности очищена.");
+          else toast(message.data.enabled ? "Сбор активности включён." : "Сбор активности приостановлен.");
+          requestActivityOverview();
+        } else {
+          toast("Не удалось выполнить действие с историей активности.");
+          requestActivityOverview();
+        }
       } else if (message.type === "bridge-status") {
         updateBridgeStatus(Boolean(message.connected), Boolean(message.databaseReady));
         requestSystemInfo();
         requestRecentEvents();
         requestSettings();
+        if (activeWorkspace === "Контроль активности") requestActivityOverview();
         if (activeWorkspace === "Производительность") startProcessPolling();
         if (activeWorkspace === "Автозагрузка") requestStartupItems();
         if (activeWorkspace === "Службы Windows") requestServices();
