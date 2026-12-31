@@ -462,7 +462,7 @@ namespace {
             type != L"restart-service" && type != L"set-service-startup" &&
             type != L"restore-service-startup" && type != L"get-hung-windows" &&
             type != L"find-resource-users" && type != L"close-process" &&
-            type != L"get-file-browser" && type != L"search-files" && type != L"create-folder" && type != L"delete-file" &&
+            type != L"get-file-browser" && type != L"search-files" && type != L"create-folder" && type != L"copy-file" && type != L"move-file" && type != L"rename-file" && type != L"delete-file" &&
             type != L"get-wallpaper" && type != L"pick-wallpaper" && type != L"set-wallpaper" &&
             type != L"get-power-plans" && type != L"set-power-plan" && type != L"power-action" &&
             type != L"get-battery-status" && type != L"launch-updater" &&
@@ -847,6 +847,53 @@ namespace {
                 });
             } catch (...) {
                 const std::wstring response = L"{\"type\":\"file-folder-create-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+            }
+            return S_OK;
+        }
+
+        if (type == L"copy-file" || type == L"move-file" || type == L"rename-file") {
+            const auto sourcePath = ReadJsonString(message, L"path");
+            const auto destination = ReadJsonString(message, L"destination");
+            if (sourcePath.empty() || sourcePath.size() >= MAX_PATH || destination.empty() ||
+                destination.size() >= MAX_PATH || !ReadJsonBoolean(message, L"confirmed")) {
+                const std::wstring response = L"{\"type\":\"file-operation-result\",\"requestId\":\"" + requestId +
+                    L"\",\"ok\":false,\"error\":\"invalid_action_request\"}";
+                sender->PostWebMessageAsJson(response.c_str());
+                return S_OK;
+            }
+            const HWND targetWindow = g_mainWindow;
+            if (!targetWindow || g_shuttingDown.load()) return S_OK;
+            const auto operation = type;
+            try {
+                if (g_fileActionWorker.joinable()) g_fileActionWorker.join();
+                g_fileActionWorker = std::thread([targetWindow, requestId, sourcePath, destination, operation]() {
+                    auto result = std::make_unique<FileActionResult>();
+                    result->requestId = requestId;
+                    result->responseType = L"file-operation-result";
+                    try {
+                        result->data = Utf8ToWide(aureon::FileOperationJson(sourcePath, destination, operation));
+                    } catch (...) {
+                        result->data = L"{\"status\":\"operation_failed\",\"path\":\"\"}";
+                    }
+                    if (result->data.empty()) result->data = L"{\"status\":\"operation_failed\",\"path\":\"\"}";
+                    if (result->data.find(L"\"status\":\"copied\"") != std::wstring::npos ||
+                        result->data.find(L"\"status\":\"moved\"") != std::wstring::npos ||
+                        result->data.find(L"\"status\":\"renamed\"") != std::wstring::npos) {
+                        aureon::LogEvent("info", "files", "file.operation.completed",
+                            operation == L"copy-file" ? "A single file was copied" :
+                            (operation == L"move-file" ? "A single file was moved" : "A single file was renamed"));
+                    } else {
+                        aureon::LogEvent("warning", "files", "file.operation.failed", "A single-file operation was rejected or failed");
+                    }
+                    if (g_shuttingDown.load()) return;
+                    auto* rawResult = result.release();
+                    if (!PostMessageW(targetWindow, WM_APP_FILE_ACTION_RESULT, 0, reinterpret_cast<LPARAM>(rawResult)))
+                        delete rawResult;
+                });
+            } catch (...) {
+                const std::wstring response = L"{\"type\":\"file-operation-result\",\"requestId\":\"" + requestId +
                     L"\",\"ok\":false,\"error\":\"could_not_start_action\"}";
                 sender->PostWebMessageAsJson(response.c_str());
             }

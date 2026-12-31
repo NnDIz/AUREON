@@ -190,6 +190,8 @@ button,input{font:inherit}.app-shell{min-height:100vh;display:grid;grid-template
 .file-selected-main>div{display:grid;gap:5px;min-width:0}
 .file-selected-main strong{font-size:12px;color:var(--text);overflow-wrap:anywhere}
 .file-selected-main small{font-size:9px;color:var(--muted);overflow-wrap:anywhere}
+.file-selected-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;max-width:460px}
+.file-selected-actions .file-action-button{white-space:normal}
 .file-action-button{border:1px solid rgba(181,138,255,.3);border-radius:7px;background:rgba(181,138,255,.1);color:#e1d0f7;padding:8px 11px;font:inherit;font-size:10px;cursor:pointer;white-space:nowrap}
 .file-action-button.danger{border-color:rgba(224,116,116,.28);background:rgba(224,116,116,.08);color:#e6aaaa}
 .file-action-button:hover:not(:disabled){filter:brightness(1.2)}

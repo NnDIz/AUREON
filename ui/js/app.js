@@ -1221,6 +1221,41 @@
     window.chrome.webview.postMessage({ type: "create-folder", requestId, path: bridgeState.filePath, name: folderName, confirmed: true });
   }
 
+  function requestFileOperation(operation) {
+    const item = bridgeState.fileSelected;
+    if (!item || !item.canDelete || item.isDirectory || !window.chrome?.webview ||
+        !bridgeState.connected || bridgeState.fileActionRequestId) return;
+    let destination = "";
+    if (operation === "rename-file") {
+      destination = window.prompt("Новое имя файла:", item.name);
+      if (destination === null) return;
+      destination = destination.trim();
+      if (!destination || destination === item.name) return;
+      if (!window.confirm("Переименовать файл «" + item.name + "» в «" + destination + "»?")) return;
+    } else {
+      destination = window.prompt(operation === "copy-file"
+        ? "Полный путь к существующей папке, куда копировать файл:"
+        : "Полный путь к существующей папке, куда переместить файл:", bridgeState.filePath);
+      if (destination === null) return;
+      destination = destination.trim();
+      if (!destination) return;
+      if (!window.confirm((operation === "copy-file" ? "Создать копию" : "Переместить") +
+          " файла «" + item.name + "» в папку:\n" + destination +
+          "\n\nСуществующие файлы не будут перезаписаны. Продолжить?")) return;
+    }
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "file-operation-" + Date.now();
+    bridgeState.fileActionRequestId = requestId;
+    bridgeState.fileBlockerMessage = null;
+    renderFileManagerBody();
+    try {
+      window.chrome.webview.postMessage({ type: operation, requestId, path: item.path, destination, confirmed: true });
+    } catch (_) {
+      bridgeState.fileActionRequestId = null;
+      toast("Не удалось отправить запрос на операцию с файлом.");
+      renderFileManagerBody();
+    }
+  }
+
   function requestFileDelete() {
     const item = bridgeState.fileSelected;
     if (!item || !item.canDelete || !window.chrome?.webview || !bridgeState.connected || bridgeState.fileActionRequestId) return;
@@ -1309,7 +1344,7 @@
       const item = bridgeState.fileSelected;
       selectedHost.innerHTML = item
         ? '<div class="file-selected-main"><span class="file-selected-icon">' + (item.isDirectory ? "▰" : "▤") + '</span><div><strong>' + esc(item.name) + '</strong><small>' + esc(item.path) + '</small><small>' + (item.isDirectory ? "Папка" : "Файл · " + formatFileSize(item.sizeBytes)) + (item.isReadOnly ? " · Только чтение" : "") + '</small></div></div>' +
-          (item.isDirectory ? (item.canOpen ? '<button type="button" id="file-open-selected" class="file-action-button">Открыть папку</button>' : '<span class="file-protected">Переход по системным ссылкам отключён</span>') : (item.canDelete ? '<button type="button" id="file-delete-selected" class="file-action-button danger" ' + (bridgeState.fileActionRequestId || bridgeState.processActionRequestId ? "disabled" : "") + '>' + (bridgeState.fileBlockerMessage ? "Повторить удаление" : "Переместить в Корзину") + '</button>' : '<span class="file-protected">Удаление из AUREON для этого файла отключено</span>'))
+          (item.isDirectory ? (item.canOpen ? '<button type="button" id="file-open-selected" class="file-action-button">Открыть папку</button>' : '<span class="file-protected">Переход по системным ссылкам отключён</span>') : (item.canDelete ? '<div class="file-selected-actions"><button type="button" id="file-rename-selected" class="file-action-button">Переименовать</button><button type="button" id="file-copy-selected" class="file-action-button">Копировать</button><button type="button" id="file-move-selected" class="file-action-button">Переместить</button><button type="button" id="file-delete-selected" class="file-action-button danger" ' + (bridgeState.fileActionRequestId || bridgeState.processActionRequestId ? "disabled" : "") + '>' + (bridgeState.fileBlockerMessage ? "Повторить удаление" : "Переместить в Корзину") + '</button></div>' : '<span class="file-protected">Изменение этого файла из AUREON отключено</span>'))
         : '<div class="file-empty">Выбери файл или папку, чтобы увидеть свойства и доступные действия.</div>';
     }
     renderFileBlockers();
@@ -1474,6 +1509,9 @@
         content.onclick = event => {
       if (bridgeState.fileActionRequestId) return;
       if (event.target.closest("#file-delete-selected")) { requestFileDelete(); return; }
+      if (event.target.closest("#file-rename-selected")) { requestFileOperation("rename-file"); return; }
+      if (event.target.closest("#file-copy-selected")) { requestFileOperation("copy-file"); return; }
+      if (event.target.closest("#file-move-selected")) { requestFileOperation("move-file"); return; }
       const searchResult = event.target.closest("[data-file-search-path]");
       if (searchResult) {
         const parts = searchResult.dataset.fileSearchPath.split(/[\\\\/]/); parts.pop();
@@ -2464,6 +2502,37 @@
         } else {
           const reasons = { already_exists: "Файл или папка с таким именем уже существует.", invalid_name: "Имя папки содержит недопустимые символы.", protected_location: "Создание папок в защищённых системных каталогах запрещено.", parent_unavailable: "Родительская папка недоступна.", path_too_long: "Слишком длинный путь.", create_failed: "Windows не смогла создать папку." };
           bridgeState.fileBlockerMessage = reasons[message.data?.status] || "Не удалось создать папку.";
+          toast(bridgeState.fileBlockerMessage);
+          renderFileManagerBody();
+        }
+      } else if (message.type === "file-operation-result" && message.requestId === bridgeState.fileActionRequestId) {
+        bridgeState.fileActionRequestId = null;
+        const status = message.data?.status;
+        const messages = {
+          copied: "Файл скопирован.",
+          moved: "Файл перемещён.",
+          renamed: "Файл переименован.",
+          destination_exists: "В папке назначения уже есть файл с таким именем. Ничего не перезаписано.",
+          destination_unavailable: "Папка назначения не найдена или недоступна.",
+          destination_protected: "Операция в системной папке запрещена.",
+          source_protected: "Источник находится в защищённом месте или является ссылкой.",
+          source_not_found: "Исходный файл не найден.",
+          source_parent_unavailable: "Не удалось проверить исходную папку.",
+          source_or_destination_changed: "Пути изменились во время проверки. Операция отменена.",
+          directories_not_supported: "На этом этапе доступны операции только с отдельными файлами, не с папками.",
+          invalid_name: "Новое имя содержит недопустимые символы.",
+          invalid_destination_path: "Укажи корректный абсолютный путь к существующей папке.",
+          path_too_long: "Путь превышает поддерживаемый лимит.",
+          file_in_use: "Файл используется другим приложением.",
+          destination_check_failed: "Не удалось проверить, свободно ли имя назначения.",
+          operation_failed: "Windows не смогла выполнить операцию."
+        };
+        if (messages[status] && ["copied", "moved", "renamed"].includes(status)) {
+          toast(messages[status]);
+          bridgeState.fileSelected = null;
+          requestFileBrowser(bridgeState.filePath);
+        } else {
+          bridgeState.fileBlockerMessage = messages[status] || "Операция с файлом не выполнена.";
           toast(bridgeState.fileBlockerMessage);
           renderFileManagerBody();
         }
