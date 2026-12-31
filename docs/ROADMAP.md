@@ -56,7 +56,7 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 - [ ] File metadata, local-folder filtering and file selection (implemented; Windows runtime tests pending)
 - [ ] Single-file move to Recycle Bin with confirmation and protected-system-path checks (implemented; Windows runtime tests pending)
 - [ ] Automatic Restart Manager diagnosis after failed deletion, blocker display and explicit retry (implemented; Windows runtime tests pending)
-- [ ] Folder creation, rename, copy/move, recursive search, multi-select and folder deletion (not implemented)
+- [ ] Folder creation, rename, copy/move, recursive search, multi-select and folder deletion (single-folder creation, recursive filename search, and single-file rename/copy/move are implemented; multi-select and folder deletion remain unimplemented; Windows runtime tests pending)
 - [ ] Recursive folder analysis with largest-file and extension breakdown (implemented; Windows runtime tests pending; capped at 50,000 entries)
 - [ ] Safe cleanup preview and execution for aged user TEMP, DirectX shader cache and Internet Cache files via Recycle Bin (implemented; Windows runtime tests pending)
 - Cleanup history (not implemented)
@@ -122,6 +122,8 @@ This roadmap describes intended scope, not completed functionality. A phase is c
 **Exit criteria:** supported conversions run locally with visible progress, cancellation and clear failure messages; source files are preserved by default; no format is advertised as supported until its adapter and required dependencies are present and tested.
 
 ## Phase 8 — Activity Control
+**Initial implementation:** opt-in foreground application tracking, local SQLite segments, active/idle totals, application ranking, recent timeline, pause/resume and clear-history controls are connected. See [Activity Control implementation status](ACTIVITY_CONTROL.md). Windows runtime validation remains pending.
+
 - [ ] Opt-in Win32 foreground application collector
 - [ ] Active, idle, locked, sleep and paused state tracking
 - [ ] SQLite activity segments with monotonic duration accounting
