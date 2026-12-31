@@ -122,6 +122,9 @@ namespace {
         exePath = path;
         const auto slash = path.find_last_of(L"\\/");
         appName = slash == std::wstring::npos ? path : path.substr(slash + 1);
+        if (_wcsicmp(appName.c_str(), L"LockApp.exe") == 0 ||
+            _wcsicmp(appName.c_str(), L"LogonUI.exe") == 0 ||
+            _wcsicmp(appName.c_str(), L"winlogon.exe") == 0) return {};
         std::wstringstream identity;
         identity << processId << L":" << createdValue << L":" << path;
         return identity.str();
