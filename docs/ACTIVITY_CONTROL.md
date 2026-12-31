@@ -74,7 +74,7 @@ The first working slice is connected to the Windows host and local SQLite storag
 
 - Collection is **off by default** and can be enabled or paused from the Activity Control workspace.
 - The collector samples the foreground process every 10 seconds while AUREON is running. It records the executable name/path, PID, process creation identity, state and measured duration. Process identity includes the creation timestamp to avoid confusing a reused PID with the earlier process.
-- Active time is attributed to the foreground application. After five minutes without user input, samples are recorded as idle time.
+- Active time is attributed to the foreground application. After five minutes without user input, samples are recorded as idle time. Samples are buffered during this five-minute grace period and are committed as active if input resumes, or reclassified as idle when the threshold is reached; this can delay the newest visible totals by up to five minutes.
 - Durations use GetTickCount64 (monotonic elapsed time); intervals after a gap longer than 15 seconds are discarded rather than guessed. This prevents a long application suspension or sleep interval from being added as foreground usage.
 - The UI displays today's active/idle totals, up to 20 applications and the latest 100 timeline segments. The sidebar displays whether collection is enabled.
 - Activity data is stored in a separate local SQLite database at %LOCALAPPDATA%\AUREON\activity.db. It is not uploaded or copied into the general event journal.
