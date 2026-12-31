@@ -104,7 +104,7 @@ namespace {
         if (!foreground) return {};
         DWORD processId = 0;
         GetWindowThreadProcessId(foreground, &processId);
-        if (!processId || processId == GetCurrentProcessId()) return {};
+        if (!processId) return {};
         HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
         if (!process) return {};
         std::wstring path(32768, L'\0');
@@ -228,7 +228,7 @@ void ActivityControlTick() {
     input.cbSize = sizeof(input);
     const bool inputAvailable = GetLastInputInfo(&input) == TRUE;
     const ULONGLONG idleMs = inputAvailable
-        ? (nowTick - static_cast<ULONGLONG>(input.dwTime)) : 0;
+        ? static_cast<DWORD>(GetTickCount() - input.dwTime) : 0;
     const bool idle = inputAvailable && idleMs >= 5ULL * 60ULL * 1000ULL;
 
     std::wstring appName, exePath;
