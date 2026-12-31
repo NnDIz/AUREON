@@ -12,6 +12,8 @@
 #include <iomanip>
 #include <mutex>
 #include <algorithm>
+#include <cstdio>
+#include <cwchar>
 
 namespace aureon {
 namespace {
@@ -19,8 +21,6 @@ namespace {
     std::mutex g_activityMutex;
     bool g_trackingEnabled = false;
     ULONGLONG g_lastTick = 0;
-    std::wstring g_lastIdentity;
-    std::wstring g_lastState;
 
     std::string ToUtf8(const std::wstring& value) {
         if (value.empty()) return {};
@@ -189,8 +189,6 @@ bool InitializeActivityControl() {
     }
     g_trackingEnabled = IsEnabledLocked();
     g_lastTick = 0;
-    g_lastIdentity.clear();
-    g_lastState.clear();
     return true;
 }
 
@@ -210,8 +208,6 @@ void ActivityControlTick() {
     std::lock_guard<std::mutex> lock(g_activityMutex);
     if (!g_activityDb || !g_trackingEnabled) {
         g_lastTick = 0;
-        g_lastIdentity.clear();
-        g_lastState.clear();
         return;
     }
     const ULONGLONG nowTick = GetTickCount64();
@@ -222,8 +218,6 @@ void ActivityControlTick() {
     const ULONGLONG elapsed = nowTick - g_lastTick;
     g_lastTick = nowTick;
     if (elapsed < 1000 || elapsed > 15000) {
-        g_lastIdentity.clear();
-        g_lastState.clear();
         return;
     }
 
@@ -244,15 +238,10 @@ void ActivityControlTick() {
         if (!identity.empty()) state = L"active";
         else {
             // Do not attribute time to the desktop, lock screen, or an inaccessible process.
-            g_lastIdentity.clear();
-            g_lastState.clear();
             return;
         }
     }
 
-    if (state == g_lastState && identity == g_lastIdentity) {
-        // Consecutive samples of the same state and process are coalesced by SQLite below.
-    }
     FILETIME nowFileTime{};
     GetSystemTimeAsFileTime(&nowFileTime);
     ULARGE_INTEGER nowValue{};
@@ -287,8 +276,6 @@ void ActivityControlTick() {
     if (!extended) {
         RecordSegmentLocked(state, identity, appName, exePath, pid, elapsed, startedAt, endedAt);
     }
-    g_lastIdentity = identity;
-    g_lastState = state;
 }
 
 std::string GetActivityOverviewJson() {
