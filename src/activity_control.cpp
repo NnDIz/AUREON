@@ -9,7 +9,6 @@
 #include <filesystem>
 #include <string>
 #include <sstream>
-#include <iomanip>
 #include <mutex>
 #include <algorithm>
 #include <cstdio>
@@ -195,8 +194,7 @@ bool InitializeActivityControl() {
 void ShutdownActivityControl() {
     std::lock_guard<std::mutex> lock(g_activityMutex);
     g_lastTick = 0;
-    g_lastIdentity.clear();
-    g_lastState.clear();
+
     if (g_activityDb) {
         sqlite3_wal_checkpoint_v2(g_activityDb, nullptr, SQLITE_CHECKPOINT_PASSIVE, nullptr, nullptr);
         sqlite3_close(g_activityDb);
@@ -368,8 +366,7 @@ bool SetActivityTrackingEnabled(bool enabled) {
     if (success) {
         g_trackingEnabled = enabled;
         g_lastTick = 0;
-        g_lastIdentity.clear();
-        g_lastState.clear();
+
     }
     return success;
 }
@@ -378,8 +375,7 @@ bool ClearActivityHistory() {
     std::lock_guard<std::mutex> lock(g_activityMutex);
     if (!g_activityDb) return false;
     g_lastTick = 0;
-    g_lastIdentity.clear();
-    g_lastState.clear();
+
     return Exec("BEGIN IMMEDIATE; DELETE FROM activity_segments; COMMIT;");
 }
 
