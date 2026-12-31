@@ -169,7 +169,7 @@
   let toastTimer;
   const maintenanceState = { networkRequestId: null, networkLoading: false, networkData: null, networkError: null, networkProbeRequestId: null, networkProbeLoading: false, networkProbeHost: "example.com", networkProbeData: null, networkProbeError: null, hardwareRequestId: null, hardwareLoading: false, hardwareData: null, hardwareError: null, duplicateRequestId: null, duplicatePath: "", duplicateLoading: false, duplicateData: null, duplicateError: null, analysisRequestId: null, analysisPath: "", analysis: null, analysisLoading: false, analysisError: null, cleanupPreviewRequestId: null, cleanupRequestId: null, cleanupPreview: null, cleanupLoading: false, cleanupError: null, appsRequestId: null, appsLoading: false, appsData: [], appsComplete: false, appsError: null, appsFilter: "" };
 
-  const bridgeState = { activityOverview: null, activityRequestId: null, activityActionRequestId: null, activityLoading: false, activityError: null, connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileSearchRequestId: null, fileSearchLoading: false, fileSearchQuery: "", fileSearchData: null, fileSearchError: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
+  const bridgeState = { activityOverview: null, activityRequestId: null, activityActionRequestId: null, activityLoading: false, activityError: null, activityTimer: null, connected: false, databaseReady: false, info: null, requestId: null, eventsRequestId: null, processRequestId: null, recentEvents: [], processes: [], processTimer: null, processUpdatedAt: null, processSort: "cpu", processRequestInFlight: false, processActionRequestId: null, processError: null, startupItems: [], startupBackups: [], scheduledTasks: [], scheduledTaskBackups: [], scheduledTasksComplete: false, startupRequestId: null, startupLoading: false, startupError: null, startupActionRequestId: null, services: [], serviceBackups: [], serviceRequestId: null, serviceLoading: false, serviceError: null, serviceActionRequestId: null, hungWindows: [], hungRequestId: null, hungLoading: false, hungError: null, hungTimer: null, resourcePath: "", resourceUsers: [], resourceRequestId: null, resourceLoading: false, resourceError: null, filePath: "", fileParent: "", fileEntries: [], fileDrives: [], fileTruncated: false, fileSelected: null, fileBrowserRequestId: null, fileRequestedPath: "", fileLoading: false, fileError: null, fileFilter: "", fileActionRequestId: null, fileSearchRequestId: null, fileSearchLoading: false, fileSearchQuery: "", fileSearchData: null, fileSearchError: null, fileBlockers: [], fileBlockerMessage: null, wallpaperPath: "", wallpaperSelectedPath: "", wallpaperGetRequestId: null, wallpaperPickerRequestId: null, wallpaperSetRequestId: null, wallpaperError: null, powerPlans: [], powerRequestId: null, powerActionRequestId: null, powerCommandRequestId: null, powerLoading: false, powerError: null, batteryStatus: null, batteryRequestId: null, batteryLoading: false, batteryError: null, settingsRequestId: null, settingSaveRequestId: null, settings: null, settingsLoaded: false, settingsSavingKey: null, settingsError: null };
 
   function formatBytes(value) {
     if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -2051,6 +2051,19 @@
     return minutes + " мин";
   }
 
+  function stopActivityPolling() {
+    if (bridgeState.activityTimer) clearInterval(bridgeState.activityTimer);
+    bridgeState.activityTimer = null;
+  }
+
+  function startActivityPolling() {
+    stopActivityPolling();
+    requestActivityOverview();
+    bridgeState.activityTimer = setInterval(() => {
+      if (activeWorkspace === "Контроль активности") requestActivityOverview();
+    }, 15000);
+  }
+
   function requestActivityOverview() {
     if (!bridgeState.connected || !window.chrome?.webview || bridgeState.activityRequestId) return;
     const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "activity-" + Date.now();
@@ -2109,7 +2122,7 @@
       '<article class="system-card"><div class="system-name">Приложений сегодня</div><div class="system-value">' + esc(String(data?.appCount ?? 0)) + '</div></article></section>' +
       '<section class="section-block activity-content-grid"><article class="activity-list-panel"><div class="section-heading"><div><div class="eyebrow">СЕГОДНЯ</div><h2>Часто используемые приложения</h2></div><span class="section-hint">До 20 приложений</span></div>' + appRows + '</article>' +
       '<article class="activity-list-panel"><div class="section-heading"><div><div class="eyebrow">ПОСЛЕДНИЕ ЗАПИСИ</div><h2>Хронология</h2></div><span class="section-hint">До 100 интервалов</span></div>' + timelineRows + '</article></section>') +
-      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Приватность и ограничения</strong><p>Сохраняются только имя приложения, путь к исполняемому файлу, PID и длительность. Не записываются заголовки окон, сайты, нажатия клавиш, мышь, скриншоты, буфер обмена или содержимое файлов. Данные хранятся локально до 30 дней и ограничены 20 000 записями. Учёт работает только пока запущен AUREON; интервалы сна и длительные паузы между измерениями не засчитываются. Периоды блокировки Windows отдельно пока не распознаются.</p></div></section>' +
+      '<section class="module-note"><div class="note-symbol">i</div><div><strong>Приватность и ограничения</strong><p>Сохраняются только имя приложения, путь к исполняемому файлу, PID и длительность. Не записываются заголовки окон, сайты, нажатия клавиш, мышь, скриншоты, буфер обмена или содержимое файлов. Данные хранятся локально до 30 дней и ограничены 20 000 записями. Учёт работает только пока запущен AUREON; интервалы сна и длительные паузы между измерениями не засчитываются. Периоды блокировки Windows отдельно пока не распознаются. Чтобы не засчитывать первые пять минут без ввода как активность, последние интервалы временно буферизуются; статистика может обновляться с задержкой до пяти минут.</p></div></section>' +
       '<section class="activity-danger-zone"><div><strong>Локальная история</strong><p>Удалить все сохранённые интервалы активности на этом компьютере.</p></div><button type="button" class="activity-danger-button" id="activity-clear">Очистить историю</button></section>';
   }
 
@@ -2121,6 +2134,7 @@
     buildNavigation(search.value);
     stopProcessPolling();
     stopAppControlPolling();
+    stopActivityPolling();
     if (name === "Контроль приложений") renderAppControl();
     else if (name === "Файловый менеджер") renderFileManager();
     else if (name === "Анализ дисков") renderDiskAnalyzer();
@@ -2128,7 +2142,7 @@
     else if (name === "Очистка ПК") { renderCleanupManager(); requestCleanupPreview(); }
     else if (name === "Главная") renderDashboard();
     else if (name === "Погода") renderWeather();
-    else if (name === "Контроль активности") { renderActivityControl(); requestActivityOverview(); }
+    else if (name === "Контроль активности") { renderActivityControl(); startActivityPolling(); }
     else if (name === "Конвертер" && window.AureonConverter) window.AureonConverter.render(content, esc, toast);
     else if (name === "Уведомления и события") renderEventsCenter();
     else if (name === "Органайзер и профили") renderProfiles();
