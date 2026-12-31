@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cwchar>
+#include <vector>
 
 namespace aureon {
 namespace {
@@ -20,6 +21,13 @@ namespace {
     std::mutex g_activityMutex;
     bool g_trackingEnabled = false;
     ULONGLONG g_lastTick = 0;
+    struct PendingSample {
+        std::wstring identity, appName, exePath;
+        DWORD pid = 0;
+        ULONGLONG durationMs = 0;
+        std::string startedAt, endedAt;
+    };
+    std::vector<PendingSample> g_pendingSamples;
 
     std::string ToUtf8(const std::wstring& value) {
         if (value.empty()) return {};
@@ -159,6 +167,50 @@ namespace {
         Exec("DELETE FROM activity_segments WHERE id NOT IN (SELECT id FROM activity_segments ORDER BY id DESC LIMIT 20000);");
         Exec("DELETE FROM activity_segments WHERE ended_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days');");
     }
+
+    void AppendOrExtendSegmentLocked(const std::wstring& state, const std::wstring& identity,
+                                     const std::wstring& appName, const std::wstring& exePath,
+                                     DWORD pid, unsigned long long durationMs,
+                                     const std::string& startedAt, const std::string& endedAt) {
+        sqlite3_stmt* update = nullptr;
+        const char* updateSql =
+            "UPDATE activity_segments SET ended_at=?,duration_ms=duration_ms+? "
+            "WHERE id=(SELECT id FROM activity_segments ORDER BY id DESC LIMIT 1) "
+            "AND state=? AND COALESCE(identity,'')=? "
+            "AND julianday(?) - julianday(ended_at) < (20.0/86400.0)";
+        const std::string stateUtf8 = ToUtf8(state);
+        const std::string identityUtf8 = ToUtf8(identity);
+        bool extended = false;
+        if (sqlite3_prepare_v2(g_activityDb, updateSql, -1, &update, nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(update, 1, endedAt.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int64(update, 2, static_cast<sqlite3_int64>(durationMs));
+            sqlite3_bind_text(update, 3, stateUtf8.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(update, 4, identityUtf8.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(update, 5, endedAt.c_str(), -1, SQLITE_TRANSIENT);
+            extended = sqlite3_step(update) == SQLITE_DONE && sqlite3_changes(g_activityDb) > 0;
+        }
+        if (update) sqlite3_finalize(update);
+        if (!extended)
+            RecordSegmentLocked(state, identity, appName, exePath, pid, durationMs, startedAt, endedAt);
+    }
+
+    void FlushPendingAsActiveLocked() {
+        for (const auto& sample : g_pendingSamples) {
+            AppendOrExtendSegmentLocked(L"active", sample.identity, sample.appName, sample.exePath,
+                sample.pid, sample.durationMs, sample.startedAt, sample.endedAt);
+        }
+        g_pendingSamples.clear();
+    }
+
+    void FlushPendingAsIdleLocked() {
+        if (g_pendingSamples.empty()) return;
+        ULONGLONG duration = 0;
+        for (const auto& sample : g_pendingSamples) duration += sample.durationMs;
+        AppendOrExtendSegmentLocked(L"idle", L"", L"", L"", 0, duration,
+            g_pendingSamples.front().startedAt, g_pendingSamples.back().endedAt);
+        g_pendingSamples.clear();
+    }
+
 }
 
 bool InitializeActivityControl() {
@@ -188,11 +240,13 @@ bool InitializeActivityControl() {
     }
     g_trackingEnabled = IsEnabledLocked();
     g_lastTick = 0;
+    g_pendingSamples.clear();
     return true;
 }
 
 void ShutdownActivityControl() {
     std::lock_guard<std::mutex> lock(g_activityMutex);
+    if (g_activityDb && g_trackingEnabled) FlushPendingAsActiveLocked();
     g_lastTick = 0;
 
     if (g_activityDb) {
@@ -206,6 +260,7 @@ void ActivityControlTick() {
     std::lock_guard<std::mutex> lock(g_activityMutex);
     if (!g_activityDb || !g_trackingEnabled) {
         g_lastTick = 0;
+        g_pendingSamples.clear();
         return;
     }
     const ULONGLONG nowTick = GetTickCount64();
@@ -216,6 +271,7 @@ void ActivityControlTick() {
     const ULONGLONG elapsed = nowTick - g_lastTick;
     g_lastTick = nowTick;
     if (elapsed < 1000 || elapsed > 15000) {
+        FlushPendingAsActiveLocked();
         return;
     }
 
@@ -225,20 +281,6 @@ void ActivityControlTick() {
     const ULONGLONG idleMs = inputAvailable
         ? static_cast<DWORD>(GetTickCount() - input.dwTime) : 0;
     const bool idle = inputAvailable && idleMs >= 5ULL * 60ULL * 1000ULL;
-
-    std::wstring appName, exePath;
-    DWORD pid = 0;
-    unsigned long long creationTime = 0;
-    std::wstring identity;
-    std::wstring state = L"idle";
-    if (!idle) {
-        identity = ForegroundIdentity(appName, pid, exePath, creationTime);
-        if (!identity.empty()) state = L"active";
-        else {
-            // Do not attribute time to the desktop, lock screen, or an inaccessible process.
-            return;
-        }
-    }
 
     FILETIME nowFileTime{};
     GetSystemTimeAsFileTime(&nowFileTime);
@@ -251,29 +293,32 @@ void ActivityControlTick() {
     const auto startedAt = UtcIso8601(startFileTime);
     const auto endedAt = UtcIso8601(nowFileTime);
 
-    // Extend the latest segment only when it is the same app/state and the previous sample
-    // ended within the last 15 seconds. Otherwise create a new segment.
-    sqlite3_stmt* update = nullptr;
-    const char* updateSql =
-        "UPDATE activity_segments SET ended_at=?,duration_ms=duration_ms+? "
-        "WHERE id=(SELECT id FROM activity_segments ORDER BY id DESC LIMIT 1) "
-        "AND state=? AND COALESCE(identity,'')=? "
-        "AND julianday(?) - julianday(ended_at) < (20.0/86400.0)";
-    const std::string stateUtf8 = ToUtf8(state);
-    const std::string identityUtf8 = ToUtf8(identity);
-    bool extended = false;
-    if (sqlite3_prepare_v2(g_activityDb, updateSql, -1, &update, nullptr) == SQLITE_OK) {
-        sqlite3_bind_text(update, 1, endedAt.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_int64(update, 2, static_cast<sqlite3_int64>(elapsed));
-        sqlite3_bind_text(update, 3, stateUtf8.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(update, 4, identityUtf8.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(update, 5, endedAt.c_str(), -1, SQLITE_TRANSIENT);
-        extended = sqlite3_step(update) == SQLITE_DONE && sqlite3_changes(g_activityDb) > 0;
+    if (idle) {
+        FlushPendingAsIdleLocked();
+        AppendOrExtendSegmentLocked(L"idle", L"", L"", L"", 0, elapsed, startedAt, endedAt);
+        return;
     }
-    if (update) sqlite3_finalize(update);
-    if (!extended) {
-        RecordSegmentLocked(state, identity, appName, exePath, pid, elapsed, startedAt, endedAt);
+
+    std::wstring appName, exePath;
+    DWORD pid = 0;
+    unsigned long long creationTime = 0;
+    const std::wstring identity = ForegroundIdentity(appName, pid, exePath, creationTime);
+    if (identity.empty()) {
+        FlushPendingAsActiveLocked();
+        return;
     }
+
+    if (inputAvailable && idleMs < 10000ULL) FlushPendingAsActiveLocked();
+    PendingSample sample;
+    sample.identity = identity;
+    sample.appName = appName;
+    sample.exePath = exePath;
+    sample.pid = pid;
+    sample.durationMs = elapsed;
+    sample.startedAt = startedAt;
+    sample.endedAt = endedAt;
+    g_pendingSamples.push_back(std::move(sample));
+    if (g_pendingSamples.size() > 32) FlushPendingAsActiveLocked();
 }
 
 std::string GetActivityOverviewJson() {
@@ -364,9 +409,10 @@ bool SetActivityTrackingEnabled(bool enabled) {
     const bool success = sqlite3_step(statement) == SQLITE_DONE;
     sqlite3_finalize(statement);
     if (success) {
+        if (!enabled) FlushPendingAsActiveLocked();
         g_trackingEnabled = enabled;
         g_lastTick = 0;
-
+        if (enabled) g_pendingSamples.clear();
     }
     return success;
 }
@@ -375,7 +421,7 @@ bool ClearActivityHistory() {
     std::lock_guard<std::mutex> lock(g_activityMutex);
     if (!g_activityDb) return false;
     g_lastTick = 0;
-
+    g_pendingSamples.clear();
     return Exec("BEGIN IMMEDIATE; DELETE FROM activity_segments; COMMIT;");
 }
 
