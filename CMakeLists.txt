@@ -60,6 +60,7 @@ target_compile_definitions(sqlite3 PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_ME
 
 add_executable(aureon WIN32
     src/main.cpp
+    src/activity_control.cpp
     src/system_info.cpp
     src/database.cpp
     src/process_monitor.cpp
