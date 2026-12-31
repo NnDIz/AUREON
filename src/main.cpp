@@ -1585,6 +1585,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1440, 900,
         nullptr, nullptr, instance, nullptr);
     if (!hwnd) {
+        aureon::ShutdownActivityControl();
         aureon::CloseDatabase();
         CoUninitialize();
         return 1;
