@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cwchar>
 #include <vector>
+#include <utility>
 
 namespace aureon {
 namespace {
