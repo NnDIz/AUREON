@@ -2035,6 +2035,14 @@
     host.innerHTML = '<div class="system-grid"><article class="system-card"><div class="system-name">Проверено файлов</div><div class="system-value">' + esc(String(data.files)) + '</div></article><article class="system-card"><div class="system-name">Групп дубликатов</div><div class="system-value">' + esc(String(data.groupCount)) + '</div></article><article class="system-card"><div class="system-name">Потенциально повторный объём</div><div class="system-value">' + esc(formatFileSize(data.reclaimableBytes)) + '</div></article><article class="system-card"><div class="system-name">Хешировано файлов</div><div class="system-value">' + esc(String(data.hashedFiles)) + '</div></article></div>' + (data.truncated ? '<p class="file-footnote">Достигнут лимит обхода. Результат частичный.</p>' : '') + (data.hashBudgetReached ? '<p class="file-footnote">Достигнут лимит чтения 4 ГБ для вычисления хешей. Результат частичный.</p>' : '') + (groups || '<div class="file-empty">Совпадающих файлов не найдено.</div>');
   }
 
+  function updateActivityCollectionIndicator() {
+    const label = document.getElementById("activity-collection-indicator");
+    if (!label) return;
+    const enabled = Boolean(bridgeState.activityOverview?.enabled);
+    label.textContent = enabled ? "СБОР АКТИВНОСТИ ВКЛЮЧЁН" : "ЛОКАЛЬНЫЙ РЕЖИМ";
+    label.classList.toggle("activity-collection-active", enabled);
+  }
+
   function formatActivityDuration(milliseconds) {
     const totalMinutes = Math.max(0, Math.floor(Number(milliseconds || 0) / 60000));
     const hours = Math.floor(totalMinutes / 60);
@@ -2093,7 +2101,7 @@
       '<section class="workspace-intro"><div class="workspace-icon">◷</div><div class="workspace-copy"><div class="eyebrow">AUREON / LOCAL ACTIVITY</div><h2>Контроль активности</h2><p>Учитывай время в приложениях и смотри, как распределяется использование компьютера. Сбор данных добровольный и работает только во время работы AUREON.</p></div><span class="workspace-status ' + (enabled ? "activity-status-on" : "") + '">' + (enabled ? "СБОР ВКЛЮЧЁН" : "СБОР ВЫКЛЮЧЕН") + '</span></section>' +
       '<section class="activity-control-panel"><div><div class="eyebrow">УПРАВЛЕНИЕ СБОРОМ</div><h2>' + (enabled ? "Учёт времени активен" : "История пока не собирается") + '</h2><p>' +
       (enabled ? "AUREON учитывает активное приложение и периоды без ввода пользователя." : "Включи сбор, когда захочешь начать локальную статистику.") +
-      '</p></div><div class="activity-control-actions"><button type="button" class="primary-button" id="activity-toggle">' + (enabled ? "Приостановить сбор" : "Включить сбор") + '</button><button type="button" class="secondary-button" id="activity-refresh">Обновить</button></div></section>' +
+      '</p></div><div class="activity-control-actions"><button type="button" class="activity-primary-button" id="activity-toggle">' + (enabled ? "Приостановить сбор" : "Включить сбор") + '</button><button type="button" class="activity-secondary-button" id="activity-refresh">Обновить</button></div></section>' +
       (bridgeState.activityError ? '<div class="inline-error">' + esc(bridgeState.activityError) + '</div>' : '') +
       (bridgeState.activityLoading && !data ? '<div class="loading-state">Загружаем локальную статистику…</div>' :
       '<section class="activity-metrics-grid"><article class="system-card"><div class="system-name">Активное время сегодня</div><div class="system-value">' + esc(formatActivityDuration(data?.activeMs)) + '</div></article>' +
@@ -2102,7 +2110,7 @@
       '<section class="section-block activity-content-grid"><article class="activity-list-panel"><div class="section-heading"><div><div class="eyebrow">СЕГОДНЯ</div><h2>Часто используемые приложения</h2></div><span class="section-hint">До 20 приложений</span></div>' + appRows + '</article>' +
       '<article class="activity-list-panel"><div class="section-heading"><div><div class="eyebrow">ПОСЛЕДНИЕ ЗАПИСИ</div><h2>Хронология</h2></div><span class="section-hint">До 100 интервалов</span></div>' + timelineRows + '</article></section>') +
       '<section class="module-note"><div class="note-symbol">i</div><div><strong>Приватность и ограничения</strong><p>Сохраняются только имя приложения, путь к исполняемому файлу, PID и длительность. Не записываются заголовки окон, сайты, нажатия клавиш, мышь, скриншоты, буфер обмена или содержимое файлов. Данные хранятся локально до 30 дней и ограничены 20 000 записями. Учёт работает только пока запущен AUREON; интервалы сна и длительные паузы между измерениями не засчитываются. Периоды блокировки Windows отдельно пока не распознаются.</p></div></section>' +
-      '<section class="activity-danger-zone"><div><strong>Локальная история</strong><p>Удалить все сохранённые интервалы активности на этом компьютере.</p></div><button type="button" class="danger-button" id="activity-clear">Очистить историю</button></section>';
+      '<section class="activity-danger-zone"><div><strong>Локальная история</strong><p>Удалить все сохранённые интервалы активности на этом компьютере.</p></div><button type="button" class="activity-danger-button" id="activity-clear">Очистить историю</button></section>';
   }
 
   function selectWorkspace(name) {
@@ -2331,6 +2339,7 @@
         if (message.ok && message.data?.complete) {
           bridgeState.activityOverview = message.data;
           bridgeState.activityError = null;
+          updateActivityCollectionIndicator();
         } else {
           bridgeState.activityError = message.data?.error || message.error || "Не удалось получить статистику активности.";
         }
@@ -2350,7 +2359,7 @@
         requestSystemInfo();
         requestRecentEvents();
         requestSettings();
-        if (activeWorkspace === "Контроль активности") requestActivityOverview();
+        requestActivityOverview();
         if (activeWorkspace === "Производительность") startProcessPolling();
         if (activeWorkspace === "Автозагрузка") requestStartupItems();
         if (activeWorkspace === "Службы Windows") requestServices();
