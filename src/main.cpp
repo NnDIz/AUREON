@@ -1294,7 +1294,7 @@ namespace {
             return 0;
         case WM_TIMER:
             if (wParam == 1) { aureon::ActivityControlTick(); return 0; }
-            break;
+            return DefWindowProc(hwnd, message, wParam, lParam);
         case WM_SIZE:
             ResizeWebView(hwnd);
             return 0;
